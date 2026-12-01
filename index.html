@@ -3103,6 +3103,136 @@ html.kb-open dialog[open] { margin-top: calc(var(--vvt, 0px) + 12px) !important;
 #activity-finish-skip[hidden],#activity-finish-help[hidden],#activity-finish-note[hidden]{display:none!important;}
 /* ── Completion composer (marking a What's Next item done) ── */
 #activity-tag-toggle,#activity-change-cancel{display:none}
+/* ── TV season chooser ── */
+.season-chooser{width:min(420px,calc(100vw - 32px));max-height:min(640px,calc(100dvh - 48px));padding:0;border:1px solid #ffffff1f;border-radius:20px;background:#1c1c1f;color:var(--text);box-shadow:0 30px 80px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column}
+.season-chooser:not([open]){display:none}
+.season-chooser::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(3px)}
+.season-chooser header{display:flex;align-items:flex-start;gap:12px;padding:18px 18px 10px}
+.season-chooser header div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.season-chooser header strong{font-size:17px;font-weight:700;color:#f2efe9}
+.season-chooser header small{font-size:13px;color:var(--muted)}
+.season-x{background:none;border:0;color:#aaa;font-size:26px;line-height:1;width:36px;height:36px;border-radius:50%;cursor:pointer;margin:-6px -6px 0 0}
+.season-x:hover{background:#ffffff10;color:#fff}
+.season-loading{padding:6px 18px 22px;margin:0;color:var(--muted);font-size:13px}
+.season-list{overflow-y:auto;padding:0 10px 12px;display:flex;flex-direction:column;gap:2px}
+.season-opt{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border:1px solid transparent;border-radius:12px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;min-height:56px}
+.season-opt:hover{background:#ffffff0a}
+.season-opt:focus-visible{outline:none;border-color:rgba(185,154,255,.6);background:rgba(124,77,255,.12)}
+.season-opt > span:last-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.season-opt strong{font-size:14.5px;font-weight:600}
+.season-opt small{font-size:12px;color:var(--muted)}
+.season-thumb{position:relative;flex:none;width:34px;height:50px;border-radius:5px;overflow:hidden;background:#2a2a2f}
+.season-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.season-thumb.is-series{box-shadow:4px -4px 0 -1px #3a3a40}
+.ci-heading-field{display:flex;flex-direction:column;gap:4px;margin:2px 0 8px}
+.ci-heading-field label{font-size:11.5px;color:var(--muted);font-weight:600}
+.ci-heading-field label span{font-weight:400}
+.ci-heading-field input{width:100%;background:#ffffff08;border:1px solid #ffffff14;border-radius:10px;color:var(--text);font:inherit;font-size:15px;font-weight:600;padding:10px 12px}
+.ci-heading-field input:focus{outline:none;border-color:#b69cff88}
+/* ── Currently into ── */
+.fc-actions-row{display:flex;gap:4px;margin-top:6px;padding-left:52px}
+.fc-actions-row button{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.fc-actions-row button svg{color:#b69cff}
+.fc-actions-row button:hover{background:#ffffff0a;color:var(--text)}
+.fc-actions-row button:focus-visible{outline:2px solid #cbb0f4;outline-offset:1px}
+@media (max-width:600px){.fc-actions-row{display:grid;grid-template-columns:1fr 1fr;padding-left:0;margin-top:4px}.fc-actions-row button{justify-content:center}}
+.ci-label{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--sc);line-height:1.2}
+.ci-art{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:#26262a;color:var(--muted);font-weight:700}
+.ci-art.is-square{aspect-ratio:1/1}
+.ci-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* composer */
+.ci-panel{max-width:600px}
+.ci-rows{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px}
+.ci-row{display:flex;align-items:center;gap:12px;padding:6px 4px 6px 0;border-bottom:1px solid #ffffff0d}
+.ci-row .ci-art{width:40px;flex:none}
+.ci-row-text{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.ci-row-text strong{font-size:14.5px;font-weight:600;color:var(--text);line-height:1.3}
+.ci-row-text small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-row-x{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ci-row-x:hover{background:#ffffff0d;color:var(--text)}
+.ci-add-another{align-self:flex-start;background:none;border:0;color:#b69cff;font:inherit;font-size:13.5px;font-weight:600;padding:8px 0;cursor:pointer}
+.ci-add-another:hover{text-decoration:underline}
+.ci-search-wrap{margin:4px 0 6px}
+.ci-text{min-height:0!important;resize:none}
+.ci-private{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px;color:var(--text);cursor:pointer;padding:6px 0}
+.ci-private input{accent-color:var(--accent,#7C4DFF);width:16px;height:16px;margin:0}
+.ci-private span{flex-basis:100%;margin-left:23px;font-size:12px;color:var(--muted)}
+.ci-error:empty{display:none}
+.fc-more-toggle{background:none;border:0;color:var(--muted);font:inherit;font-size:12.5px;padding:6px 0;cursor:pointer;margin-right:auto}
+.fc-more-toggle:hover{color:var(--text)}
+.ci-actions{display:flex;align-items:center;gap:14px;margin-left:auto}
+.ci-skip{background:none;border:0;color:#cfcbd6;font:inherit;font-size:13.5px;font-weight:500;padding:10px 4px;cursor:pointer;border-radius:8px}
+.ci-skip:hover:not(:disabled){color:#fff;text-decoration:underline}
+@media (max-width:600px){.ci-foot{flex-direction:column;align-items:stretch}.ci-actions{flex-direction:column-reverse;align-items:stretch;gap:4px;margin-left:0}.ci-actions .fc-submit{width:100%;justify-content:center}.ci-foot .fc-more-toggle{align-self:flex-start}}
+/* feed card */
+.ci-post-heading{margin:14px 0 4px;font-family:var(--ob-serif,Georgia,serif);font-size:17px;font-weight:600;color:#f2efe9;letter-spacing:-.01em}
+.ci-post .feed-post-body{margin-top:6px}
+.ci-gallery{display:grid;grid-template-columns:repeat(auto-fill,116px);gap:16px 14px;justify-content:start;margin-top:14px}
+.ci-tile{margin:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ci-tile-art{position:relative;display:flex;align-items:flex-end;aspect-ratio:2/3}
+.ci-tile-art .ci-art{width:100%}
+.ci-tile figcaption{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ci-tile figcaption strong,.ci-single-text strong{font-size:13px;font-weight:600;color:var(--text);line-height:1.3;word-break:normal;overflow-wrap:normal;hyphens:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ci-tile figcaption small,.ci-single-text small{font-size:11.5px;color:var(--muted);line-height:1.3}
+.ci-tile-art:hover .wn-corner,.ci-tile-art:focus-within .wn-corner,.ci-item-art:hover .wn-corner,.ci-item-art:focus-within .wn-corner{opacity:1;pointer-events:auto}
+@media (hover:none){.ci-tile-art .wn-corner,.ci-item-art .wn-corner{opacity:1;pointer-events:auto}}
+.ci-single{display:flex;align-items:center;gap:14px;margin-top:12px}
+.ci-single .ci-tile-art{width:72px;flex:none}
+.ci-single-text{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ci-single-text strong{font-size:15px;-webkit-line-clamp:2}
+@media (max-width:600px){.ci-gallery{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}}
+/* profile section */
+.happening-now .ed-head{margin-bottom:12px}
+.ci-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.ci-item{display:flex;align-items:center;gap:12px;padding:8px 10px 8px 8px;border-radius:12px;background:#ffffff06;border:1px solid #ffffff0d;min-width:0}
+.ci-item-art{position:relative;width:44px;flex:none;display:flex;align-items:center}
+.ci-item-art .wn-corner{top:2px;right:2px;transform:scale(.8);transform-origin:top right}
+.ci-item-text{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.ci-item-text strong{font-size:14px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-item-text small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-item-actions{display:flex;gap:6px;flex:none}
+.ci-item-actions button{width:36px;height:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid #ffffff1c;background:transparent;color:var(--muted);cursor:pointer}
+.ci-item-actions .ci-done:hover{border-color:#b69cff;color:#cdb8ff}
+.ci-item-actions .ci-remove:hover{border-color:#ffffff40;color:var(--text)}
+.ci-item-actions button:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+.ci-empty p{margin:0 0 6px;font-size:13.5px;color:var(--muted)}
+@media (max-width:600px){.ci-list{grid-template-columns:1fr}}
+/* Compact Currently into card: a light strip, not a full-size post */
+.ci-post-heading{font-size:15px;margin:10px 0 0}
+.ci-post .feed-post-body{margin-top:4px;font-size:14px}
+.ci-gallery{grid-template-columns:repeat(auto-fill,76px);gap:12px;margin-top:10px}
+.ci-tile{gap:4px}
+.ci-tile .ci-label{font-size:9px;gap:3px;letter-spacing:.05em;white-space:nowrap}
+.ci-tile .ci-label svg{width:9px;height:9px}
+.ci-tile .ci-art{border-radius:5px}
+.ci-tile figcaption strong{font-size:12px;-webkit-line-clamp:2}
+.ci-tile figcaption small{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-tile-art .wn-corner{top:3px;right:3px;transform:scale(.78);transform-origin:top right}
+.ci-single{margin-top:10px;gap:12px}
+.ci-single .ci-tile-art{width:52px}
+.ci-single-text strong{font-size:14px}
+.ci-post footer{margin-top:8px!important}
+.ci-post{padding-top:16px!important;padding-bottom:14px!important}
+.ci-post header .profile-avatar,.ci-post header img{max-width:36px;max-height:36px}
+.ci-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:8px}
+.ci-chip{display:flex;align-items:center;gap:10px;min-width:0;padding:6px 10px 6px 6px;border-radius:10px;background:#ffffff06;border:1px solid #ffffff0d}
+.ci-chip-art{position:relative;flex:none;width:34px;display:flex;align-items:center}
+.ci-chip-art .ci-art{border-radius:4px}
+.ci-chip-art .ci-art.is-square{width:40px}
+.ci-chip-art:has(.is-square){width:40px}
+.ci-chip-art .wn-corner{top:-4px;right:-10px;transform:scale(.7);transform-origin:top right}
+.ci-chip:hover .wn-corner,.ci-chip:focus-within .wn-corner{opacity:1;pointer-events:auto}
+@media (hover:none){.ci-chip .wn-corner{opacity:1;pointer-events:auto}}
+.ci-chip-text{min-width:0;display:flex;flex-direction:column;gap:1px}
+.ci-chip-text .ci-label{font-size:9px;gap:3px;letter-spacing:.05em}
+.ci-chip-text .ci-label svg{width:9px;height:9px}
+.ci-chip-text strong{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.ci-chip-text small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:600px){.ci-chips{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.ci-chip{gap:8px;padding:5px 8px 5px 5px}.ci-chip-art{width:28px}.ci-chip-art:has(.is-square),.ci-chip-art .ci-art.is-square{width:34px}}
+@media (max-width:600px){.ci-gallery{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 8px}}
+.rec-start-btn{display:inline-flex;align-items:center;gap:7px;margin-left:10px;height:38px;padding:0 16px;border-radius:999px;border:1px solid #ffffff26;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.rec-start-btn svg{color:var(--sc)}
+.rec-start-btn:hover{border-color:var(--sc)}
 .is-finish.is-changing #activity-change-cancel{display:block;margin:0 0 4px -4px;padding:6px 4px}
 .is-finish #activity-catalog-results{font-size:13px;color:#a7a3ad}
 .is-finish #activity-catalog-results>p{margin:6px 0}
@@ -4731,9 +4861,9 @@ async function landingArtistArtFallback(imgEl, artistName) {
     <!-- What's New feed + Recommendations -->
     <!-- What's Happening: a compact What's Next strip, then the What's New feed at a readable width. -->
     <div class="whatsnew-rec-grid happening">
-      <div class="ed-panel happening-next" id="happening-next">
-        <div class="ed-head recs-section-heading"><h2 class="ed-title"><span class="recs-title-text">What’s Next</span> <span class="ed-sub" id="happening-next-sub">Things I want to check out</span></h2><div id="recs-head-controls"></div></div><div id="recs-utility" class="happening-utility"></div>
-        <div id="friend-recs"></div>
+      <div class="ed-panel happening-now" id="happening-now" hidden>
+        <div class="ed-head"><h2 class="ed-title">Currently into <span class="ed-sub" id="happening-now-sub">What I’m reading, watching &amp; listening to</span></h2><div id="happening-now-controls"></div></div>
+        <div id="currently-into"></div>
       </div>
 
       <div class="ed-panel happening-new" id="happening-new">
@@ -4743,6 +4873,10 @@ async function landingArtistArtFallback(imgEl, artistName) {
         </div>
         <div id="activity-feed-utility" class="happening-utility"></div>
         <div id="profile-feed"></div>
+      </div>
+      <div class="ed-panel happening-next" id="happening-next">
+        <div class="ed-head recs-section-heading"><h2 class="ed-title"><span class="recs-title-text">What’s Next</span> <span class="ed-sub" id="happening-next-sub">Things I want to check out</span></h2><div id="recs-head-controls"></div></div><div id="recs-utility" class="happening-utility"></div>
+        <div id="friend-recs"></div>
       </div>
       <p id="happening-empty" class="profile-compact-empty happening-empty" hidden></p>
     </div>
@@ -5193,7 +5327,7 @@ function renderRecDetail() {
         ${r.sourceUrl ? `<a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open original link ↗</a>` : ''}
       </div>
     </div>
-    ${own?`<div class="rec-detail-actions rec-finish-prompt"><button type="button" class="ed-primary" onclick="finishWhatsNext(${recDetailIdx})">Mark as ${completionWord(r.type)}</button></div>`:''}
+    ${own?`<div class="rec-detail-actions rec-finish-prompt"><button type="button" class="ed-primary" onclick="finishWhatsNext(${recDetailIdx})">Mark as ${completionWord(r.type)}</button>${ciStatusFor(r.type)?`<button type="button" class="rec-start-btn" style="--sc:${CI_STATUS[ciStatusFor(r.type)].color}" onclick="startWhatsNext(${recDetailIdx})">${badgeIcon(CI_STATUS[ciStatusFor(r.type)].icon,13)}Start ${ciStatusFor(r.type)}</button>`:''}</div>`:''}
 
     <div id="rec-detail-summary" class="rec-detail-summary${r.summary ? '' : ' is-loading'}" aria-live="polite">${r.summary
       ? `<p>${esc(shortSummary(r.summary.text))}</p>${r.summary.url ? `<a href="${esc(r.summary.url)}" target="_blank" rel="noopener">From ${esc(r.summary.source)} ↗</a>` : `<span>From ${esc(r.summary.source)}</span>`}`
@@ -5516,7 +5650,7 @@ function recEpisodeFor(i){
  }});
 }
 async function addRecFromSearch(i,btn){
- const r=recSearch.results[i];if(!r||recSearch.saving)return;
+ let r=recSearch.results[i];if(!r||recSearch.saving)return;
  const mark=btn?.querySelector('.picker-add');
  recSearch.addedIds=recSearch.addedIds||{};
  if(recSearch.added.has(i)){   // tapped again: take it back out
@@ -5531,6 +5665,7 @@ async function addRecFromSearch(i,btn){
   }catch(e){if(mark)mark.textContent='✓';}finally{recSearch.saving=false;}
   return;
  }
+ if(isTvForSeason(r)){const s=await withSeason(r);if(!s)return;r=recSearch.results[i]=s;const t=btn?.querySelector('strong');if(t)t.textContent=r.title;}
  if(mark)mark.textContent='…';btn?.classList.add('is-saving');
  // An author is saved as a book-type recommendation that remembers it's a person.
  const ok=await insertRec(r.type==='author'?{title:r.title,type:'book',art_url:null,catalog_item:{...r,kind:'author'}}:{title:r.title,type:r.type,art_url:r.art||null,catalog_item:r});
@@ -5622,6 +5757,7 @@ async function recAddRecommenders(){
 async function savePastedRecommendations(){
  if(pasteRecs.busy||!isOwnProfile||!currentUser)return;
  const picks=pasteRecs.items.filter(p=>p.selected!==null).map(p=>({item:p.results[p.selected],url:p.url})).filter(p=>p.item);if(!picks.length)return;
+ for(const pk of picks){if(isTvForSeason(pk.item)){const s=await withSeason(pk.item);if(!s)return;pk.item=s;}}
  pasteRecs.busy=true;renderPastedRecommendations();const userId=currentUser.id,status=document.getElementById('paste-rec-status');
  try{
   if(!(await requireFreshSession())||currentUser?.id!==userId)throw Error('Please sign in again before saving.');
@@ -5945,8 +6081,9 @@ async function runActivityCatalogSearch(q,type,seq) {
   document.getElementById('activity-catalog-results').innerHTML=(results.length?results.map((p,i)=>`<button type="button" class="activity-catalog-result" onclick="selectActivityCatalog(${i})">${activityCatalogImage(p)}<span><strong>${esc(p.title)}</strong><small>${esc([p.sub,p.meta].filter(Boolean).join(' · ')||type)}</small></span><span>Select</span></button>`).join(''):`<p>No ${esc({movie:'films',tv:'TV shows',book:'books',song:'songs',artist:'artists',podcast:'podcasts'}[type]||'matches')} found. Try adding the author, artist, or year, or pick a different type above.</p>`)+'<button type="button" class="activity-catalog-manual" onclick="useManualActivityItem()">Can’t find it? Add this title manually</button>';
  }catch(e){if(seq===activityCatalog.seq)document.getElementById('activity-catalog-results').innerHTML='<p>Search is unavailable. Try again or add the title manually.</p><button type="button" onclick="activityCatalogInput()">Retry search</button> <button type="button" onclick="useManualActivityItem()">Add manually</button>';}
 }
-function selectActivityCatalog(index) {
- const p=activityCatalog.results[index];if(!p)return;
+async function selectActivityCatalog(index) {
+ let p=activityCatalog.results[index];if(!p)return;
+ if(document.getElementById('activity-item-type')?.value==='tv'&&isTvForSeason({...p,kind:'tv'})){const s=await withSeason({...p,kind:'tv'});if(!s)return;p=activityCatalog.results[index]=s;}
  clearTimeout(activityCatalog.timer);activityCatalog.seq++;
  activityCatalog.selected={...p};activityCatalog.manual=false;
  document.getElementById('activity-item-label').value=p.title;
@@ -6084,7 +6221,7 @@ function finishCopy(type){
  const label=({film:'Film',tv:'TV show',special:'Special',book:'Book',article:'Article',song:'Song',music:'Song',album:'Album',artist:'Artist',podcast:'Podcast',episode:'Episode'})[t]||'';
  return {verb,noun,label};
 }
-function activityFinishRec(){return activityItemFormState.finishedRecId?FRIEND_RECOMMENDATIONS.find(r=>r.id===activityItemFormState.finishedRecId):null;}
+function activityFinishRec(){return activityItemFormState.finishedRecId?FRIEND_RECOMMENDATIONS.find(r=>r.id===activityItemFormState.finishedRecId):(activityItemFormState.finishCI||null);}
 function isActivityFinishMode(){return !!document.getElementById('activity-composer')?.classList.contains('is-finish');}
 // The completion flow shows a lighter composer: the item is already chosen, so its type chips and
 // title search stay hidden until "Change" is tapped. The regular composer is unaffected.
@@ -6145,17 +6282,30 @@ function completionWord(type){
 }
 function syncActivityPrivateLabel(){
  const priv=!!document.getElementById('activity-item-private')?.checked,btn=document.getElementById('activity-save-button');if(!btn)return;
- const rec=activityItemFormState.finishedRecId?FRIEND_RECOMMENDATIONS.find(r=>r.id===activityItemFormState.finishedRecId):null;
+ const rec=activityFinishRec();
  if(activityItemFormState.id)btn.textContent='Save changes';
  else if(rec)btn.textContent=priv?'Save for me':'Post update';
  else btn.textContent=priv?'Save for me':'Post update ↑';
  if(rec){
   const c=finishCopy(rec.type);
   document.getElementById('activity-finish-skip').textContent=`Mark as ${c.verb} without posting`;
-  document.getElementById('activity-finish-note').textContent=`Either option removes this ${c.noun} from What’s Next.`+(priv?' Only you will see the update.':'');
+  document.getElementById('activity-finish-note').textContent=`Either option removes this ${c.noun} from ${activityItemFormState.finishCI?'Currently into':'What’s Next'}.`+(priv?' Only you will see the update.':'');
  }
 }
 async function markWithoutPosting(){
+ if(activityItemFormState.finishCI&&!activityItemFormState.saving){
+  const fc=activityItemFormState.finishCI;activityItemFormState.saving=true;
+  const button=document.getElementById('activity-save-button'),skip=document.getElementById('activity-finish-skip'),errEl=document.getElementById('activity-item-modal-error');
+  button.disabled=skip.disabled=true;errEl.style.display='none';
+  try{
+   if(!(await requireFreshSession()))throw Error(SESSION_EXPIRED_MESSAGE);
+   if(currentUser?.id!==fc.userId)throw Error('Account changed. Please reopen your profile.');
+   await ciSetState(fc.id,'done');closeActivityItemModal(true);
+   await ciRefreshViews(fc.userId);showToast('Marked as '+finishCopy(fc.type).verb+'.');
+  }catch(e){errEl.textContent=e.message||'Couldn’t save. Please try again.';errEl.style.display='block';}
+  finally{activityItemFormState.saving=false;button.disabled=skip.disabled=false;}
+  return;
+ }
  if(!activityItemFormState.finishedRecId||activityItemFormState.saving)return;
  activityItemFormState.saving=true;
  const button=document.getElementById('activity-save-button'),skip=document.getElementById('activity-finish-skip');
@@ -6315,7 +6465,19 @@ async function persistActivityItemForm() {
   const row = { label, type, sub: sub || null, note: note || null, activity_date: date, art_url: art || null, tmdb_id: activityItemFormState.tmdbId || null, catalog_item: catalogItem, tags: await tagFieldValue('activity'), is_private: !!document.getElementById('activity-item-private')?.checked };
 
   try {
-    if(activityItemFormState.finishedRecId){
+    if(activityItemFormState.finishCI){
+      // Post a regular update about it (Feed-composer format), then take it out of Currently into.
+      const fc=activityItemFormState.finishCI;
+      if(currentUser?.id!==fc.userId)throw Error('Account changed. Please reopen your profile.');
+      const sel=activityCatalog.selected||{},same=sel.title===fc.title;
+      const kind=same?fc.attachment.kind:(['movie','tv','book','song','artist','podcast'].includes(type)?type:'book');
+      const {status:_s,...base}=fc.attachment;
+      const attachment=same?base:{kind,id:activityItemFormState.tmdbId||null,title:label,art:art||'',year:String(sel.meta||sel.year||''),label:FEED_KIND_LABEL[kind]||''};
+      const post={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:note||null,art_url:attachment.art||art||null,catalog_item:{kind:'text_post',attachment},tags:row.tags,activity_date:date,is_private:row.is_private,user_id:currentUser.id};
+      const ins=await sb.from('activity_feed').insert(post);if(ins.error)throw ins.error;
+      await ciSetState(fc.id,'done');await ciRefreshViews(fc.userId);
+      showToast(row.is_private?'Saved for you and moved out of Currently into.':'Posted and moved out of Currently into.');
+    } else if(activityItemFormState.finishedRecId){
       if(currentUser?.id!==activityItemFormState.finishedUserId)throw Error('Account changed. Please reopen your What’s Next list.');
       const {error}=await sb.rpc('finish_whats_next',{p_rec_id:activityItemFormState.finishedRecId,p_update:row});
       if(error)throw error;
@@ -6514,8 +6676,9 @@ function clearTasteItemPick() {
   renderTasteItemPicked();
 }
 
-function pickTasteSuggestion(i) {
-  const r = tasteSuggest.results[i]; if (!r) return;
+async function pickTasteSuggestion(i) {
+  let r = tasteSuggest.results[i]; if (!r) return;
+  if (document.getElementById('taste-item-category')?.value === 'tv' && isTvForSeason({ ...r, kind: 'tv' })) { const s = await withSeason({ ...r, kind: 'tv' }); if (!s) return; r = tasteSuggest.results[i] = s; }
   tasteSuggest.seq++;
   document.getElementById('taste-item-title').value = r.title;
   if (r.sub) document.getElementById('taste-item-sub').value = r.sub;
@@ -6774,7 +6937,8 @@ function tiEpisodeFor(i) {
   } });
 }
 async function toggleTiResult(i, btn) {
-  const r = tiSearch.results[i]; if (!r || tiSearch.busy) return;
+  let r = tiSearch.results[i]; if (!r || tiSearch.busy) return;
+  if (!tiSearch.added?.has(i) && isTvForSeason(r)) { const s = await withSeason(r); if (!s) return; r = tiSearch.results[i] = s; }
   tiSearch.added = tiSearch.added || new Map();
   const mark = btn?.querySelector('.picker-add');
   tiSearch.busy = true;
@@ -10353,8 +10517,9 @@ async function removeAddedFavorite(ref){
  renderCustomLists(tab==='albums'?'music':tab);if(tab==='albums')renderCustomLists('albums');
  try{renderProfileTab();}catch(_){}
 }
-function selectPickerResult(i){
- const p=flexibleMusic.results[i];if(!p)return;
+async function selectPickerResult(i){
+ let p=flexibleMusic.results[i];if(!p)return;
+ if(isTvForSeason(p)){const s=await withSeason(p);if(!s)return;p=flexibleMusic.results[i]=s;}
  flexibleMusic.selected=i;
  const box=document.getElementById('music-picker-selected');
  const dest=pickerDestinationLabel(p);
@@ -10526,7 +10691,8 @@ async function saveAuthorFromPicker(p){
  finally{flexibleMusic.saving=false;}
 }
 async function saveFlexibleMusic(index,row){
- const p=flexibleMusic.results[index];if(!p||flexibleMusic.saving||!isOwnProfile||row?.classList.contains('is-added'))return;
+ let p=flexibleMusic.results[index];if(!p||flexibleMusic.saving||!isOwnProfile||row?.classList.contains('is-added'))return;
+ if(row&&isTvForSeason(p)){const s=await withSeason(p);if(!s)return false;p=flexibleMusic.results[index]=s;}
  if(p.kind==='author')return saveAuthorFromPicker(p);
  const status=document.getElementById('music-picker-status');
  const setRow=(state,mark)=>{if(!row)return;row.classList.remove('is-saving','is-added');if(state)row.classList.add(state);const m=row.querySelector('.picker-add');if(m)m.textContent=mark;};
@@ -12080,10 +12246,11 @@ function selectOnboardingResultByKey(key) {
   const state=onboardingVisualState(); const i=state.results.findIndex(r=>onboardingSelectionKey(r)===key);
   if(i>=0) selectOnboardingResult(i);
 }
-function selectOnboardingResult(index) {
-  const state=onboardingVisualState(),item=state.results[index];
+async function selectOnboardingResult(index) {
+  const state=onboardingVisualState();let item=state.results[index];
   if(state.saving||!item)return;
   const key=onboardingSelectionKey(item),existing=state.pending.findIndex(p=>onboardingSelectionKey(p)===key);
+  if(existing<0&&isTvForSeason(item)){const s=await withSeason(item);if(!s)return;item=s;}
   if(existing>=0)state.pending.splice(existing,1);else state.pending.push({...item});
   renderOnboardingSearchResults();
 }
@@ -19358,8 +19525,9 @@ function searchCommentTitles(raw) {
       : `<p class="cm-sheet-note">No titles found for “${esc(q)}”.</p>`;
   }, 350);
 }
-function pickCommentTitle(i) {
-  const p = commentTitlePicker.results[i], key = commentTitlePicker.key; if (!p || !key) return;
+async function pickCommentTitle(i) {
+  let p = commentTitlePicker.results[i]; const key = commentTitlePicker.key; if (!p || !key) return;
+  if (isTvForSeason(p)) { p = await withSeason(p, 'attach'); if (!p) return; }
   const item = { ...p }; if (p.episode) item.episode = { ...p.episode };
   COMMENT_ATTACH.set(key, item);   // one title per comment: picking another replaces it
   refreshCommentAttachPreviews(key);
@@ -19791,6 +19959,7 @@ function toggleProfileCardComments(itemId) {
 }
 
 function activityCardHtml(item, globalIndex) {
+  if(item.catalogItem?.kind==='currently_into')return ciPostHtml({id:item.id,note:item.note,activity_date:item.rawDate,created_at:item.createdAt,is_private:item.isPrivate,user_id:viewedProfile?.id,profiles:viewedProfile,catalog_item:item.catalogItem,tags:item.tags},true);
   if(item.catalogItem?.kind==='text_post')return feedTextPostHtml({id:item.id,note:item.note,activity_date:item.rawDate,created_at:item.createdAt,is_private:item.isPrivate,user_id:viewedProfile?.id,profiles:viewedProfile,catalog_item:item.catalogItem,tags:item.tags},true);
   const iconType = MEDIA_ICONS[item.icon] ? item.icon : 'song';
   const iconColor = (MEDIA_ICONS[iconType] || MEDIA_ICONS.music).color;
@@ -19834,6 +20003,9 @@ function activityCardHtml(item, globalIndex) {
 // Visitors don't see empty sections; if both are empty they get one quiet line. The owner keeps
 // compact prompts to add something. Subtitles speak about the profile's owner.
 function syncHappeningSections(){
+ renderCurrentlyInto();
+ { const n=document.getElementById('happening-now-sub'),nm=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'They';
+   if(n)n.textContent=!!currentUser&&isOwnProfile&&viewedProfile?.id===currentUser.id?'What I’m reading, watching & listening to':`What ${nm}’s reading, watching & listening to`; }
  const own=!!currentUser&&isOwnProfile&&viewedProfile?.id===currentUser.id;
  const noNew=!ACTIVITY_FEED_ITEMS.length, noNext=!FRIEND_RECOMMENDATIONS.length;
  const nextEl=document.getElementById('happening-next'), newEl=document.getElementById('happening-new'), empty=document.getElementById('happening-empty');
@@ -20924,6 +21096,373 @@ function feedComposerMediaMarkup() {
     <div id="feed-title-filters"></div>
     <div id="feed-title-results" aria-live="polite"></div>`;
 }
+// ═════════ Choosing a TV season (used wherever a title can be added) ═════════
+// Tapping a show asks "Entire series / Season 1 / Season 2 …" (skipped for single-season shows).
+// Resolves to a season, null (entire series), or undefined (cancelled: don't add anything).
+function isTvForSeason(r) {
+  return !!r && !r.season && !r._seasonDone && (r.kind === 'tv' || r.type === 'tv' || r.cat === 'tv' || r.mediaType === 'tv') && /^\d+$/.test(String(r.tmdbId || r.id || ''));
+}
+let seasonChooserOpen = false;
+function chooseTvSeason(show) {
+  const id = String(show.tmdbId || show.id || '');
+  if (!/^\d+$/.test(id) || seasonChooserOpen) return Promise.resolve(null);
+  seasonChooserOpen = true;
+  return new Promise(resolve => {
+    let dlg = document.getElementById('season-chooser');
+    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'season-chooser'; dlg.className = 'season-chooser'; document.body.appendChild(dlg); }
+    let done = false, shown = false;
+    const finish = v => { if (done) return; done = true; seasonChooserOpen = false; if (dlg.open) dlg.close(); dlg.onclose = null; resolve(v); };
+    const showSheet = html => { dlg.innerHTML = html; if (!dlg.open) { dlg.showModal(); shown = true; } };
+    dlg.onclose = () => finish(undefined);
+    dlg.onclick = e => { if (e.target === dlg) finish(undefined); };
+    window.__seasonPick = v => finish(v);
+    const head = `<header><div><strong>${esc(show.showTitle || show.title)}</strong><small>Which part are you adding?</small></div><button type="button" class="season-x" aria-label="Cancel" onclick="__seasonPick(undefined)">×</button></header>`;
+    const slow = setTimeout(() => { if (!done) showSheet(head + '<p class="season-loading">Loading seasons…</p>'); }, 250);
+    tvSeasons(id).then(list => {
+      clearTimeout(slow); if (done) return;
+      if (list.length <= 1) { finish(null); return; }
+      window.__seasonList = list;
+      showSheet(head + `<div class="season-list" role="list">
+        <button type="button" class="season-opt" onclick="__seasonPick(null)"><span class="season-thumb is-series">${show.art || show.poster ? `<img src="${esc(show.art || (String(show.poster).startsWith('http') ? show.poster : TMDB_IMG + show.poster))}" alt="" onerror="this.remove()">` : ''}</span><span><strong>Entire series</strong><small>${list.length} seasons</small></span></button>
+        ${list.map((x, i) => `<button type="button" class="season-opt" onclick="__seasonPick(__seasonList[${i}])"><span class="season-thumb">${x.poster ? `<img src="${TMDB_IMG + esc(x.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span><span><strong>Season ${x.number}</strong><small>${esc([x.year, x.episodes ? x.episodes + ' episodes' : ''].filter(Boolean).join(' · '))}</small></span></button>`).join('')}
+      </div>`);
+      setTimeout(() => dlg.querySelector('.season-opt')?.focus(), 0);
+    }).catch(() => { clearTimeout(slow); finish(null); });
+  });
+}
+// Lists that store a plain title (What's Next, Collections, favorites…): "Industry: Season 3".
+function applySeasonTitle(r, x) {
+  const poster = x.poster ? TMDB_IMG + x.poster : '';
+  return { ...r, showTitle: r.title, title: `${r.title}: Season ${x.number}`, ...(poster ? { art: poster, poster: x.poster } : {}),
+    ...(x.year ? { year: x.year, meta: x.year } : {}), season: { number: x.number, name: x.name || '', year: x.year || '' }, _seasonDone: true };
+}
+// Posts, Currently into and comments keep the show's title and carry the season (shown as "Season 3").
+function applySeasonAttach(p, x) {
+  return { ...p, ...(x.poster ? { art: TMDB_IMG + x.poster, poster: x.poster } : {}), season: { number: x.number, name: x.name || '', year: x.year || '' }, _seasonDone: true };
+}
+async function withSeason(r, mode = 'title') {
+  if (!isTvForSeason(r)) return r;
+  const x = await chooseTvSeason(r);
+  if (x === undefined) return undefined;
+  if (!x) return { ...r, _seasonDone: true };
+  return mode === 'attach' ? applySeasonAttach(r, x) : applySeasonTitle(r, x);
+}
+
+// ═════════ Currently into ═════════
+// Live list: public.currently_into (one row per title; state active/done/removed; RLS mirrors favorites).
+// Shared update: an ordinary activity_feed post, catalog_item = {kind:'currently_into', items:[…]}: a
+// snapshot, so later list changes never rewrite old posts. Likes, comments, notifications as any post.
+var CI_STATUS = {
+  reading:   { label: 'Reading',   upper: 'READING',   icon: 'book', color: '#22C55E', verb: 'read' },
+  watching:  { label: 'Watching',  upper: 'WATCHING',  icon: 'film', color: '#F97360', verb: 'watched' },
+  listening: { label: 'Listening', upper: 'LISTENING', icon: 'song', color: '#7C4DFF', verb: 'listened to' },
+};
+const CI_SEARCH_KINDS = ['book', 'movie', 'tv', 'song', 'album', 'artist', 'podcast'];
+const CI_SQUARE = ['song', 'album', 'artist', 'podcast', 'episode'];
+function ciStatusFor(kind) {
+  const k = kind === 'film' ? 'movie' : kind;
+  if (['book', 'article', 'author'].includes(k)) return 'reading';
+  if (['movie', 'tv', 'special', 'comedian'].includes(k)) return 'watching';
+  if (['song', 'album', 'artist', 'podcast', 'episode', 'music'].includes(k)) return 'listening';
+  return null;
+}
+function ciKey(it) { return [it.kind, String(it.catalogId || it.id || ''), String(it.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '')].join('|') + (it.season?.number ? '|s' + it.season.number : ''); }
+// Same fields Feed attachments carry, so artwork, metadata and saving work everywhere.
+function ciItemFrom(p) {
+  const it = Object.fromEntries(Object.entries(p).filter(([k, v]) => !k.startsWith('_') && v !== undefined && v !== null && v !== '' && typeof v !== 'object'));
+  if (p.season?.number) it.season = { number: p.season.number, name: p.season.name || '', year: p.season.year || '' };
+  it.art = onboardingArt(p) || p.art || '';
+  it.label = it.label || FEED_KIND_LABEL[p.kind] || '';
+  return it;
+}
+function ciMeta(it) { return [tvPartLabel(it), it.artist || it.author || it.network, it.season?.year || it.year].filter(Boolean).join(' · '); }
+function ciSaveHtml(it, owner) {
+  return whatsNextButtonHtml({ title: it.title, kind: it.kind, art: it.art || '', tmdbId: ['movie', 'tv'].includes(it.kind) && /^\d+$/.test(String(it.id || '')) ? Number(it.id) : null, fromId: owner?.id, fromName: owner?.name });
+}
+function ciArtHtml(it, cls = '') {
+  return `<span class="ci-art${CI_SQUARE.includes(it.kind) ? ' is-square' : ''} ${cls}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span aria-hidden="true">${esc((it.title || '?').slice(0, 1))}</span></span>`;
+}
+function ciLabelHtml(status, upper = false) {
+  const st = CI_STATUS[status]; if (!st) return '';
+  return `<span class="ci-label" style="--sc:${st.color}">${badgeIcon(st.icon, 11)}${upper ? st.upper : st.label}</span>`;
+}
+
+// ── Live list (profile) ──
+let ciState = { profileId: null, items: [], loading: false, loaded: false, rev: 0 };
+async function loadCurrentlyInto(profileId, force = false) {
+  if (!sb || !profileId) return;
+  if (!force && ciState.profileId === profileId && (ciState.loading || ciState.loaded)) return;
+  const rev = ++ciState.rev;
+  ciState = { profileId, items: force && ciState.profileId === profileId ? ciState.items : [], loading: true, loaded: false, rev };
+  try {
+    const { data, error } = await sb.from('currently_into').select('*').eq('user_id', profileId).eq('state', 'active').order('sort_order', { ascending: true }).order('started_at', { ascending: true });
+    if (rev !== ciState.rev) return;
+    ciState.items = error ? [] : (data || []);
+  } catch (_) { if (rev === ciState.rev) ciState.items = []; }
+  if (rev !== ciState.rev) return;
+  ciState.loading = false; ciState.loaded = true;
+  renderCurrentlyInto();
+}
+function renderCurrentlyInto() {
+  const panel = document.getElementById('happening-now'), el = document.getElementById('currently-into');
+  if (!panel || !el || typeof CI_STATUS === 'undefined') return;
+  const pid = viewedProfile?.id; if (!pid) { panel.hidden = true; return; }
+  if (ciState.profileId !== pid) { panel.hidden = true; loadCurrentlyInto(pid); return; }
+  const own = !!currentUser && isOwnProfile && pid === currentUser.id;
+  const items = ciState.items;
+  panel.hidden = !ciState.loaded || (!own && !items.length);
+  const ctl = document.getElementById('happening-now-controls');
+  if (ctl) ctl.innerHTML = own && items.length ? `<button type="button" class="ed-link" onclick="openCiComposer()">Edit</button>` : '';
+  if (panel.hidden) { el.innerHTML = ''; return; }
+  const owner = { id: pid, name: viewedProfile?.display_name || viewedProfile?.username || '' };
+  if (!items.length) {
+    el.innerHTML = `<div class="ci-empty"><p>What are you reading, watching or listening to right now?</p><button type="button" class="ed-link" onclick="openCiComposer()">Add what you’re into <span aria-hidden="true">→</span></button></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="ci-list">${items.map(r => {
+    const it = r.item || {}, meta = ciMeta(it);
+    return `<div class="ci-item">
+      <span class="ci-item-art">${ciArtHtml(it)}${own ? '' : wnCorner(ciSaveHtml(it, owner))}</span>
+      <div class="ci-item-text">${ciLabelHtml(r.status)}<strong>${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</div>
+      ${own ? `<div class="ci-item-actions"><button type="button" class="ci-done" onclick="finishCiItem('${jsStr(r.id)}')" aria-label="Mark ${esc(it.title)} as ${esc(CI_STATUS[r.status]?.verb || 'done')}" title="Mark as ${esc(CI_STATUS[r.status]?.verb || 'done')}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="ci-remove" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+async function ciSetState(id, state) {
+  const { error } = await sb.from('currently_into').update({ state, ended_at: new Date().toISOString() }).eq('id', id).eq('user_id', currentUser.id);
+  if (error) throw error;
+}
+async function ciRefreshViews(uid) {
+  if (viewedProfile?.id === uid) await loadCurrentlyInto(uid, true);
+}
+async function removeCiItem(id) {
+  const r = ciState.items.find(x => x.id === id); if (!r || !currentUser) return;
+  if (!confirm(`Remove “${r.item?.title || 'this title'}” from Currently into? It won’t be marked as finished.`)) return;
+  try { if (!(await requireFreshSession())) throw Error(SESSION_EXPIRED_MESSAGE); await ciSetState(id, 'removed'); await ciRefreshViews(currentUser.id); showToast('Removed from Currently into'); }
+  catch (e) { showToast('Couldn’t remove it: ' + (e.message || 'please try again')); }
+}
+// Finishing reuses the "Mark as watched" composer: post about it, or just mark it done.
+function finishCiItem(id) {
+  const r = ciState.items.find(x => x.id === id), a = r?.item;
+  if (!a || !currentUser || !isOwnProfile || viewedProfile?.id !== currentUser.id) return;
+  openActivityItemForm();
+  const formType = a.kind === 'album' ? 'song' : a.kind === 'episode' ? 'podcast' : ['movie', 'tv', 'book', 'song', 'artist', 'podcast'].includes(a.kind) ? a.kind : 'other';
+  const tmdbId = ['movie', 'tv'].includes(a.kind) && /^\d+$/.test(String(a.id || '')) ? Number(a.id) : null;
+  activityItemFormState.finishCI = { id: r.id, title: a.title, type: a.kind, attachment: a, userId: currentUser.id };
+  activityItemFormState.tmdbId = tmdbId;
+  activityCatalog.selected = { title: a.title, art: a.art || '', type: formType, sub: a.artist || a.author || '', meta: a.year || '', ...(tmdbId ? { tmdbId } : {}) };
+  document.getElementById('activity-item-label').value = a.title;
+  document.getElementById('activity-item-type').value = formType;
+  document.getElementById('activity-item-art').value = a.art || '';
+  const copy = finishCopy(a.kind);
+  document.getElementById('activity-item-sub').value = copy.verb === 'read' ? 'Read' : copy.verb === 'listened to' ? 'Listened' : 'Watched';
+  setActivityFinishMode(true);
+  document.getElementById('activity-item-modal-title').textContent = 'Mark as ' + copy.verb;
+  document.getElementById('activity-finish-skip').hidden = false;
+  document.getElementById('activity-item-note').placeholder = 'Share your thoughts (optional)';
+  syncActivityPrivateLabel(); renderActivityTypes(); activityCatalogPreview();
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) document.getElementById('activity-item-note').focus();
+  else document.getElementById('activity-composer').focus({ preventScroll: true });
+}
+// What's Next → Currently into (no automatic post).
+async function startWhatsNext(index) {
+  const rec = FRIEND_RECOMMENDATIONS[index]; if (!rec?.id || !currentUser || !isOwnProfile || viewedProfile?.id !== currentUser.id) return;
+  const c = rec.catalogItem || {}, kind = rec.type === 'film' ? 'movie' : rec.type, status = ciStatusFor(kind); if (!status) return;
+  const year = [c.year, c.meta].map(v => String(v ?? '')).find(v => /^\d{4}$/.test(v)) || '';
+  const item = ciItemFrom({ kind, id: rec.tmdbId || c.tmdbId || c.id || null, title: rec.title, art: rec.art || c.art || '', year,
+    ...(kind === 'book' ? { author: c.sub || c.author || '' } : ['song', 'album'].includes(kind) ? { artist: c.sub || c.artist || '' } : {}) });
+  const uid = currentUser.id;
+  try {
+    if (!(await requireFreshSession()) || currentUser?.id !== uid) throw Error(SESSION_EXPIRED_MESSAGE);
+    const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: ciKey(item), kind, status, item, from_rec_id: rec.id, sort_order: ciState.profileId === uid ? ciState.items.length : 0 });
+    if (ins.error && ins.error.code !== '23505') throw ins.error;   // already active: just move it out of What's Next
+    const del = await sb.from('friend_recs').delete().eq('id', rec.id).eq('user_id', uid); if (del.error) throw del.error;
+    closeRecDetail(); if (typeof closeRecsExpanded === 'function') closeRecsExpanded();
+    await loadFriendRecsFromSupabase(uid); renderFriendRecs(); await ciRefreshViews(uid);
+    showToast(`Moved to Currently into. Tap Edit there to share an update.`);
+  } catch (e) { showToast('Couldn’t start it: ' + (e.message || 'please try again')); }
+}
+
+// ── Composer ──
+let ciDraft = null;
+function ciEnsureModal() {
+  let el = document.getElementById('ci-modal');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'ci-modal'; el.className = 'fc-overlay'; el.hidden = true;
+    el.addEventListener('mousedown', e => { if (e.target === el) closeCiComposer(); });
+    el.innerHTML = '<section class="fc-panel ci-panel" id="ci-panel" role="dialog" aria-modal="true" aria-labelledby="ci-title"></section>';
+    document.body.appendChild(el);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('ci-modal')?.hidden) closeCiComposer(); });
+  }
+  return el;
+}
+// Opens with your live list (or, when editing a shared post, that post's snapshot).
+async function openCiComposer(opts = {}) {
+  if (!currentUser) { openAuthModal('signup'); return; }
+  const uid = currentUser.id;
+  let items = [], text = '', priv = false;
+  if (opts.post) {
+    items = (opts.post.catalog_item?.items || []).map(i => ({ ...i }));
+    text = opts.post.note || ''; priv = !!opts.post.is_private;
+  } else {
+    const { data } = await sb.from('currently_into').select('*').eq('user_id', uid).eq('state', 'active').order('sort_order', { ascending: true }).order('started_at', { ascending: true });
+    if (currentUser?.id !== uid) return;
+    items = (data || []).map(r => ({ ...(r.item || {}), status: r.status, _rowId: r.id }));
+  }
+  ciDraft = { uid, items, original: items.map(ciKey).join(','), text, heading: opts.post?.catalog_item?.heading || '', private: priv, showMore: priv, saving: false, editPostId: opts.post?.id || null,
+    adding: !items.length, q: '', results: [], searching: false, seq: 0, error: '' };
+  ciEnsureModal().hidden = false; document.body.classList.add('fc-open');
+  renderCiComposer();
+  setTimeout(() => { if (ciDraft) document.getElementById(ciDraft.adding ? 'ci-query' : 'ci-text')?.focus(); }, 0);
+}
+const CI_DEFAULT_HEADING = 'What I’m into right now';
+function ciChanged() { return !!ciDraft && (ciDraft.items.map(ciKey).join(',') !== ciDraft.original || !!ciDraft.text.trim() || !!ciDraft.headingTouched); }
+function closeCiComposer() {
+  if (!ciDraft || ciDraft.saving) return;
+  if (ciChanged() && !confirm('Discard your changes?')) return;
+  ciDraft = null; const m = document.getElementById('ci-modal'); if (m) m.hidden = true; document.body.classList.remove('fc-open');
+}
+function renderCiComposer() {
+  const panel = document.getElementById('ci-panel'); if (!panel || !ciDraft) return;
+  const d = ciDraft, dis = d.saving ? 'disabled' : '', editing = !!d.editPostId;
+  const rows = d.items.map((it, i) => `<div class="ci-row">${ciArtHtml(it)}<div class="ci-row-text">${ciLabelHtml(it.status)}<strong>${esc(it.title)}</strong>${ciMeta(it) ? `<small>${esc([it.label, ciMeta(it)].filter(Boolean).join(' · '))}</small>` : ''}</div><button type="button" class="ci-row-x" onclick="ciRemove(${i})" aria-label="Remove ${esc(it.title)}" ${dis}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join('');
+  const search = d.adding ? `<div class="ci-search-wrap"><label class="update-sr" for="ci-query">Search for a title</label>
+     <div class="fc-search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="ci-query" placeholder="Search books, movies, shows, music, podcasts…" autocomplete="off" value="${esc(d.q)}" oninput="ciSearch(this.value)" onkeydown="if(event.key==='ArrowDown'){const r=document.querySelector('#ci-results .fc-result');if(r){event.preventDefault();r.focus();}}else if(event.key==='Escape'&&ciDraft.items.length){event.stopPropagation();ciDraft.adding=false;renderCiComposer();}" ${dis}></div>
+     <div id="ci-results" aria-live="polite">${ciResultsHtml()}</div></div>`
+    : `<button type="button" class="ci-add-another" onclick="ciDraft.adding=true;renderCiComposer();setTimeout(()=>document.getElementById('ci-query')?.focus(),0)" ${dis}>+ Add another title</button>`;
+  const canShare = d.items.length > 0 && !d.saving && d.text.length <= 3000;
+  panel.innerHTML = `<header class="fc-head"><div class="fc-head-text"><h2 id="ci-title">${editing ? 'Edit update' : 'What are you into right now?'}</h2><p>${editing ? 'Changes here only affect this post, not your profile.' : 'Share what you’re reading, watching or listening to.'}</p></div><button type="button" class="fc-close" aria-label="Close" onclick="closeCiComposer()">×</button></header>
+   <div class="fc-body">
+    <div class="ci-heading-field"><label for="ci-heading">Post title <span>(you can change it)</span></label><input id="ci-heading" maxlength="80" value="${esc(d.heading || CI_DEFAULT_HEADING)}" placeholder="${esc(CI_DEFAULT_HEADING)}" oninput="ciDraft.heading=this.value;ciDraft.headingTouched=true" ${dis}></div>
+    ${rows ? `<div class="ci-rows">${rows}</div>` : ''}
+    ${search}
+    <label class="update-sr" for="ci-text">Add a thought</label>
+    <textarea id="ci-text" class="fc-text ci-text" rows="2" maxlength="3000" placeholder="Add a thought (optional)" oninput="ciDraft.text=this.value;this.style.height='auto';this.style.height=Math.min(this.scrollHeight+2,240)+'px';ciSyncButtons()" ${dis}>${esc(d.text)}</textarea>
+    ${d.showMore ? `<label class="ci-private"><input type="checkbox" ${d.private ? 'checked' : ''} onchange="ciDraft.private=this.checked;ciSyncButtons()" ${dis}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Only me <span>Share the post just for yourself. Your profile list isn’t affected.</span></label>` : ''}
+    <p class="fc-status ci-error" role="alert">${esc(d.error)}</p>
+   </div>
+   <footer class="fc-foot ci-foot">
+    ${d.showMore ? '' : `<button type="button" class="fc-more-toggle" onclick="ciDraft.showMore=true;renderCiComposer()">More options</button>`}
+    <div class="ci-actions">${editing ? `<button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Saving…' : 'Save changes'}</button>`
+      : `<button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>Save without posting</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Sharing…' : d.private ? 'Save for me' : 'Share update'}</button>`}</div>
+   </footer>`;
+  const t = document.getElementById('ci-text'); if (t && d.text) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 240) + 'px'; }
+}
+function ciSyncButtons() {
+  const d = ciDraft, b = document.getElementById('ci-share'); if (!d || !b) return;
+  b.disabled = !(d.items.length > 0 && !d.saving && d.text.length <= 3000);
+  if (!d.editPostId && !d.saving) b.textContent = d.private ? 'Save for me' : 'Share update';
+}
+function ciResultsHtml() {
+  const d = ciDraft; if (!d) return '';
+  if (d.q.trim().length < 2) return '';
+  if (d.searching && !d.results.length) return '<p class="fc-results-note">Searching…</p>';
+  if (!d.results.length) return `<p class="fc-results-note">${d.searchFailed ? 'Search isn’t responding right now. Try again in a moment.' : 'No matches. Try another spelling or the creator’s name.'}</p>`;
+  return `<div class="fc-results" role="listbox" aria-label="Matching titles">${d.results.map((p, i) => `<button type="button" role="option" class="fc-result" onclick="ciPick(${i})">${feedThumbHtml(p)}<span class="fc-result-text"><strong>${esc(p.title)}</strong><small>${esc([CI_STATUS[ciStatusFor(p.kind)]?.label, feedKindLabel(p), p.artist || p.author, p.year].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>`;
+}
+function ciSearch(q) {
+  const d = ciDraft; if (!d) return;
+  d.q = q; clearTimeout(d.timer); const seq = ++d.seq;
+  if (q.trim().length < 2) { d.results = []; d.searching = false; document.getElementById('ci-results').innerHTML = ''; return; }
+  d.searching = true; document.getElementById('ci-results').innerHTML = ciResultsHtml();
+  d.timer = setTimeout(async () => {
+    const hint = splitSeasonQuery(q.trim()); if (ciDraft) ciDraft.seasonHint = hint.season ? hint : null;
+    const parsed = parseOnboardingQuery(hint.season ? hint.q : q.trim());
+    const kinds = parsed.kind && CI_SEARCH_KINDS.includes(parsed.kind) ? [parsed.kind] : parsed.kind === 'screen' ? ['movie', 'tv'] : CI_SEARCH_KINDS;
+    const query = parsed.kind ? parsed.q : q.trim();
+    const res = await Promise.allSettled(kinds.map(k => onboardingAutocompleteProvider(k, query)));
+    if (!ciDraft || seq !== ciDraft.seq) return;
+    const taken = new Set(ciDraft.items.map(ciKey)), seen = new Set();
+    ciDraft.results = res.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(p => p?.title && ciStatusFor(p.kind))
+      .filter(p => { const k = ciKey(p); if (taken.has(k) || seen.has(k)) return false; seen.add(k); return true; })
+      .sort(catalogCompare(query)).slice(0, 8);
+    ciDraft.searchFailed = !ciDraft.results.length && res.every(r => r.status === 'rejected');
+    ciDraft.searching = false;
+    const box = document.getElementById('ci-results'); if (box) box.innerHTML = ciResultsHtml();
+  }, 350);
+}
+async function ciPick(i) {
+  const d = ciDraft; let p = d?.results[i]; if (!p || d.saving) return;
+  // "industry season 3": take that season straight away when the show has it.
+  if (d.seasonHint && isTvForSeason(p)) { try { const x = (await tvSeasons(String(p.id))).find(z => z.number === d.seasonHint.season); if (x) p = applySeasonAttach(p, x); } catch (_) {} }
+  p = await withSeason(p, 'attach'); if (!p || ciDraft !== d) return;
+  const it = { ...ciItemFrom(p), status: ciStatusFor(p.kind) };
+  if (!d.items.some(x => ciKey(x) === ciKey(it))) d.items.push(it);
+  d.q = ''; d.results = []; d.adding = false; d.error = '';
+  renderCiComposer();
+}
+function ciRemove(i) { if (!ciDraft || ciDraft.saving) return; ciDraft.items.splice(i, 1); if (!ciDraft.items.length) ciDraft.adding = true; renderCiComposer(); }
+// Save the live list to match the composer; with `share`, also post one snapshot of it.
+async function ciSubmit(share) {
+  const d = ciDraft; if (!d || d.saving || !currentUser || currentUser.id !== d.uid) return;
+  if (share && !d.items.length) return;
+  d.saving = true; d.error = ''; renderCiComposer();
+  const uid = d.uid, text = d.text.trim(), snapshot = d.items.map(({ _rowId, ...it }) => it);
+  const heading = String(d.heading || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  const headingField = heading && heading !== CI_DEFAULT_HEADING ? { heading } : {};
+  try {
+    if (!(await requireFreshSession()) || currentUser?.id !== uid) throw Error(SESSION_EXPIRED_MESSAGE);
+    if (d.editPostId) {
+      const prev = (feedRows || []).find(r => r.id === d.editPostId) || summaryFeedRows.get(String(d.editPostId));
+      const res = await sb.from('activity_feed').update({ note: text || null, is_private: !!d.private, art_url: snapshot[0]?.art || null, sub: ciPostSub(snapshot), catalog_item: { ...(prev?.catalog_item || {}), heading: undefined, kind: 'currently_into', items: snapshot, ...headingField } }).eq('id', d.editPostId).eq('user_id', uid);
+      if (res.error) throw res.error;
+    } else {
+      const { data: live, error } = await sb.from('currently_into').select('id,item_key').eq('user_id', uid).eq('state', 'active');
+      if (error) throw error;
+      const want = new Set(snapshot.map(ciKey)), have = new Set((live || []).map(r => r.item_key));
+      for (const r of live || []) if (!want.has(r.item_key)) { const u = await sb.from('currently_into').update({ state: 'removed', ended_at: new Date().toISOString() }).eq('id', r.id).eq('user_id', uid); if (u.error) throw u.error; }
+      let order = 0;
+      for (const it of snapshot) {
+        const key = ciKey(it); order++;
+        if (have.has(key)) continue;
+        const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: key, kind: it.kind, status: it.status, item: it, sort_order: order });
+        if (ins.error && ins.error.code !== '23505') throw ins.error;
+      }
+      if (share) {
+        const post = { user_id: uid, label: 'Currently into', type: 'other', sub: ciPostSub(snapshot), note: text || null, art_url: snapshot[0]?.art || null,
+          catalog_item: { kind: 'currently_into', items: snapshot, ...headingField }, tags: [], activity_date: localDateISO(), is_private: !!d.private };
+        const ins = await sb.from('activity_feed').insert(post); if (ins.error) throw ins.error;
+      }
+    }
+    if (currentUser?.id !== uid) return;
+    const msg = d.editPostId ? 'Update saved' : share ? (d.private ? 'Saved — only you can see the post' : 'Update shared') : 'Currently into saved';
+    ciDraft = null; document.getElementById('ci-modal').hidden = true; document.body.classList.remove('fc-open');
+    showToast(msg);
+    await ciRefreshViews(uid);
+    if (share || d.editPostId) {
+      if (currentTopView === 'feed' && typeof loadPublicFeed === 'function') await loadPublicFeed();
+      if (viewedProfile?.id === uid) await loadActivityFeedFromSupabase(uid);
+    }
+  } catch (e) {
+    if (ciDraft === d) { d.saving = false; d.error = e.message || 'Couldn’t save. Please try again.'; renderCiComposer(); }
+  }
+}
+function ciPostSub(items) { return [...new Set(items.map(i => CI_STATUS[i.status]?.label).filter(Boolean))].join(' · '); }
+
+// ── Feed / profile card for a shared Currently into update ──
+function ciPostHtml(row, profile = false) {
+  summaryFeedRows.set(String(row.id), row);
+  const items = (row.catalog_item?.items || []).filter(i => i && i.title);
+  const panelId = profile ? `inline-comments-profile-${row.id}` : `inline-comments-activity_feed-${row.id}`;
+  const commentsOpen = (profile ? openProfileCommentPanels : openFeedCommentPanels).has(row.id);
+  const who = row.profiles?.display_name || row.profiles?.username || 'TasteList member', username = row.profiles?.username || '';
+  const mine = row.user_id === currentUser?.id && (!profile || activityEditMode);
+  const owner = { id: row.user_id, name: who };
+  const count = (COMMENT_CACHE[engagementKey('activity_feed', row.id)] || {}).count || '';
+  const controls = mine ? `<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editCiPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>` : '';
+  // Compact chips: a small cover, the status, the title and one line of details. Several per row.
+  const gallery = `<div class="ci-chips">${items.map(it => { const meta = ciMeta(it); return `<div class="ci-chip"><span class="ci-chip-art">${ciArtHtml(it)}${wnCorner(ciSaveHtml(it, owner))}</span><span class="ci-chip-text">${ciLabelHtml(it.status, true)}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</span></div>`; }).join('')}</div>`;
+  const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '';
+  return `<article class="feed-text-post ci-post" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>`}${controls}</header>
+    <h3 class="ci-post-heading">${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
+    <footer>${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button></footer>
+    <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
+}
+function editCiPost(id) {
+  const r = (feedRows || []).find(x => String(x.id) === String(id)) || summaryFeedRows.get(String(id)) || (() => { const i = ACTIVITY_FEED_ITEMS.find(x => String(x.id) === String(id)); return i ? { id: i.id, note: i.note, is_private: i.isPrivate, catalog_item: i.catalogItem, user_id: i.user_id } : null; })();
+  if (!r || r.user_id !== currentUser?.id) return;
+  openCiComposer({ post: r });
+}
 function renderFeedComposer(){
  const host=document.getElementById('feed-composer');if(!host)return;
  if(!currentUser){host.innerHTML='';feedComposerOpen=false;const m=document.getElementById('feed-composer-modal');if(m)m.hidden=true;document.body.classList.remove('fc-open');return;}
@@ -20933,6 +21472,7 @@ function renderFeedComposer(){
  const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'What have you been into lately?';
  host.innerHTML=`<section class="fc-entry-wrap" aria-label="Write a TasteList update">
    <button type="button" class="fc-entry${draft?' has-draft':''}" onclick="openFeedComposer()" aria-haspopup="dialog">${profileAvatarHtml(currentProfile,40)}<span class="fc-entry-text">${entryText}</span><span class="fc-entry-cta" aria-hidden="true">${draft?'Continue':'Post'}</span></button>
+   <div class="fc-actions-row" role="group" aria-label="Post options"><button type="button" onclick="openFeedComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Share an update</button><button type="button" onclick="openCiComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Currently into</button></div>
    ${draft&&!feedPostDraft.id?(feedDiscardConfirm?`<div class="fc-discard" role="group" aria-label="Discard draft"><span>Discard your draft?</span><button type="button" onclick="discardFeedDraft(true)">Discard</button><button type="button" onclick="feedDiscardConfirm=false;renderFeedComposer()">Keep it</button></div>`:`<button type="button" class="fc-discard-link" onclick="feedDiscardConfirm=true;renderFeedComposer()">Discard draft</button>`):''}
  </section>`;
  setTimeout(() => loadPeopleSuggestions(), 0);
@@ -21494,6 +22034,7 @@ function openFeedItemSummary(id) {
     tab:({movie:'movies',tv:'tv',book:'books',song:'music',album:'albums',artist:'music',podcast:'podcasts'})[type]||'profile'});
 }
 function publicActivityCardHtml(row,profile=false) {
+  if(row.catalog_item?.kind==='currently_into')return ciPostHtml(row,profile);
   if(row.catalog_item?.kind==='text_post')return feedTextPostHtml(row,profile);
   summaryFeedRows.set(String(row.id),row);
   const meta = ACTIVITY_TYPE_META[row.type] || ACTIVITY_TYPE_META.movie;
@@ -24664,7 +25205,8 @@ function sharedInboxRender(){
 }
 async function sharedInboxSave(){
  if(sharedInbox.busy||!currentUser||sharedInbox.selected===null)return;
- const p=sharedInbox.results[sharedInbox.selected],uid=currentUser.id,dest=document.getElementById('shared-inbox-destination').value;
+ let p=sharedInbox.results[sharedInbox.selected];const uid=currentUser.id,dest=document.getElementById('shared-inbox-destination').value;
+ if(isTvForSeason(p)){const s=await withSeason(p,dest==='new'?'attach':'title');if(!s)return;p=sharedInbox.results[sharedInbox.selected]=s;sharedInboxRender();}
  if(dest==='new'){await sharedInboxPost(p);return;}
  sharedInbox.busy=true;document.getElementById('shared-inbox-fields').disabled=true;sharedInboxStatus('Saving…');sharedInboxRender();
  try{
