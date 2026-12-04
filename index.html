@@ -3230,6 +3230,19 @@ html.kb-open dialog[open] { margin-top: calc(var(--vvt, 0px) + 12px) !important;
 .ci-chip-text small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:600px){.ci-chips{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.ci-chip{gap:8px;padding:5px 8px 5px 5px}.ci-chip-art{width:28px}.ci-chip-art:has(.is-square),.ci-chip-art .ci-art.is-square{width:34px}}
 @media (max-width:600px){.ci-gallery{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 8px}}
+/* ── Mobile polish ── */
+/* Notification count sits on the bell's top-right corner, whatever size the tap area is. */
+#notif-badge{top:calc(50% - 15px)!important;right:calc(50% - 17px)!important;box-shadow:0 0 0 2px var(--bg,#0c0c0d)}
+/* Post footers: keep a comfortable tap height, but the heart and its count sit together (as on other cards). */
+.feed-text-post footer .reaction-badge-btn,.feed-text-post footer .reaction-summary-btn{min-width:0!important;min-height:40px!important;padding:0 6px!important;display:inline-flex!important;align-items:center!important}
+.feed-text-post footer .reaction-badge-btn{padding-left:0!important;padding-right:2px!important}
+.feed-text-post footer .reaction-summary-btn{padding-left:0!important}
+.feed-text-post footer .feed-comment-btn{min-height:40px}
+/* Less empty space between a post's content, its like/comment row and the bottom of the card. */
+.feed-text-post footer{margin-top:2px!important;margin-bottom:-6px}
+.feed-text-post{padding-bottom:12px!important}
+.ci-post footer{margin-top:2px!important}
+.ci-post .feed-post-body{margin-bottom:0!important}
 .rec-start-btn{display:inline-flex;align-items:center;gap:7px;margin-left:10px;height:38px;padding:0 16px;border-radius:999px;border:1px solid #ffffff26;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .rec-start-btn svg{color:var(--sc)}
 .rec-start-btn:hover{border-color:var(--sc)}
