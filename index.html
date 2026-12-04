@@ -3292,12 +3292,14 @@ html.kb-open dialog[open] { margin-top: calc(var(--vvt, 0px) + 12px) !important;
 .ci-g-item .ci-label svg{width:9px;height:9px}
 .ci-g-item strong{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:normal;overflow-wrap:normal}
 .ci-g-item small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ci-g-actions{position:absolute;right:4px;bottom:4px;display:flex;gap:4px}
-.ci-g-actions button{width:28px;height:28px;min-width:28px!important;min-height:28px!important;padding:0;border:0;border-radius:50%;background:rgba(12,12,14,.78);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px)}
-.ci-g-actions button:hover{background:rgba(124,77,255,.9)}
+.ci-g-actions{position:absolute;top:4px;right:4px;display:flex;gap:3px}
+.ci-g-actions button{width:24px;height:24px;min-width:24px!important;min-height:24px!important;padding:0!important;border:0;border-radius:50%;background:rgba(40,40,44,.72);color:#e8e6ee;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px)}
+.ci-g-actions button svg{width:12px;height:12px}
+.ci-g-actions button:hover{background:rgba(70,70,76,.9);color:#fff}
 .ci-g-actions button:focus-visible{outline:2px solid #cbb0f4;outline-offset:1px}
 .ci-g-art .wn-corner{top:4px;right:4px}
 @media (hover:hover) and (pointer:fine){.ci-g-actions{opacity:0;transition:opacity .15s}.ci-g-item:hover .ci-g-actions,.ci-g-item:focus-within .ci-g-actions{opacity:1}}
+@media (hover:none),(pointer:coarse){.ci-g-actions{opacity:.7;top:3px;right:3px;gap:2px}.ci-g-actions button{width:22px;height:22px;min-width:22px!important;min-height:22px!important}.ci-g-actions button svg{width:11px;height:11px}}
 @media (max-width:600px){.ci-g-item{flex-basis:75px;width:75px}.ci-g-item.is-square{flex-basis:112px;width:112px}.ci-g-art{height:112px}}
 /* ── What's Happening: What's New paging + Read more ── */
 #profile-feed .pf-clampable{overflow:hidden}
@@ -20111,11 +20113,23 @@ function profileNewMoreHtml(total) {
   return `<div class="pf-more">${more > 0 ? `<button type="button" onclick="showOlderUpdates()">Show older updates ${chev(true)}</button>` : ''}${profileNewShown > 2 ? `<button type="button" onclick="showFewerUpdates()">Show fewer updates ${chev(false)}</button>` : ''}</div>`;
 }
 function showOlderUpdates() {
+  // Add the next five posts below the ones already showing, without rebuilding the profile,
+  // so the page never shrinks mid-render and your scroll position stays where it is.
+  const el = document.getElementById('profile-feed');
+  const items = ACTIVITY_FEED_ITEMS.filter(i => i.catalogItem?.kind !== 'currently_into');
   const first = profileNewShown;
-  profileNewShown += 5; renderActivityFeed('profile-feed');
+  profileNewShown += 5;
+  const ctl = el?.querySelector(':scope > .pf-more');
+  if (!el || !ctl) { renderActivityFeed('profile-feed'); return; }
+  const y = window.scrollY;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = items.slice(first, profileNewShown).map(item => activityCardHtml(item, ACTIVITY_FEED_ITEMS.indexOf(item))).join('') + profileNewMoreHtml(items.length);
+  const added = [...tpl.content.children].filter(n => !n.classList.contains('pf-more'));
+  ctl.replaceWith(tpl.content);
+  if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  requestAnimationFrame(() => { clampProfileNotes(); if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); });
   // Move keyboard focus to the first newly shown post's first control, so it isn't lost.
-  const next = document.querySelectorAll('#profile-feed > :not(.pf-more)')[first];
-  next?.querySelector('button, a')?.focus({ preventScroll: true });
+  added[0]?.querySelector('button, a')?.focus({ preventScroll: true });
 }
 function showFewerUpdates() {
   profileNewShown = 2; renderActivityFeed('profile-feed');
@@ -21355,7 +21369,7 @@ function renderCurrentlyInto() {
     const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
     return `<div class="ci-g-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem">
       <span class="ci-g-art">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ci-g-fallback" aria-hidden="true">${esc(it.title || '')}</span>
-        ${own ? `<span class="ci-g-actions"><button type="button" onclick="finishCiItem('${jsStr(r.id)}')" aria-label="Mark ${esc(it.title)} as ${esc(verb)}" title="Mark as ${esc(verb)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>` : wnCorner(ciSaveHtml(it, owner))}
+        ${own ? `<span class="ci-g-actions"><button type="button" onclick="openCiComposer()" aria-label="Edit Currently into" title="Edit">${listActionIcon('edit')}</button><button type="button" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>` : wnCorner(ciSaveHtml(it, owner))}
       </span>
       ${ciLabelHtml(r.status, true)}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}
     </div>`;
