@@ -1584,8 +1584,8 @@ if (new URLSearchParams(location.search).has('list')) {
   #happening-now .ed-head, #happening-next .ed-head, #happening-new .ed-head { display:grid!important; grid-template-columns:minmax(0,1fr) auto; align-items:start!important; padding-bottom:0; border-bottom:0; margin-bottom:6px; }
   #happening-now .ed-head .ed-title, #happening-next .ed-head .ed-title, #happening-new .ed-head .ed-title { grid-column:1; grid-row:1; font-size:clamp(25px,7vw,32px); line-height:1.15; }
   #happening-now .ed-head .ed-sub, #happening-next .ed-head .ed-sub, #happening-new .ed-head .ed-sub { margin-top:9px; font-size:13px; line-height:1.45; }
-  #recs-head-controls, #activity-feed-controls { grid-column:2; grid-row:1; display:flex; align-items:flex-start; }
-  #recs-head-controls .ed-primary, #activity-feed-controls .ed-primary { min-height:40px!important; padding:9px 12px!important; font-size:12px!important; border-radius:11px; }
+  #happening-now-controls, #recs-head-controls, #activity-feed-controls { grid-column:2; grid-row:1; display:flex; align-items:flex-start; }
+  #happening-now-controls .ed-primary, #recs-head-controls .ed-primary, #activity-feed-controls .ed-primary { min-height:40px!important; padding:9px 12px!important; font-size:12px!important; border-radius:11px; }
   .happening-utility { margin:4px 0 12px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.16); }
 }
 </style>
@@ -3276,6 +3276,9 @@ html.kb-open dialog[open] { margin-top: calc(var(--vvt, 0px) + 12px) !important;
 #profile-feed .activity-card .activity-card-body > div[style*="display:flex"]:not([class]){margin-top:2px!important;margin-bottom:-6px!important}
 /* Same section headings everywhere: no divider line under Currently into, What's New or What's Next. */
 #happening-now .ed-head,#happening-new .ed-head,#happening-next .ed-head{border-bottom:0!important;padding-bottom:0!important;margin-bottom:10px!important}
+/* Section buttons (Currently into, What's New, What's Next): one size and shape. */
+#happening-now-controls .ed-primary,#activity-feed-controls .ed-primary,#recs-head-controls .ed-primary{min-width:128px;justify-content:center}
+@media (max-width:600px){#happening-now-controls .ed-primary,#activity-feed-controls .ed-primary,#recs-head-controls .ed-primary{min-width:116px}}
 .rec-start-btn{display:inline-flex;align-items:center;gap:7px;margin-left:10px;height:38px;padding:0 16px;border-radius:999px;border:1px solid #ffffff26;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .rec-start-btn svg{color:var(--sc)}
 .rec-start-btn:hover{border-color:var(--sc)}
@@ -4382,7 +4385,7 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 #tab-profile .ed-head > .ed-title, #tab-favorites .ed-head > .ed-title, #tab-playlist .ed-head > .ed-title { align-self: flex-start; }
 #tab-profile .ed-head .ed-title, #tab-favorites .ed-head .ed-title, #tab-playlist .ed-head .ed-title { flex: 1 1 auto !important; min-width: 0; }
 #tab-profile .ed-head .ed-primary, #tab-favorites .ed-head .ed-primary, #tab-playlist .ed-head .ed-primary, #profile-share-cta { flex: 0 0 auto; white-space: nowrap; min-height: 36px; }
-#activity-feed-controls, #recs-head-controls, #sl-tab-controls { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+#happening-now-controls, #activity-feed-controls, #recs-head-controls, #sl-tab-controls { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
 @media (pointer: coarse) { #tab-profile .ed-head .ed-primary, #tab-favorites .ed-head .ed-primary, #tab-playlist .ed-head .ed-primary, #profile-share-cta { min-height: 44px; padding-top: 0; padding-bottom: 0; } }
 @media (max-width: 600px) { #profile-share-cta .share-word-tastelist { display: none; } }
 :root { --tl-radius: 14px; --tl-radius-sm: 8px; --tl-card-bg: var(--surface2, #1c1c1f); --tl-gap-1: 8px; --tl-gap-2: 12px; --tl-gap-3: 16px; --tl-gap-4: 24px; --tl-gap-5: 32px; }
@@ -4908,13 +4911,13 @@ async function landingArtistArtFallback(imgEl, artistName) {
     <!-- What's Happening: a compact What's Next strip, then the What's New feed at a readable width. -->
     <div class="whatsnew-rec-grid happening">
       <div class="ed-panel happening-now" id="happening-now" hidden>
-        <div class="ed-head"><h2 class="ed-title">Currently into <span class="ed-sub" id="happening-now-sub">What I’m reading, watching &amp; listening to</span></h2><div id="happening-now-controls"></div></div>
+        <div class="ed-head"><h2 class="ed-title">Currently into <span class="ed-sub" id="happening-now-sub">What I’m consuming right now</span></h2><div id="happening-now-controls"></div></div>
         <div id="currently-into"></div>
       </div>
 
       <div class="ed-panel happening-new" id="happening-new">
         <div class="ed-head">
-          <h2 class="ed-title">What’s New <span class="ed-sub" id="happening-new-sub">What I’ve been watching, reading &amp; listening to lately</span></h2>
+          <h2 class="ed-title">What’s New <span class="ed-sub" id="happening-new-sub">What I’ve watched, read, or listened to lately</span></h2>
           <div id="activity-feed-controls"></div>
         </div>
         <div id="activity-feed-utility" class="happening-utility"></div>
@@ -20051,7 +20054,7 @@ function activityCardHtml(item, globalIndex) {
 function syncHappeningSections(){
  renderCurrentlyInto();
  { const n=document.getElementById('happening-now-sub'),nm=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'They';
-   if(n)n.textContent=!!currentUser&&isOwnProfile&&viewedProfile?.id===currentUser.id?'What I’m reading, watching & listening to':`What ${nm}’s reading, watching & listening to`; }
+   if(n)n.textContent=!!currentUser&&isOwnProfile&&viewedProfile?.id===currentUser.id?'What I’m consuming right now':`What ${nm}’s consuming right now`; }
  const own=!!currentUser&&isOwnProfile&&viewedProfile?.id===currentUser.id;
  const noNew=!ACTIVITY_FEED_ITEMS.length, noNext=!FRIEND_RECOMMENDATIONS.length;
  const nextEl=document.getElementById('happening-next'), newEl=document.getElementById('happening-new'), empty=document.getElementById('happening-empty');
@@ -20061,7 +20064,7 @@ function syncHappeningSections(){
  const name=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'They';
  if(empty){empty.hidden=own||canRec||!(noNew&&noNext);empty.textContent=`Nothing new from ${name} yet.`;}
  const ns=document.getElementById('happening-new-sub'),xs=document.getElementById('happening-next-sub');
- if(ns)ns.textContent=own?'What I’ve been watching, reading & listening to lately':`What ${name}’s been watching, reading & listening to lately`;
+ if(ns)ns.textContent=own?'What I’ve watched, read, or listened to lately':`What ${name}’s watched, read, or listened to lately`;
  if(xs)xs.textContent=own?'Things I want to check out':`Things ${name} wants to check out`;
 }
 function compactProfileEmpty(kind){
@@ -21259,7 +21262,7 @@ function renderCurrentlyInto() {
   const items = ciState.items;
   panel.hidden = !ciState.loaded || (!own && !items.length);
   const ctl = document.getElementById('happening-now-controls');
-  if (ctl) ctl.innerHTML = own ? `<button type="button" class="ed-primary" onclick="openCiComposer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${items.length ? 'Update' : 'Add item'}</button>` : '';
+  if (ctl) ctl.innerHTML = own ? `<button type="button" class="ed-primary" onclick="openCiComposer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add item</button>` : '';
   if (panel.hidden) { el.innerHTML = ''; return; }
   const owner = { id: pid, name: viewedProfile?.display_name || viewedProfile?.username || '' };
   if (!items.length) {
