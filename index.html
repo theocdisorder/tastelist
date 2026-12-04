@@ -3279,6 +3279,35 @@ html.kb-open dialog[open] { margin-top: calc(var(--vvt, 0px) + 12px) !important;
 /* Section buttons (Currently into, What's New, What's Next): one size and shape. */
 #happening-now-controls .ed-primary,#activity-feed-controls .ed-primary,#recs-head-controls .ed-primary{min-width:128px;justify-content:center}
 @media (max-width:600px){#happening-now-controls .ed-primary,#activity-feed-controls .ed-primary,#recs-head-controls .ed-primary{min-width:116px}}
+/* ── What's Happening: Currently into gallery ── */
+.ci-gallery-row{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;padding:2px 0 4px;align-items:flex-start}
+.ci-gallery-row::-webkit-scrollbar{display:none}
+.ci-g-item{flex:0 0 88px;width:88px;min-width:0;display:flex;flex-direction:column;gap:3px;scroll-snap-align:start}
+.ci-g-item.is-square{flex-basis:132px;width:132px}
+.ci-g-art{position:relative;display:block;height:132px;border-radius:6px;overflow:hidden;background:#26262a;margin-bottom:5px}
+.ci-g-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ci-g-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:8px;font-size:11px;color:var(--muted);text-align:center}
+.ci-g-art img + .ci-g-fallback{display:none}
+.ci-g-item .ci-label{font-size:9.5px;gap:3px;letter-spacing:.05em}
+.ci-g-item .ci-label svg{width:9px;height:9px}
+.ci-g-item strong{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:normal;overflow-wrap:normal}
+.ci-g-item small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-g-actions{position:absolute;right:4px;bottom:4px;display:flex;gap:4px}
+.ci-g-actions button{width:28px;height:28px;min-width:28px!important;min-height:28px!important;padding:0;border:0;border-radius:50%;background:rgba(12,12,14,.78);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px)}
+.ci-g-actions button:hover{background:rgba(124,77,255,.9)}
+.ci-g-actions button:focus-visible{outline:2px solid #cbb0f4;outline-offset:1px}
+.ci-g-art .wn-corner{top:4px;right:4px}
+@media (hover:hover) and (pointer:fine){.ci-g-actions{opacity:0;transition:opacity .15s}.ci-g-item:hover .ci-g-actions,.ci-g-item:focus-within .ci-g-actions{opacity:1}}
+@media (max-width:600px){.ci-g-item{flex-basis:75px;width:75px}.ci-g-item.is-square{flex-basis:112px;width:112px}.ci-g-art{height:112px}}
+/* ── What's Happening: What's New paging + Read more ── */
+#profile-feed .pf-clampable{overflow:hidden}
+#profile-feed .pf-clampable.is-clamped{-webkit-mask-image:linear-gradient(#000 calc(100% - 1.6em),transparent);mask-image:linear-gradient(#000 calc(100% - 1.6em),transparent)}
+#profile-feed .pf-readmore{align-self:flex-start;background:none;border:0;padding:6px 0;margin:2px 0 0;min-height:36px!important;min-width:0!important;color:#b69cff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+#profile-feed .pf-readmore:hover{text-decoration:underline}
+#profile-feed .pf-more{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;padding:14px 0 2px;border:0!important;background:none!important}
+#profile-feed .pf-more button{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;font-weight:600;padding:8px 6px;min-height:40px;cursor:pointer;border-radius:8px}
+#profile-feed .pf-more button:hover{color:var(--text)}
+#profile-feed .pf-more button:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
 .rec-start-btn{display:inline-flex;align-items:center;gap:7px;margin-left:10px;height:38px;padding:0 16px;border-radius:999px;border:1px solid #ffffff26;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .rec-start-btn svg{color:var(--sc)}
 .rec-start-btn:hover{border-color:var(--sc)}
@@ -20072,11 +20101,60 @@ function compactProfileEmpty(kind){
  const next=kind==='next';
  return `<div class="profile-compact-empty"><p>${own?(next?'Something you want to remember?':'Anything worth talking about lately?'):(next?'No recommendations saved yet.':'No updates shared yet.')}</p>${own?`<button type="button" class="ed-link" onclick="${next?'openPasteRecommendations()':'openFeedComposer()'}">${next?'Save it for later':'Share a thought'} <span aria-hidden="true">→</span></button>`:''}</div>`;
 }
+// Profile What's New shows the two newest posts; older ones open inline, five at a time.
+let profileNewShown = 2, profileNewFor = null;
+const profileExpandedNotes = new Set();
+function profileNewMoreHtml(total) {
+  if (total <= 2) return '';
+  const more = Math.min(5, total - profileNewShown);
+  const chev = d => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'}"/></svg>`;
+  return `<div class="pf-more">${more > 0 ? `<button type="button" onclick="showOlderUpdates()">Show older updates ${chev(true)}</button>` : ''}${profileNewShown > 2 ? `<button type="button" onclick="showFewerUpdates()">Show fewer updates ${chev(false)}</button>` : ''}</div>`;
+}
+function showOlderUpdates() {
+  const first = profileNewShown;
+  profileNewShown += 5; renderActivityFeed('profile-feed');
+  // Move keyboard focus to the first newly shown post's first control, so it isn't lost.
+  const next = document.querySelectorAll('#profile-feed > :not(.pf-more)')[first];
+  next?.querySelector('button, a')?.focus({ preventScroll: true });
+}
+function showFewerUpdates() {
+  profileNewShown = 2; renderActivityFeed('profile-feed');
+  // Keep your place: if the collapsed list now ends above the screen, bring its controls back into view.
+  const ctl = document.querySelector('#profile-feed .pf-more');
+  if (ctl && ctl.getBoundingClientRect().bottom < 80) ctl.scrollIntoView({ block: 'center' });
+  ctl?.querySelector('button')?.focus({ preventScroll: true });
+}
+// About five lines of commentary, with an inline Read more / Read less. Text is never cut in the data.
+function clampProfileNotes() {
+  document.querySelectorAll('#profile-feed .activity-note, #profile-feed .activity-note-inline, #profile-feed .feed-text-post > .feed-post-body').forEach(el => {
+    if (el.dataset.clampDone || el.closest('.spoiler-post:not(.is-revealed)')) return;
+    el.dataset.clampDone = '1';
+    const card = el.closest('[data-post-id], .activity-card');
+    const key = card?.dataset.postId || card?.querySelector('[data-post-id]')?.dataset.postId || el.textContent.slice(0, 60);
+    const cs = getComputedStyle(el), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.6, max = Math.round(lh * 5);
+    if (el.scrollHeight <= max + lh * 0.75) return;
+    const open = profileExpandedNotes.has(key);
+    el.classList.add('pf-clampable'); if (!open) { el.style.maxHeight = max + 'px'; el.classList.add('is-clamped'); }
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pf-readmore'; b.textContent = open ? 'Read less' : 'Read more'; b.setAttribute('aria-expanded', String(open));
+    b.onclick = e => {
+      e.stopPropagation();
+      if (el.classList.contains('is-clamped')) { el.style.maxHeight = ''; el.classList.remove('is-clamped'); profileExpandedNotes.add(key); b.textContent = 'Read less'; b.setAttribute('aria-expanded', 'true'); }
+      else { el.style.maxHeight = max + 'px'; el.classList.add('is-clamped'); profileExpandedNotes.delete(key); b.textContent = 'Read more'; b.setAttribute('aria-expanded', 'false'); if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); }
+    };
+    el.after(b);
+  });
+}
+let pfResizeTimer = null, pfLastWidth = window.innerWidth;
+window.addEventListener('resize', () => { clearTimeout(pfResizeTimer); pfResizeTimer = setTimeout(() => { if (Math.abs(window.innerWidth - pfLastWidth) > 40) { pfLastWidth = window.innerWidth; if (document.getElementById('profile-feed')?.offsetParent) renderActivityFeed('profile-feed'); } }, 250); });
 function renderActivityFeed(containerId, filterFn) {
   const el = document.getElementById(containerId);
   if (!el) return;
   let items = filterFn ? ACTIVITY_FEED_ITEMS.filter(filterFn) : ACTIVITY_FEED_ITEMS;
-  if (containerId === 'profile-feed') items = items.filter(i => i.catalogItem?.kind !== 'currently_into');
+  if (containerId === 'profile-feed') {
+    items = items.filter(i => i.catalogItem?.kind !== 'currently_into');
+    if (profileNewFor !== (viewedProfile?.id || null)) { profileNewFor = viewedProfile?.id || null; profileNewShown = 2; profileExpandedNotes.clear(); }
+  }
   if(containerId!=='profile-feed'){
     const section=el.closest('.music-section');
     if(section){section.hidden=!items.length;if(section.nextElementSibling?.classList.contains('music-section-divider'))section.nextElementSibling.hidden=!items.length;}
@@ -20086,7 +20164,9 @@ function renderActivityFeed(containerId, filterFn) {
   if (!items.length && containerId === 'profile-feed') {
     el.innerHTML = compactProfileEmpty('new');
   } else {
-    el.innerHTML = items.map(item => activityCardHtml(item, ACTIVITY_FEED_ITEMS.indexOf(item))).join('');
+    const shown = containerId === 'profile-feed' ? items.slice(0, profileNewShown) : items;
+    el.innerHTML = shown.map(item => activityCardHtml(item, ACTIVITY_FEED_ITEMS.indexOf(item))).join('') + (containerId === 'profile-feed' ? profileNewMoreHtml(items.length) : '');
+    if (containerId === 'profile-feed') requestAnimationFrame(clampProfileNotes);
   }
 
   if (containerId === 'profile-feed') {
@@ -21269,12 +21349,15 @@ function renderCurrentlyInto() {
     el.innerHTML = `<p class="ci-empty">Share what you’re reading, watching or listening to right now.</p>`;
     return;
   }
-  el.innerHTML = `<div class="ci-list ci-chips">${items.map(r => {
-    const it = r.item || {}, meta = ciMeta(it);
-    return `<div class="ci-item ci-chip">
-      <span class="ci-item-art ci-chip-art">${ciArtHtml(it)}${own ? '' : wnCorner(ciSaveHtml(it, owner))}</span>
-      <div class="ci-item-text ci-chip-text">${ciLabelHtml(r.status, true)}<strong>${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</div>
-      ${own ? `<div class="ci-item-actions"><button type="button" class="ci-done" onclick="finishCiItem('${jsStr(r.id)}')" aria-label="Mark ${esc(it.title)} as ${esc(CI_STATUS[r.status]?.verb || 'done')}" title="Mark as ${esc(CI_STATUS[r.status]?.verb || 'done')}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="ci-remove" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>` : ''}
+  // Artwork-first row, same tile sizes as What's Next; swipe/scroll sideways when it overflows.
+  el.innerHTML = `<div class="ci-gallery-row" role="list">${items.map(r => {
+    const it = r.item || {}, st = CI_STATUS[r.status], verb = st?.verb || 'done';
+    const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
+    return `<div class="ci-g-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem">
+      <span class="ci-g-art">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ci-g-fallback" aria-hidden="true">${esc(it.title || '')}</span>
+        ${own ? `<span class="ci-g-actions"><button type="button" onclick="finishCiItem('${jsStr(r.id)}')" aria-label="Mark ${esc(it.title)} as ${esc(verb)}" title="Mark as ${esc(verb)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>` : wnCorner(ciSaveHtml(it, owner))}
+      </span>
+      ${ciLabelHtml(r.status, true)}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}
     </div>`;
   }).join('')}</div>`;
 }
