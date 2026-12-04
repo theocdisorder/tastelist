@@ -1573,17 +1573,17 @@ if (new URLSearchParams(location.search).has('list')) {
 
 /* Mobile-first section action hierarchy: one primary CTA beside each heading,
    with the secondary utility on its own line under the description. */
-#happening-next .ed-head, #happening-new .ed-head { align-items:flex-start!important; flex-wrap:nowrap!important; gap:10px; }
-#happening-next .ed-head .ed-title, #happening-new .ed-head .ed-title { min-width:0; flex:1 1 auto!important; }
-#happening-next .ed-head .ed-primary, #happening-new .ed-head .ed-primary { white-space:nowrap; }
+#happening-now .ed-head, #happening-next .ed-head, #happening-new .ed-head { align-items:flex-start!important; flex-wrap:nowrap!important; gap:10px; }
+#happening-now .ed-head .ed-title, #happening-next .ed-head .ed-title, #happening-new .ed-head .ed-title { min-width:0; flex:1 1 auto!important; }
+#happening-now .ed-head .ed-primary, #happening-next .ed-head .ed-primary, #happening-new .ed-head .ed-primary { white-space:nowrap; }
 .happening-utility { margin: -3px 0 15px; min-height:20px; }
 .happening-utility:empty { display:none; }
 .happening-utility button { padding:3px 0; border:0; background:none; color:#b49af7; font:500 12px Inter,sans-serif; cursor:pointer; text-align:left; }
 .happening-utility button:hover { color:var(--text); }
 @media(max-width:600px) {
-  #happening-next .ed-head, #happening-new .ed-head { display:grid!important; grid-template-columns:minmax(0,1fr) auto; align-items:start!important; padding-bottom:0; border-bottom:0; margin-bottom:6px; }
-  #happening-next .ed-head .ed-title, #happening-new .ed-head .ed-title { grid-column:1; grid-row:1; font-size:clamp(25px,7vw,32px); line-height:1.15; }
-  #happening-next .ed-head .ed-sub, #happening-new .ed-head .ed-sub { margin-top:9px; font-size:13px; line-height:1.45; }
+  #happening-now .ed-head, #happening-next .ed-head, #happening-new .ed-head { display:grid!important; grid-template-columns:minmax(0,1fr) auto; align-items:start!important; padding-bottom:0; border-bottom:0; margin-bottom:6px; }
+  #happening-now .ed-head .ed-title, #happening-next .ed-head .ed-title, #happening-new .ed-head .ed-title { grid-column:1; grid-row:1; font-size:clamp(25px,7vw,32px); line-height:1.15; }
+  #happening-now .ed-head .ed-sub, #happening-next .ed-head .ed-sub, #happening-new .ed-head .ed-sub { margin-top:9px; font-size:13px; line-height:1.45; }
   #recs-head-controls, #activity-feed-controls { grid-column:2; grid-row:1; display:flex; align-items:flex-start; }
   #recs-head-controls .ed-primary, #activity-feed-controls .ed-primary { min-height:40px!important; padding:9px 12px!important; font-size:12px!important; border-radius:11px; }
   .happening-utility { margin:4px 0 12px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.16); }
@@ -3243,6 +3243,39 @@ html.kb-open dialog[open] { margin-top: calc(var(--vvt, 0px) + 12px) !important;
 .feed-text-post{padding-bottom:12px!important}
 .ci-post footer{margin-top:2px!important}
 .ci-post .feed-post-body{margin-bottom:0!important}
+/* ── Profile: consistent sections, hover edit, tighter cards ── */
+#happening-now .ed-head{border-bottom:0}
+.happening-now .ed-head{margin-bottom:10px}
+.happening-utility:empty{display:none!important}
+.ci-empty{margin:0;font-size:13.5px;color:var(--muted)}
+.ci-list.ci-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.ci-item.ci-chip{position:relative;padding:6px 10px 6px 6px;border-radius:10px;background:#ffffff06;border:1px solid #ffffff0d;gap:10px}
+.ci-item.ci-chip .ci-item-art{width:34px}
+.ci-item.ci-chip .ci-item-art:has(.is-square){width:40px}
+.ci-item.ci-chip .ci-item-text strong{font-size:13px}
+.ci-item.ci-chip .ci-item-text small{font-size:11px}
+.ci-item.ci-chip .ci-item-actions{gap:2px;margin-left:auto}
+.ci-item.ci-chip .ci-item-actions button{width:30px;height:30px;min-width:30px!important;min-height:30px!important;border-color:transparent;background:#ffffff0a}
+@media (max-width:600px){.ci-list.ci-chips{grid-template-columns:1fr}}
+/* Edit / delete on your own posts and titles: shown on hover (or keyboard focus); small and faded on touch screens. */
+@media (hover:hover) and (pointer:fine){
+  .feed-post-owner,.status-card-controls,.card-edit-controls,.ci-item-actions{opacity:0;transition:opacity .15s}
+  .feed-text-post:hover .feed-post-owner,.feed-text-post:focus-within .feed-post-owner,
+  .activity-card:hover .status-card-controls,.activity-card:focus-within .status-card-controls,
+  .activity-card:hover .card-edit-controls,.activity-card:focus-within .card-edit-controls,
+  .ci-item:hover .ci-item-actions,.ci-item:focus-within .ci-item-actions{opacity:1}
+}
+@media (hover:none),(pointer:coarse){
+  .feed-post-owner,.status-card-controls,.card-edit-controls{opacity:.55}
+  .feed-post-owner .list-icon-control,.status-card-controls .list-icon-control{width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important}
+}
+/* Profile image cards: less empty space around the text and the like/comment row. */
+#profile-feed .activity-card .activity-card-body > .activity-actions{margin-top:2px!important;margin-bottom:-6px!important}
+#profile-feed .activity-card .activity-card-body > .activity-note,#profile-feed .activity-card .activity-card-body > .activity-note-inline{margin-bottom:0!important}
+@media (min-width:769px){ #profile-feed .activity-card{--wn-art:104px} }
+#profile-feed .activity-card .activity-card-body > div[style*="display:flex"]:not([class]){margin-top:2px!important;margin-bottom:-6px!important}
+/* Same section headings everywhere: no divider line under Currently into, What's New or What's Next. */
+#happening-now .ed-head,#happening-new .ed-head,#happening-next .ed-head{border-bottom:0!important;padding-bottom:0!important;margin-bottom:10px!important}
 .rec-start-btn{display:inline-flex;align-items:center;gap:7px;margin-left:10px;height:38px;padding:0 16px;border-radius:999px;border:1px solid #ffffff26;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .rec-start-btn svg{color:var(--sc)}
 .rec-start-btn:hover{border-color:var(--sc)}
@@ -5199,7 +5232,7 @@ let currentTasteListId = null;
 // collaborator, even while viewing someone else's profile. Set whenever a list is (re)loaded.
 let canEditTasteList = false;
 let friendRecsEditMode = false;
-let activityEditMode = false;
+let activityEditMode = true;   // edit/delete are always on your own posts; CSS shows them on hover
 let viewedProfile = null; // the profile whose content is currently displayed (self or someone else)
 let isOwnProfile = false; // whether the signed-in user can edit what's shown (viewing their own profile)
 
@@ -12967,7 +13000,7 @@ async function initAuth() {
     } else if (!viewedProfile) {
       editMode = false;
       friendRecsEditMode = false;
-      activityEditMode = false;
+      activityEditMode = true;
     }
     await openSharedListRoute();
   await openSharedInbox();
@@ -20039,7 +20072,8 @@ function compactProfileEmpty(kind){
 function renderActivityFeed(containerId, filterFn) {
   const el = document.getElementById(containerId);
   if (!el) return;
-  const items = filterFn ? ACTIVITY_FEED_ITEMS.filter(filterFn) : ACTIVITY_FEED_ITEMS;
+  let items = filterFn ? ACTIVITY_FEED_ITEMS.filter(filterFn) : ACTIVITY_FEED_ITEMS;
+  if (containerId === 'profile-feed') items = items.filter(i => i.catalogItem?.kind !== 'currently_into');
   if(containerId!=='profile-feed'){
     const section=el.closest('.music-section');
     if(section){section.hidden=!items.length;if(section.nextElementSibling?.classList.contains('music-section-divider'))section.nextElementSibling.hidden=!items.length;}
@@ -21225,18 +21259,18 @@ function renderCurrentlyInto() {
   const items = ciState.items;
   panel.hidden = !ciState.loaded || (!own && !items.length);
   const ctl = document.getElementById('happening-now-controls');
-  if (ctl) ctl.innerHTML = own && items.length ? `<button type="button" class="ed-link" onclick="openCiComposer()">Edit</button>` : '';
+  if (ctl) ctl.innerHTML = own ? `<button type="button" class="ed-primary" onclick="openCiComposer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${items.length ? 'Update' : 'Add item'}</button>` : '';
   if (panel.hidden) { el.innerHTML = ''; return; }
   const owner = { id: pid, name: viewedProfile?.display_name || viewedProfile?.username || '' };
   if (!items.length) {
-    el.innerHTML = `<div class="ci-empty"><p>What are you reading, watching or listening to right now?</p><button type="button" class="ed-link" onclick="openCiComposer()">Add what you’re into <span aria-hidden="true">→</span></button></div>`;
+    el.innerHTML = `<p class="ci-empty">Share what you’re reading, watching or listening to right now.</p>`;
     return;
   }
-  el.innerHTML = `<div class="ci-list">${items.map(r => {
+  el.innerHTML = `<div class="ci-list ci-chips">${items.map(r => {
     const it = r.item || {}, meta = ciMeta(it);
-    return `<div class="ci-item">
-      <span class="ci-item-art">${ciArtHtml(it)}${own ? '' : wnCorner(ciSaveHtml(it, owner))}</span>
-      <div class="ci-item-text">${ciLabelHtml(r.status)}<strong>${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</div>
+    return `<div class="ci-item ci-chip">
+      <span class="ci-item-art ci-chip-art">${ciArtHtml(it)}${own ? '' : wnCorner(ciSaveHtml(it, owner))}</span>
+      <div class="ci-item-text ci-chip-text">${ciLabelHtml(r.status, true)}<strong>${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</div>
       ${own ? `<div class="ci-item-actions"><button type="button" class="ci-done" onclick="finishCiItem('${jsStr(r.id)}')" aria-label="Mark ${esc(it.title)} as ${esc(CI_STATUS[r.status]?.verb || 'done')}" title="Mark as ${esc(CI_STATUS[r.status]?.verb || 'done')}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="ci-remove" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>` : ''}
     </div>`;
   }).join('')}</div>`;
@@ -22381,7 +22415,7 @@ function syncNextUtility() {
 }
 function syncActivityUtility() {
   const el = document.getElementById('activity-feed-utility');
-  if (el) el.innerHTML = isOwnProfile && ACTIVITY_FEED_ITEMS.length ? `<button type="button" class="ed-link" onclick="toggleActivityEditMode()">${activityEditMode ? 'Done editing' : 'Edit updates'}</button>` : '';
+  if (el) el.innerHTML = '';   // edit/delete appear on each of your posts on hover
 }
 // ── Recommendations friends sent you: a small "From friends" row above your What's Next ──
 var recInbox = { uid: null, items: [] };
