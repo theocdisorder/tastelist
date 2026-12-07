@@ -20985,7 +20985,7 @@ function clearFeedTitle(){
  if(prev&&input){input.value=prev.q;renderFeedTitleFilters(prev.q);renderFeedTitleRows();}
  input?.focus();
 }
-function feedPostAttachmentHtml(row){const p=row.catalog_item?.attachment;if(!p)return '';return `<div class="feed-post-attachment">${feedTitleArt(p)}<div><strong>${esc(p.title)}</strong><small>${esc([p.label,tvPartLabel(p),p.artist||p.author,p.season?.year||p.year].filter(Boolean).join(' · '))}</small></div></div>`;}
+function feedPostAttachmentHtml(row){const p=row.catalog_item?.attachment;if(!p)return '';const sk=titleSummaryKey('att:'+row.id,p,{id:row.user_id,name:row.profiles?.display_name||row.profiles?.username||''});return `<div class="feed-post-attachment is-openable"><button type="button" class="cip-open" aria-label="About ${esc(p.title)}" onclick="openFeedItemSummary('${esc(jsStr(sk))}')"></button>${feedTitleArt(p)}<div><strong>${esc(p.title)}</strong><small>${esc([p.label,tvPartLabel(p),p.artist||p.author,p.season?.year||p.year].filter(Boolean).join(' · '))}</small></div></div>`;}
 
 const FEED_POST_PROMPTS=['What have you watched, read, or listened to lately?','What’s something you loved that more people should discover?','What should your friends put on their What’s Next list?'];
 let feedPostDraft={userId:null,text:'',id:null,saving:false,requestId:null};
@@ -21679,6 +21679,15 @@ async function ciSubmit(share) {
 }
 function ciPostSub(items) { return [...new Set(items.map(i => CI_STATUS[i.status]?.label).filter(Boolean))].join(' · '); }
 
+// A title inside someone's post (Currently into tile, attached title): tap it for what it's about,
+// with the bookmark to save it to What's Next, credited to the person who posted it.
+function titleSummaryKey(key, a, owner) {
+  const type = ({ album: 'song', artist: 'song', author: 'book', episode: 'podcast' })[a.kind] || a.kind || 'other';
+  summaryFeedRows.set(key, { id: key, label: a.title, type, sub: [commentAttachKindLabel(a), a.artist || a.author, a.season?.year || a.year].filter(Boolean).join(' · '),
+    art_url: onboardingArt(a) || a.art || '', tmdb_id: ['movie', 'tv'].includes(a.kind) && /^\d+$/.test(String(a.id || '')) ? Number(a.id) : undefined,
+    user_id: owner?.id, profiles: owner ? { display_name: owner.name } : undefined, catalog_item: { kind: 'attached_status_display', attachment: a } });
+  return key;
+}
 // ── Feed / profile card for a shared Currently into update ──
 function ciPostHtml(row, profile = false) {
   summaryFeedRows.set(String(row.id), row);
@@ -21691,7 +21700,7 @@ function ciPostHtml(row, profile = false) {
   const count = (COMMENT_CACHE[engagementKey('activity_feed', row.id)] || {}).count || '';
   const controls = mine ? `<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editCiPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>` : '';
   // Artwork-first shelf: one row of tiles that scrolls sideways (arrows on desktop, swipe on phones).
-  const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}" onscroll="cipSync(this)">${items.map(it => { const meta = ciMeta(it), st = CI_STATUS[it.status], col = st?.color || '#8b8b93'; return `<div class="cip-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem"><span class="cip-art" style="--sc:${col}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cip-fallback" aria-hidden="true">${esc(it.title)}</span>${wnCorner(ciSaveHtml(it, owner))}</span>${st ? `<span class="cip-label" style="--sc:${col}">${badgeIcon(st.icon, 10)}${st.label}</span>` : ''}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small title="${esc(meta)}">${esc(meta)}</small>` : ''}</div>`; }).join('')}</div><button type="button" class="cip-nav cip-prev" aria-label="Scroll titles left" tabindex="-1" onclick="cipStep(this,-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="cip-nav cip-next" aria-label="Scroll titles right" tabindex="-1" onclick="cipStep(this,1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></div>`;
+  const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}" onscroll="cipSync(this)">${items.map(it => { const meta = ciMeta(it), st = CI_STATUS[it.status], col = st?.color || '#8b8b93'; const sk = titleSummaryKey('cip:' + row.id + ':' + items.indexOf(it), it, owner); return `<div class="cip-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem"><button type="button" class="cip-open" aria-label="About ${esc(it.title)}" onclick="openFeedItemSummary('${esc(jsStr(sk))}')"></button><span class="cip-art" style="--sc:${col}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cip-fallback" aria-hidden="true">${esc(it.title)}</span>${wnCorner(ciSaveHtml(it, owner))}</span>${st ? `<span class="cip-label" style="--sc:${col}">${badgeIcon(st.icon, 10)}${st.label}</span>` : ''}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small title="${esc(meta)}">${esc(meta)}</small>` : ''}</div>`; }).join('')}</div><button type="button" class="cip-nav cip-prev" aria-label="Scroll titles left" tabindex="-1" onclick="cipStep(this,-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="cip-nav cip-next" aria-label="Scroll titles right" tabindex="-1" onclick="cipStep(this,1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></div>`;
   const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '';
   return `<article class="feed-text-post ci-post" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>`}${controls}</header>
     <h3 class="ci-post-heading">${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
@@ -22288,7 +22297,8 @@ async function addToWhatsNext(key, btn) {
 
 const summaryFeedRows = new Map();
 function openFeedItemSummary(id) {
-  const row=summaryFeedRows.get(id);if(!row)return;
+  let row=summaryFeedRows.get(id);if(!row)return;
+  if(/^(cip|att|cm):/.test(String(id)))row={...row,id:undefined,_inPost:true};   // a title inside a post: no likes/comments of its own
   const type=summaryIdentity(row).kind;
   return openActivitySummary({ ...row, label:row.label, art:row.art_url||'', icon:type,
     tab:({movie:'movies',tv:'tv',book:'books',song:'music',album:'albums',artist:'music',podcast:'podcasts'})[type]||'profile'});
@@ -22421,9 +22431,9 @@ function activitySummaryHtml(item, summary, loading) {
         ${item.appleMusicUrl ? `<a class="stream-link apple" href="${item.appleMusicUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎵 Apple Music</a>` : ''}
         ${item.spotifyUrl ? `<a class="stream-link spotify" href="${item.spotifyUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎧 Spotify</a>` : ''}
       </div>` : ''}
-      <div style="padding:0 20px 20px;">
+      ${item._inPost ? '' : `<div style="padding:0 20px 20px;">
         <button onclick="switchTab('${item.tab}', document.getElementById('tab-btn-${item.tab}')); closeActivitySummary();" style="width:100%;background:${iconColor}18;border:1px solid ${iconColor}33;color:${iconColor};font-size:13px;font-weight:600;font-family:inherit;padding:10px;border-radius:10px;cursor:pointer;">Go to ${tabLabel}</button>
-      </div>
+      </div>`}
       ${item.id ? commentsSectionHtml('activity_feed', item.id) : ''}
     </div>`;
 }
@@ -25299,6 +25309,17 @@ renderTasteInfluences();
 .ob-deck-card.fly-down{transform:translateY(60px) scale(.94)!important;opacity:0;transition:transform .18s ease,opacity .18s ease}
 @media (max-width:600px){.ob-deck-actions{grid-template-columns:repeat(3,minmax(0,104px));gap:8px;width:100%}.ob-deck-btn{height:64px!important;font-size:13px!important}}
 @media (max-width:340px){.ob-deck-btn{font-size:12px!important}}
+
+/* Titles inside posts open their summary */
+.ci-post .cip-item{position:relative}
+.cip-open{position:absolute;inset:0;z-index:3;width:100%;height:100%;min-width:0!important;min-height:0!important;padding:0;margin:0;border:0;background:transparent;cursor:pointer;border-radius:6px}
+.cip-open:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+.ci-post .cip-item:hover strong{text-decoration:underline;text-decoration-color:rgba(255,255,255,.35);text-underline-offset:2px}
+.ci-post .cip-art .wn-corner{z-index:5}
+.feed-post-attachment.is-openable{position:relative}
+.feed-post-attachment.is-openable:hover{border-color:rgba(255,255,255,.18)}
+.feed-post-attachment .wn-corner{z-index:5}
+.feed-post-attachment a,.feed-post-attachment button:not(.cip-open):not(.wn-add-btn){position:relative;z-index:4}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
