@@ -19483,17 +19483,20 @@ function commentRowToItem(row) {
     body: row.body,
     attachment: row.attachment && typeof row.attachment === 'object' ? row.attachment : null,
     created_at: row.created_at,
+    edited_at: row.edited_at || null,
     author: firstNameOnly(row.profiles?.display_name) || row.profiles?.username || 'Someone',
     profile: row.profiles ? { id: row.user_id, username: row.profiles.username, display_name: row.profiles.display_name, avatar_url: row.profiles.avatar_url } : null,
   };
 }
+let commentsHaveEditedAt = null;   // null until the first load tells us whether comments.edited_at exists
 async function loadComments(targetType, targetId) {
   if (!sb || !targetId) return [];
   try {
-    const { data, error } = await sb.from('comments')
-      .select('id, user_id, body, attachment, created_at, profiles(username, display_name, avatar_url)')
-      .eq('target_type', targetType).eq('target_id', targetId)
-      .order('created_at', { ascending: true });
+    const q = cols => sb.from('comments').select(cols).eq('target_type', targetType).eq('target_id', targetId).order('created_at', { ascending: true });
+    const base = 'id, user_id, body, attachment, created_at, profiles(username, display_name, avatar_url)';
+    let { data, error } = commentsHaveEditedAt !== false ? await q(base + ', edited_at') : { error: { code: '42703' } };
+    if (error && (error.code === '42703' || /edited_at/.test(error.message || ''))) { commentsHaveEditedAt = false; ({ data, error } = await q(base)); }
+    else if (!error) commentsHaveEditedAt = true;
     if (error || !data) return [];
     const items = data.map(commentRowToItem);
     await loadCommentReactions(items.map(c => c.id));
@@ -19611,6 +19614,7 @@ async function pickCommentTitle(i) {
   const item = { ...p }; if (p.episode) item.episode = { ...p.episode };
   COMMENT_ATTACH.set(key, item);   // one title per comment: picking another replaces it
   refreshCommentAttachPreviews(key);
+  document.querySelectorAll(`[onclick="openCommentTitleSheet('${key}')"]`).forEach(b => { if (key.startsWith('comment-edit-')) b.textContent = 'Change title'; });
   closeCommentTitleSheet();
 }
 function commentKeydown(event, el, type, id) {
@@ -19641,6 +19645,63 @@ async function submitComment(targetType, targetId, inputEl, onDone) {
   if (onDone) onDone();
 }
 
+// ── Editing your own comment: inline, with the same + Title and Spoiler tools as the comment box ──
+const COMMENT_EDITING = new Map();   // comment id -> { body, type, id } while its edit box is open
+const CM_ICON_EDIT = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3l5 5M4 20l4-1L21 6l-5-5L3 14v6z"/></svg>';
+function findCachedComment(commentId) {
+  for (const k in COMMENT_CACHE) { const c = COMMENT_CACHE[k]?.items?.find(x => x.id === commentId); if (c) return c; }
+  return null;
+}
+function commentEditButtonHtml(c, type, id, cls) {
+  return `<button type="button" class="${cls} cm-edit-btn" aria-label="Edit comment" title="Edit comment" onclick="startEditComment('${jsStr(c.id)}','${jsStr(type)}','${jsStr(id)}')">${CM_ICON_EDIT}</button>`;
+}
+function startEditComment(commentId, type, id) {
+  const c = findCachedComment(commentId); if (!c || !currentUser || c.user_id !== currentUser.id) return;
+  COMMENT_EDITING.set(commentId, { body: c.body || '', type, id });
+  const key = 'comment-edit-' + commentId;
+  if (c.attachment) COMMENT_ATTACH.set(key, { ...c.attachment }); else COMMENT_ATTACH.delete(key);
+  refreshEngagementUI(type, id);
+  setTimeout(() => { const el = document.getElementById(key); if (el) { resizeCommentInput(el); el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); } }, 0);
+}
+function cancelEditComment(commentId) {
+  const st = COMMENT_EDITING.get(commentId); if (!st) return;
+  COMMENT_EDITING.delete(commentId); COMMENT_ATTACH.delete('comment-edit-' + commentId);
+  refreshEngagementUI(st.type, st.id);
+}
+function commentEditFormHtml(c) {
+  const st = COMMENT_EDITING.get(c.id), key = 'comment-edit-' + c.id, cid = jsStr(c.id);
+  return `<div class="cm-edit-form">${commentAttachPreviewHtml(key)}
+    <textarea id="${esc(key)}" rows="2" aria-label="Edit your comment" oninput="resizeCommentInput(this);(COMMENT_EDITING.get('${cid}')||{}).body=this.value"
+      onkeydown="if(event.key==='Escape'){event.preventDefault();cancelEditComment('${cid}')}else if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();saveEditComment('${cid}')}">${esc(st.body)}</textarea>
+    <div class="tl-composer-toolbar">
+      <button type="button" class="tl-comment-spoiler-btn cm-title-btn" onclick="openCommentTitleSheet('${esc(key)}')" aria-label="Add or change the title on this comment">${COMMENT_ATTACH.has(key) ? 'Change title' : '+ Title'}</button>
+      <button type="button" class="tl-comment-spoiler-btn" onclick="markCommentSpoiler(document.getElementById('${esc(key)}'))">Spoiler</button>
+      <span class="cm-edit-end"><button type="button" class="cm-edit-cancel" onclick="cancelEditComment('${cid}')">Cancel</button>
+      <button type="button" class="tl-composer-post" onclick="saveEditComment('${cid}')">Save</button></span>
+    </div></div>`;
+}
+async function saveEditComment(commentId) {
+  const st = COMMENT_EDITING.get(commentId), c = findCachedComment(commentId); if (!st || !c || !sb || !currentUser) return;
+  const key = 'comment-edit-' + commentId, el = document.getElementById(key);
+  const body = (el ? el.value : st.body).trim(), a = COMMENT_ATTACH.get(key) || null;
+  if (!body && !a) { showToast('A comment needs some text or a title. To remove it, use the trash icon.'); el?.focus(); return; }
+  if (body.length > 3000) { showToast(`That comment is ${body.length.toLocaleString()} characters. Please trim it to 3,000.`); el?.focus(); return; }
+  const attachment = a ? Object.fromEntries(Object.entries(a).filter(([k]) => !k.startsWith('_'))) : null;
+  if (body === (c.body || '') && JSON.stringify(attachment) === JSON.stringify(c.attachment || null)) { cancelEditComment(commentId); return; }
+  try {
+    const { data, error } = await sb.from('comments').update({ body, attachment }).eq('id', commentId).eq('user_id', currentUser.id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('not saved');
+  } catch (e) {
+    showToast(/comments_body_check/.test(e.message || '') ? 'That comment is too long. Please trim it to 3,000 characters.' : 'Couldn’t save your edit. Your text is still there; please try again.');
+    return;
+  }
+  COMMENT_EDITING.delete(commentId); COMMENT_ATTACH.delete(key);
+  await loadComments(st.type, st.id);
+  refreshEngagementUI(st.type, st.id);
+}
+function commentEditedHtml(c) { return c.edited_at ? '<span class="cm-edited" title="Edited">edited</span>' : ''; }
+
 async function deleteComment(commentId, targetType, targetId, onDone) {
   if (!sb || !currentUser) return;
   if (!confirm('Delete this comment?')) return;
@@ -19668,12 +19729,12 @@ function commentsSectionHtml(targetType, targetId) {
         <div class="tl-comment">
           <div class="tl-comment-head">
             <span class="tl-comment-author">${esc(c.author)}</span>
-            ${currentUser && c.user_id === currentUser.id
-              ? `<button onclick="deleteComment('${c.id}','${targetType}','${targetId}', () => refreshEngagementUI('${targetType}','${targetId}'))" class="tl-comment-trash" aria-label="Delete comment" title="Delete comment"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button>`
+            ${currentUser && c.user_id === currentUser.id && !COMMENT_EDITING.has(c.id)
+              ? `<span class="cm-own-actions">${commentEditButtonHtml(c, targetType, targetId, 'tl-comment-trash')}<button onclick="deleteComment('${c.id}','${targetType}','${targetId}', () => refreshEngagementUI('${targetType}','${targetId}'))" class="tl-comment-trash" aria-label="Delete comment" title="Delete comment"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button></span>`
               : ''}
           </div>
-          ${c.body ? `<div class="tl-comment-body">${spoilerHtml(c.body,'c:'+c.id)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}
-          <div class="sl-comment-actions">${commentReactionHtml(c)}</div>
+          ${COMMENT_EDITING.has(c.id) ? commentEditFormHtml(c) : `${c.body ? `<div class="tl-comment-body">${spoilerHtml(c.body,'c:'+c.id)}${commentEditedHtml(c)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}${!c.body ? commentEditedHtml(c) : ''}
+          <div class="sl-comment-actions">${commentReactionHtml(c)}</div>`}
         </div>`).join('')
       : `<div class="tl-comments-empty">No comments yet.</div>`);
   const composer = currentUser ? `${commentAttachPreviewHtml(`comment-input-${targetType}-${targetId}`)}
@@ -19817,14 +19878,15 @@ function discussionCommentsHtml(type, listId) {
       const name = c.profile?.username
         ? `<a class="sl-comment-author" href="?u=${encodeURIComponent(c.profile.username)}">${esc(c.author)}</a>`
         : `<span class="sl-comment-author">${esc(c.author)}</span>`;
-      const del = currentUser && c.user_id === currentUser.id
-        ? `<button type="button" class="sl-comment-delete" aria-label="Delete comment" title="Delete comment" onclick="deleteComment('${jsStr(c.id)}','${type}','${id}', ${refresh})"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button>` : '';
+      const editing = COMMENT_EDITING.has(c.id);
+      const del = currentUser && c.user_id === currentUser.id && !editing
+        ? `<span class="cm-own-actions sl-own-actions">${commentEditButtonHtml(c, type, listId, 'sl-comment-delete')}<button type="button" class="sl-comment-delete" aria-label="Delete comment" title="Delete comment" onclick="deleteComment('${jsStr(c.id)}','${type}','${id}', ${refresh})"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button></span>` : '';
       return `<li class="sl-comment">
         ${profileAvatarHtml(p, 32)}
         <div class="sl-comment-main">
           <div class="sl-comment-meta">${name}<span class="sl-comment-time">${esc(discussionCommentTime(c.created_at))}</span>${del}</div>
-          ${c.body ? `<div class="sl-comment-body">${spoilerHtml(c.body,'c:'+c.id,{br:false})}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}
-          <div class="sl-comment-actions">${commentReactionHtml(c)}</div>
+          ${editing ? commentEditFormHtml(c) : `${c.body ? `<div class="sl-comment-body">${spoilerHtml(c.body,'c:'+c.id,{br:false})}${commentEditedHtml(c)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}${!c.body ? commentEditedHtml(c) : ''}
+          <div class="sl-comment-actions">${commentReactionHtml(c)}</div>`}
         </div>
       </li>`;
     }).join('')}</ul>`;
@@ -25095,6 +25157,22 @@ renderTasteInfluences();
     .invite-google, .invite-email { justify-content:center; }
     body.has-invite-bar { padding-bottom:210px; }
   }
+
+/* Editing your own comment */
+.cm-own-actions{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+.sl-own-actions{margin-left:auto}
+.sl-own-actions .sl-comment-delete{margin-left:0}
+.cm-own-actions .cm-edit-btn:hover,.cm-own-actions .cm-edit-btn:focus-visible{color:var(--text);background:rgba(255,255,255,.08)}
+.cm-own-actions .tl-comment-trash{margin:-6px 0}
+.cm-own-actions .tl-comment-trash:last-child{margin-right:-5px}
+.sl-comment:hover .cm-edit-btn,.sl-comment:focus-within .cm-edit-btn{opacity:1}
+.cm-edit-form{margin-top:6px;display:flex;flex-direction:column;gap:8px}
+.cm-edit-form textarea{width:100%;box-sizing:border-box;min-height:64px;resize:none;background:var(--surface2,rgba(255,255,255,.04));color:var(--text);border:1px solid var(--accent,#7c5cff);border-radius:12px;padding:10px 12px;font:inherit;font-size:15px;line-height:1.45;outline:none}
+.cm-edit-form .tl-composer-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cm-edit-end{margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.cm-edit-cancel{background:none;border:0;color:var(--muted,#aaa);font:inherit;font-size:14px;font-weight:600;padding:8px 10px;border-radius:999px;cursor:pointer}
+.cm-edit-cancel:hover{color:var(--text)}
+.cm-edited{margin-left:6px;font-size:12px;color:var(--faint)}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
