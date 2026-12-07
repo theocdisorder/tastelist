@@ -4789,6 +4789,9 @@ async function landingArtistArtFallback(imgEl, artistName) {
     <h2 id="profile-editor-title">Edit profile</h2>
     <div class="pe-photo"><span id="profile-editor-avatar"></span><button type="button" class="profile-control" onclick="openAvatarPicker()">Change photo</button></div>
     <label>Display name<input id="profile-editor-name" required maxlength="100" autocomplete="name"></label>
+    <label for="profile-editor-username">Username</label>
+    <div class="pe-username"><span aria-hidden="true">@</span><input id="profile-editor-username" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="profile-editor-username-hint" oninput="profileUsernameInput(this)"></div>
+    <p id="profile-editor-username-hint" class="pe-hint" aria-live="polite">Letters, numbers and underscores. Your profile link is tastelist.app/?u=<span></span></p>
     <label>Location or short bio<input id="profile-editor-bio" maxlength="240"></label>
     <p id="profile-editor-error" role="alert"></p>
     <div class="shortcut-profile-link"><button type="button" class="pe-setup-link" onclick="openShortcutInfo()">Install iPhone Shortcut ↗</button></div>
@@ -8861,6 +8864,18 @@ async function resolveViewedProfile() {
         isOwnProfile = !!(currentUser && currentUser.id === data.id);
         return;
       }
+      // A renamed account: old links forward to the new username.
+      try {
+        const { data: moved } = await sb.from('username_history').select('user_id').eq('old_username', usernameParam.toLowerCase()).maybeSingle();
+        if (moved?.user_id) {
+          const { data: now } = await sb.from('profile_directory').select('id, username, display_name, avatar_url, bio, taste_sentence, is_public, section_labels').eq('id', moved.user_id).maybeSingle();
+          if (now) {
+            viewedProfile = now; isOwnProfile = !!(currentUser && currentUser.id === now.id);
+            try { const u = new URL(location.href); u.searchParams.set('u', now.username); history.replaceState(history.state, '', u); } catch (_) {}
+            return;
+          }
+        }
+      } catch (_) {}
       console.warn('No profile found for username:', usernameParam);
     } catch (e) {
       console.error('Failed to look up profile by username:', e);
@@ -9495,9 +9510,45 @@ function openProfileEditor() {
   if (!isOwnProfile || !currentUser || !sb) return;
   document.getElementById('profile-editor-name').value = viewedProfile?.display_name || '';
   document.getElementById('profile-editor-bio').value = viewedProfile?.bio || '';
+  document.getElementById('profile-editor-username').value = currentProfile?.username || viewedProfile?.username || '';
+  profileUsernameState = { checked: null, ok: true, seq: 0 }; profileUsernameHint('');
   document.getElementById('profile-editor-error').textContent = '';
   renderProfileEditorAvatar();
   document.getElementById('profile-editor').showModal();
+}
+// ── Username: 3–30 lowercase letters, numbers or underscores; checked as you type ──
+let profileUsernameState = { checked: null, ok: true, seq: 0 }, profileUsernameTimer = null;
+const USERNAME_RE = /^[a-z0-9_]{3,30}$/;
+function profileUsernameHint(msg, bad = false) {
+  const el = document.getElementById('profile-editor-username-hint'); if (!el) return;
+  const v = document.getElementById('profile-editor-username')?.value || '';
+  el.classList.toggle('is-bad', !!bad); el.classList.toggle('is-ok', !bad && !!msg);
+  el.innerHTML = msg ? esc(msg) : `Letters, numbers and underscores. Your profile link is tastelist.app/?u=<strong>${esc(v)}</strong>`;
+}
+function profileUsernameInput(el) {
+  const errEl = document.getElementById('profile-editor-error'); if (errEl) errEl.textContent = '';
+  const pos = el.selectionStart, clean = el.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30);
+  if (clean !== el.value) { el.value = clean; try { el.setSelectionRange(Math.min(pos, clean.length), Math.min(pos, clean.length)); } catch (_) {} }
+  clearTimeout(profileUsernameTimer);
+  const mine = currentProfile?.username || '';
+  if (clean === mine) { profileUsernameState = { checked: clean, ok: true, seq: profileUsernameState.seq + 1 }; profileUsernameHint(''); return; }
+  if (!USERNAME_RE.test(clean)) { profileUsernameState = { checked: clean, ok: false, seq: profileUsernameState.seq + 1 }; profileUsernameHint(clean.length < 3 ? 'Usernames need at least 3 characters.' : 'Use only letters, numbers and underscores.', true); return; }
+  profileUsernameHint('Checking…');
+  const seq = ++profileUsernameState.seq;
+  profileUsernameTimer = setTimeout(async () => {
+    const taken = await usernameTaken(clean);
+    if (seq !== profileUsernameState.seq) return;
+    profileUsernameState = { checked: clean, ok: !taken, seq };
+    profileUsernameHint(taken ? `@${clean} is taken.` : `@${clean} is available.`, taken);
+  }, 350);
+}
+async function usernameTaken(name) {
+  try {
+    const { data } = await sb.from('profiles').select('id').eq('username', name).limit(1);
+    if (data?.some(r => r.id !== currentUser?.id)) return true;
+    const h = await sb.from('username_history').select('user_id').eq('old_username', name).limit(1);
+    return !!h.data?.some(r => r.user_id !== currentUser?.id);
+  } catch (_) { return false; }   // the server checks again when saving
 }
 async function saveProfileEditor(event) {
   event.preventDefault();
@@ -9510,12 +9561,31 @@ async function saveProfileEditor(event) {
   if (button.disabled) return;
   button.disabled = true;
   document.getElementById('profile-editor-error').textContent = '';
+  const username = (document.getElementById('profile-editor-username')?.value || '').trim().toLowerCase();
+  const oldUsername = currentProfile?.username || viewedProfile?.username || '';
+  const renaming = !!username && username !== oldUsername;
+  const err = document.getElementById('profile-editor-error');
+  if (renaming && !USERNAME_RE.test(username)) { err.textContent = 'Usernames are 3–30 letters, numbers or underscores.'; button.disabled = false; return; }
+  if (renaming && profileUsernameState.checked === username && !profileUsernameState.ok) { err.textContent = `@${username} is taken. Try another.`; button.disabled = false; return; }
   try {
+    if (renaming) {
+      // One server call renames you, keeps your old link working and updates tags that mention you.
+      const { error: rnErr } = await sb.rpc('change_username', { p_new: username });
+      if (rnErr) {
+        if (rnErr.code === '23505' || /taken/i.test(rnErr.message || '')) { err.textContent = `@${username} is taken. Try another.`; return; }
+        if (rnErr.code === 'PGRST202' || /change_username/.test(rnErr.message || '')) { err.textContent = 'Changing usernames isn’t switched on yet. Your other changes weren’t saved; try again later or leave your username as it is.'; return; }
+        throw rnErr;
+      }
+    }
     const { error } = await sb.from('profiles').update({display_name, bio: bio || null}).eq('id', userId);
     if (error) throw error;
     if (currentUser?.id !== userId || viewedProfile?.id !== userId) return;
-    Object.assign(viewedProfile, {display_name, bio});
-    if (currentProfile?.id === userId) Object.assign(currentProfile, {display_name, bio});
+    Object.assign(viewedProfile, {display_name, bio}, renaming ? { username } : {});
+    if (currentProfile?.id === userId) Object.assign(currentProfile, {display_name, bio}, renaming ? { username } : {});
+    if (renaming) {
+      try { const u = new URL(location.href); if (u.searchParams.get('u')) { u.searchParams.set('u', username); history.replaceState(history.state, '', u); } } catch (_) {}
+      showToast(`You’re now @${username}`);
+    }
     updateProfileHeaderAndBanner();
     refreshActivityFeeds();
     document.getElementById('profile-editor').close();
@@ -25320,6 +25390,17 @@ renderTasteInfluences();
 .feed-post-attachment.is-openable:hover{border-color:rgba(255,255,255,.18)}
 .feed-post-attachment .wn-corner{z-index:5}
 .feed-post-attachment a,.feed-post-attachment button:not(.cip-open):not(.wn-add-btn){position:relative;z-index:4}
+
+/* Edit profile: username */
+#profile-editor label[for="profile-editor-username"]{margin:16px 0 0}
+.pe-username{display:flex;align-items:center;margin-top:8px;border:1px solid var(--border2);border-radius:10px;background:var(--surface2);padding-left:12px}
+.pe-username:focus-within{border-color:#9a7ff0}
+.pe-username span{color:var(--muted);font-size:15px}
+#profile-editor .pe-username input{margin:0;border:0;background:transparent;padding:12px 12px 12px 2px;outline:none}
+.pe-hint{margin:6px 0 0;font-size:12px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.pe-hint strong{color:var(--text);font-weight:600}
+.pe-hint.is-ok{color:#7fd19b}.pe-hint.is-bad{color:#f08c8c}
+#profile-editor .pe-footer .profile-control,#profile-editor .pe-footer .ob-button{white-space:nowrap}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
