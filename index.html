@@ -19604,7 +19604,7 @@ function markCommentSpoiler(el) {
  const replacement = '||' + (selected || 'spoiler text') + '||';
  el.setRangeText(replacement,start,end,'select');
  if (!selected) el.setSelectionRange(start+2,start+replacement.length-2);
- el.focus(); resizeCommentInput(el);
+ el.focus(); resizeCommentInput(el); commentComposerSync(el);
 }
 // ── A title in a comment: one per comment, shown only in that thread ──
 const COMMENT_ATTACH = new Map();   // comment box → the title waiting to be posted with it
@@ -19626,6 +19626,7 @@ function commentAttachPreviewHtml(inputId) {
 }
 function refreshCommentAttachPreviews(key) {
   document.querySelectorAll('[data-cm-attach]').forEach(el => { if (el.dataset.cmAttach === key) el.outerHTML = commentAttachPreviewHtml(key); });
+  document.querySelectorAll('.cmx-composer textarea').forEach(t => { if (commentAttachKey(t.id) === key) commentComposerSync(t); });
 }
 function removeCommentTitle(key) { COMMENT_ATTACH.delete(key); refreshCommentAttachPreviews(key); }
 // A posted comment's title: tap it for the summary; save it to What's Next; listen to podcasts/YouTube.
@@ -19698,7 +19699,7 @@ async function pickCommentTitle(i) {
   const item = { ...p }; if (p.episode) item.episode = { ...p.episode };
   COMMENT_ATTACH.set(key, item);   // one title per comment: picking another replaces it
   refreshCommentAttachPreviews(key);
-  document.querySelectorAll(`[onclick="openCommentTitleSheet('${key}')"]`).forEach(b => { if (key.startsWith('comment-edit-')) b.textContent = 'Change title'; });
+  document.querySelectorAll(`[onclick="openCommentTitleSheet('${key}')"]`).forEach(b => { if (key.startsWith('comment-edit-')) { const sp = b.querySelector('span'); if (sp) sp.textContent = 'Change title'; else b.textContent = 'Change title'; } });
   closeCommentTitleSheet();
 }
 function commentKeydown(event, el, type, id) {
@@ -19754,21 +19755,21 @@ function cancelEditComment(commentId) {
 }
 function commentEditFormHtml(c) {
   const st = COMMENT_EDITING.get(c.id), key = 'comment-edit-' + c.id, cid = jsStr(c.id);
-  return `<div class="cm-edit-form">${commentAttachPreviewHtml(key)}
-    <textarea id="${esc(key)}" rows="2" aria-label="Edit your comment" oninput="resizeCommentInput(this);(COMMENT_EDITING.get('${cid}')||{}).body=this.value"
+  return `<div class="cmx-composer cm-edit-form">${commentAttachPreviewHtml(key)}
+    <textarea id="${esc(key)}" rows="2" aria-label="Edit your comment" oninput="resizeCommentInput(this);commentComposerSync(this);(COMMENT_EDITING.get('${cid}')||{}).body=this.value"
       onkeydown="if(event.key==='Escape'){event.preventDefault();cancelEditComment('${cid}')}else if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();saveEditComment('${cid}')}">${esc(st.body)}</textarea>
-    <div class="tl-composer-toolbar">
-      <button type="button" class="tl-comment-spoiler-btn cm-title-btn" onclick="openCommentTitleSheet('${esc(key)}')" aria-label="Add or change the title on this comment">${COMMENT_ATTACH.has(key) ? 'Change title' : '+ Title'}</button>
-      <button type="button" class="tl-comment-spoiler-btn" onclick="markCommentSpoiler(document.getElementById('${esc(key)}'))">Spoiler</button>
-      <span class="cm-edit-end"><button type="button" class="cm-edit-cancel" onclick="cancelEditComment('${cid}')">Cancel</button>
-      <button type="button" class="tl-composer-post" onclick="saveEditComment('${cid}')">Save</button></span>
+    <div class="cmx-toolbar">
+      <button type="button" class="cmx-tool cm-title-btn" onclick="openCommentTitleSheet('${esc(key)}')" aria-label="Add or change the title on this comment">${CMX_ICON_PLUS}<span>${COMMENT_ATTACH.has(key) ? 'Change title' : 'Title'}</span></button>
+      <button type="button" class="cmx-tool cmx-spoiler" aria-pressed="${/\|\|[\s\S]+?\|\|/.test(st.body) ? 'true' : 'false'}" onclick="markCommentSpoiler(document.getElementById('${esc(key)}'))">${CMX_ICON_EYEOFF}<span>Spoiler</span></button>
+      <span class="cmx-end"><button type="button" class="cmx-cancel" onclick="cancelEditComment('${cid}')">Cancel</button>
+      <button type="button" class="cmx-post cmx-save" onclick="saveEditComment('${cid}')">Save</button></span>
     </div></div>`;
 }
 async function saveEditComment(commentId) {
   const st = COMMENT_EDITING.get(commentId), c = findCachedComment(commentId); if (!st || !c || !sb || !currentUser) return;
   const key = 'comment-edit-' + commentId, el = document.getElementById(key);
   const body = (el ? el.value : st.body).trim(), a = COMMENT_ATTACH.get(key) || null;
-  if (!body && !a) { showToast('A comment needs some text or a title. To remove it, use the trash icon.'); el?.focus(); return; }
+  if (!body && !a) { showToast('A comment needs some text or a title. To remove it, choose Delete comment from the ⋯ menu.'); el?.focus(); return; }
   if (body.length > 3000) { showToast(`That comment is ${body.length.toLocaleString()} characters. Please trim it to 3,000.`); el?.focus(); return; }
   const attachment = a ? Object.fromEntries(Object.entries(a).filter(([k]) => !k.startsWith('_'))) : null;
   if (body === (c.body || '') && JSON.stringify(attachment) === JSON.stringify(c.attachment || null)) { cancelEditComment(commentId); return; }
@@ -19785,6 +19786,77 @@ async function saveEditComment(commentId) {
   refreshEngagementUI(st.type, st.id);
 }
 function commentEditedHtml(c) { return c.edited_at ? '<span class="cm-edited" title="Edited">edited</span>' : ''; }
+
+// ── Comments, shared by every thread (posts, lists, picks): avatar · name · time · ⋯, text, like ──
+const CMX_ICON_DOTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+const CMX_ICON_PLUS = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const CMX_ICON_EYEOFF = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c5 0 8.6 4.1 9.6 7-.4 1.1-1.1 2.4-2.1 3.6M6.3 6.3C4.4 7.6 3 9.6 2.4 12c1 2.9 4.6 7 9.6 7 1.9 0 3.6-.6 5-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+const CMX_ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg>';
+function commentsHeadHtml(count, tag = 'h3') {
+  return `<div class="cmx-head"><${tag} class="cmx-title">Comments</${tag}>${count ? `<span class="cmx-count">${count}</span>` : ''}</div>`;
+}
+function commentMenuHtml(c, type, id) {
+  if (!currentUser || c.user_id !== currentUser.id || COMMENT_EDITING.has(c.id)) return '';
+  const cid = jsStr(c.id), t = jsStr(type), i = jsStr(String(id));
+  return `<span class="cmx-menu-wrap"><button type="button" class="cmx-menu-btn" aria-label="Comment options" aria-haspopup="menu" aria-expanded="false" onclick="toggleCommentMenu(this)">${CMX_ICON_DOTS}</button><span class="cmx-menu" role="menu" hidden><button type="button" role="menuitem" onclick="closeCommentMenus();startEditComment('${cid}','${t}','${i}')">${CM_ICON_EDIT}Edit comment</button><button type="button" role="menuitem" class="is-danger" onclick="closeCommentMenus();deleteComment('${cid}','${t}','${i}', () => refreshEngagementUI('${t}','${i}'))">${CMX_ICON_TRASH}Delete comment</button></span></span>`;
+}
+function toggleCommentMenu(btn) {
+  const menu = btn.nextElementSibling, open = menu.hidden;
+  closeCommentMenus();
+  if (!open) return;
+  menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  // Open upward when there's no room below (e.g. the last comment in a scrolled modal).
+  const r = menu.getBoundingClientRect();
+  menu.classList.toggle('is-up', r.bottom > window.innerHeight - 8 && btn.getBoundingClientRect().top > r.height + 16);
+  menu.querySelector('button')?.focus({ preventScroll: true });
+}
+function closeCommentMenus(except) {
+  document.querySelectorAll('.cmx-menu:not([hidden])').forEach(m => { if (m === except) return; m.hidden = true; m.classList.remove('is-up'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); });
+}
+document.addEventListener('click', e => { if (!e.target.closest?.('.cmx-menu-wrap')) closeCommentMenus(); });
+document.addEventListener('keydown', e => {
+  const menu = e.target.closest?.('.cmx-menu'); if (!menu) return;
+  const items = [...menu.querySelectorAll('button')], at = items.indexOf(e.target);
+  if (e.key === 'Escape') { e.preventDefault(); const b = menu.previousElementSibling; closeCommentMenus(); b?.focus(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
+});
+function commentItemHtml(c, type, id) {
+  const p = c.profile || { display_name: c.author };
+  const name = c.profile?.username
+    ? `<a class="cmx-name" href="?u=${encodeURIComponent(c.profile.username)}">${esc(c.author)}</a>`
+    : `<span class="cmx-name">${esc(c.author)}</span>`;
+  const when = new Date(c.created_at);
+  return `<li class="cmx-item">${profileAvatarHtml(p, 30)}<div class="cmx-main">
+    <div class="cmx-meta">${name}<span class="cmx-time"${isNaN(when) ? '' : ` title="${esc(when.toLocaleString())}"`}>${esc(discussionCommentTime(c.created_at))}</span>${commentEditedHtml(c)}${commentMenuHtml(c, type, id)}</div>
+    ${COMMENT_EDITING.has(c.id) ? commentEditFormHtml(c) : `${c.body ? `<div class="cmx-body">${spoilerHtml(c.body, 'c:' + c.id)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}<div class="cmx-actions">${commentReactionHtml(c)}</div>`}
+  </div></li>`;
+}
+function commentComposerHtml(type, id, inputId) {
+  if (!currentUser) return `<div class="cmx-signin"><a href="javascript:void(0)" onclick="openAuthModal('signin')">Sign in</a> to join the conversation.</div>`;
+  const t = jsStr(type), i = jsStr(String(id)), ready = COMMENT_ATTACH.has(commentAttachKey(inputId));
+  return `<div class="cmx-composer-row">${profileAvatarHtml(currentProfile || { display_name: '?' }, 30)}<div class="cmx-composer">
+    ${commentAttachPreviewHtml(inputId)}
+    <textarea rows="1" id="${inputId}" placeholder="Add a comment…" aria-label="Add a comment" oninput="commentComposerInput(this)" onfocus="commentComposerFocus(this)" onkeydown="commentKeydown(event,this,'${t}','${i}')"></textarea>
+    <div class="cmx-toolbar">
+      <button type="button" class="cmx-tool cm-title-btn" onclick="openCommentTitleSheet('${inputId}')" title="Add a movie, show, book, song or podcast to your comment" aria-label="Add a title to your comment">${CMX_ICON_PLUS}<span>Title</span></button>
+      <button type="button" class="cmx-tool cmx-spoiler" aria-label="Spoiler" aria-pressed="false" onclick="markCommentSpoiler(document.getElementById('${inputId}'))" title="Select text to conceal, or mark your next words as a spoiler">${CMX_ICON_EYEOFF}<span>Spoiler</span></button>
+      <span class="cmx-end"><button type="button" class="cmx-post" ${ready ? '' : 'disabled'} onclick="submitComment('${t}','${i}', document.getElementById('${inputId}'), () => refreshEngagementUI('${t}','${i}'))">Post</button></span>
+    </div></div></div>`;
+}
+// Post is enabled once there's text or a title; Spoiler lights up while the text has a ||spoiler||.
+function commentComposerSync(el) {
+  const box = el?.closest('.cmx-composer'); if (!box) return;
+  const post = box.querySelector('.cmx-post'), sp = box.querySelector('.cmx-spoiler');
+  const key = commentAttachKey(el.id), has = !!el.value.trim() || COMMENT_ATTACH.has(key);
+  if (post && !post.classList.contains('cmx-save')) post.disabled = !has;
+  if (sp) sp.setAttribute('aria-pressed', /\|\|[\s\S]+?\|\|/.test(el.value) ? 'true' : 'false');
+}
+function commentComposerInput(el) { resizeCommentInput(el); commentComposerSync(el); }
+// On phones, keep the box and its Post button above the keyboard.
+function commentComposerFocus(el) {
+  if (!matchMedia('(hover:none),(pointer:coarse)').matches) return;
+  setTimeout(() => { try { el.closest('.cmx-composer')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {} }, 320);
+}
 
 async function deleteComment(commentId, targetType, targetId, onDone) {
   if (!sb || !currentUser) return;
@@ -19807,34 +19879,12 @@ function commentsSectionHtml(targetType, targetId) {
   const cached = COMMENT_CACHE[key];
   const items = cached?.items;
   const list = items === undefined
-    ? `<div style="font-size:12.5px;color:var(--faint);padding:8px 0;">Loading comments…</div>`
-    : (items.length
-      ? items.map(c => `
-        <div class="tl-comment">
-          <div class="tl-comment-head">
-            <span class="tl-comment-author">${esc(c.author)}</span>
-            ${currentUser && c.user_id === currentUser.id && !COMMENT_EDITING.has(c.id)
-              ? `<span class="cm-own-actions">${commentEditButtonHtml(c, targetType, targetId, 'tl-comment-trash')}<button onclick="deleteComment('${c.id}','${targetType}','${targetId}', () => refreshEngagementUI('${targetType}','${targetId}'))" class="tl-comment-trash" aria-label="Delete comment" title="Delete comment"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button></span>`
-              : ''}
-          </div>
-          ${COMMENT_EDITING.has(c.id) ? commentEditFormHtml(c) : `${c.body ? `<div class="tl-comment-body">${spoilerHtml(c.body,'c:'+c.id)}${commentEditedHtml(c)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}${!c.body ? commentEditedHtml(c) : ''}
-          <div class="sl-comment-actions">${commentReactionHtml(c)}</div>`}
-        </div>`).join('')
-      : `<div class="tl-comments-empty">No comments yet.</div>`);
-  const composer = currentUser ? `${commentAttachPreviewHtml(`comment-input-${targetType}-${targetId}`)}
-    <div class="tl-comment-composer tl-composer-stack">
-      <textarea rows="1" id="comment-input-${targetType}-${targetId}" placeholder="Add a comment…" aria-label="Add a comment" oninput="resizeCommentInput(this)"
-        onkeydown="commentKeydown(event,this,'${targetType}','${targetId}')"></textarea>
-      <div class="tl-composer-toolbar">
-      <button type="button" class="tl-comment-spoiler-btn cm-title-btn" onclick="openCommentTitleSheet('comment-input-${targetType}-${targetId}')" title="Add a movie, show, book, song or podcast to your comment" aria-label="Add a title to your comment">+ Title</button>
-      <button type="button" class="tl-comment-spoiler-btn" onclick="markCommentSpoiler(document.getElementById('comment-input-${targetType}-${targetId}'))" title="Select text to conceal, or mark your next words as a spoiler">Spoiler</button>
-      <button type="button" class="tl-composer-post" onclick="submitComment('${targetType}','${targetId}', document.getElementById('comment-input-${targetType}-${targetId}'), () => refreshEngagementUI('${targetType}','${targetId}'))">Post</button>
-      </div>
-    </div>` : `<div style="font-size:12px;color:var(--faint);margin-top:10px;"><a href="javascript:void(0)" onclick="openAuthModal('signin')" style="color:var(--accent);text-decoration:none;font-weight:600;">Sign in</a> to join the conversation.</div>`;
-  return `<div class="tl-comments">
-    <div class="tl-comments-label">Comments</div>
+    ? `<div class="cmx-note">Loading comments…</div>`
+    : (items.length ? `<ul class="cmx-list">${items.map(c => commentItemHtml(c, targetType, targetId)).join('')}</ul>` : `<div class="cmx-note">No comments yet.</div>`);
+  return `<div class="tl-comments cmx">
+    ${commentsHeadHtml(items ? items.length : 0)}
     ${list}
-    ${composer}
+    ${commentComposerHtml(targetType, targetId, `comment-input-${targetType}-${targetId}`)}
   </div>`;
 }
 
@@ -19957,40 +20007,11 @@ function discussionCommentsHtml(type, listId) {
     const shown = expanded ? items : items.slice(-DISCUSSION_PREVIEW);
     const more = !expanded && items.length > shown.length
       ? `<button type="button" class="sl-comments-more" onclick="showDiscussionComments('${type}','${id}', { scroll: false })">View all ${items.length} comments</button>` : '';
-    thread = more + `<ul class="sl-comment-list">${shown.map(c => {
-      const p = c.profile || { display_name: c.author };
-      const name = c.profile?.username
-        ? `<a class="sl-comment-author" href="?u=${encodeURIComponent(c.profile.username)}">${esc(c.author)}</a>`
-        : `<span class="sl-comment-author">${esc(c.author)}</span>`;
-      const editing = COMMENT_EDITING.has(c.id);
-      const del = currentUser && c.user_id === currentUser.id && !editing
-        ? `<span class="cm-own-actions sl-own-actions">${commentEditButtonHtml(c, type, listId, 'sl-comment-delete')}<button type="button" class="sl-comment-delete" aria-label="Delete comment" title="Delete comment" onclick="deleteComment('${jsStr(c.id)}','${type}','${id}', ${refresh})"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button></span>` : '';
-      return `<li class="sl-comment">
-        ${profileAvatarHtml(p, 32)}
-        <div class="sl-comment-main">
-          <div class="sl-comment-meta">${name}<span class="sl-comment-time">${esc(discussionCommentTime(c.created_at))}</span>${del}</div>
-          ${editing ? commentEditFormHtml(c) : `${c.body ? `<div class="sl-comment-body">${spoilerHtml(c.body,'c:'+c.id,{br:false})}${commentEditedHtml(c)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}${!c.body ? commentEditedHtml(c) : ''}
-          <div class="sl-comment-actions">${commentReactionHtml(c)}</div>`}
-        </div>
-      </li>`;
-    }).join('')}</ul>`;
+    thread = more + `<ul class="cmx-list">${shown.map(c => commentItemHtml(c, type, listId)).join('')}</ul>`;
   }
   const inputId = `comment-input-${type}-${esc(listId)}`;
-  const composer = currentUser
-    ? `${commentAttachPreviewHtml(inputId)}<div class="sl-composer sl-composer-stack">
-        ${profileAvatarHtml(currentProfile || { display_name: '?' }, 32)}
-        <div class="sl-composer-main">
-        <textarea rows="1" id="${inputId}" placeholder="Add a comment…" aria-label="Add a comment" oninput="resizeCommentInput(this)"
-          onkeydown="commentKeydown(event,this,'${type}','${id}')"></textarea>
-        <div class="tl-composer-toolbar">
-        <button type="button" class="tl-comment-spoiler-btn cm-title-btn" onclick="openCommentTitleSheet('${inputId}')" title="Add a movie, show, book, song or podcast to your comment" aria-label="Add a title to your comment">+ Title</button>
-        <button type="button" class="tl-comment-spoiler-btn" onclick="markCommentSpoiler(document.getElementById('${inputId}'))" title="Select text to conceal, or mark your next words as a spoiler">Spoiler</button>
-        <button type="button" class="tl-composer-post" onclick="submitComment('${type}','${id}', document.getElementById('${inputId}'), ${refresh})">Post</button>
-        </div></div>
-      </div>`
-    : `<div class="sl-composer-signin"><a href="javascript:void(0)" onclick="openAuthModal('signin')">Sign in</a> to join the conversation.</div>`;
   const count = items ? items.length : discussionCommentCount(type, listId);
-  return `<h2 class="sl-comments-title">Comments${count ? `<span>${count}</span>` : ''}</h2>${thread}${composer}`;
+  return `<div class="cmx">${commentsHeadHtml(count, 'h2')}${thread}${commentComposerHtml(type, listId, inputId)}</div>`;
 }
 
 // The like/comment row + thread for one list, as placed after its last item.
@@ -20012,7 +20033,7 @@ function rerenderDiscussionComments(type, listId) {
   el.style.display = visible ? 'block' : 'none';
   el.innerHTML = visible ? discussionCommentsHtml(type, listId) : '';
   const fresh = document.getElementById(inputId);
-  if (fresh && (draft || hadFocus)) { fresh.value = draft; resizeCommentInput(fresh); if (hadFocus) { fresh.focus({ preventScroll: true }); try { fresh.setSelectionRange(caret ?? draft.length, caret ?? draft.length); } catch (_) {} } }
+  if (fresh && (draft || hadFocus)) { fresh.value = draft; resizeCommentInput(fresh); commentComposerSync(fresh); if (hadFocus) { fresh.focus({ preventScroll: true }); try { fresh.setSelectionRange(caret ?? draft.length, caret ?? draft.length); } catch (_) {} } }
 }
 
 const discussionLoads = new Map();   // engagementKey() -> in-flight load, so callers can wait for it
@@ -22600,7 +22621,7 @@ async function openPostView(row, { focusComment = false, fromNotification = fals
     const panel = document.getElementById(`pv-comments-${id}`);
     if (panel) { panel.style.display = 'block'; panel.innerHTML = scope(commentsSectionHtml('activity_feed', id)); }
     const input = document.getElementById(`pv-input-${id}`);
-    if (input && draft) input.value = draft;
+    if (input && draft) { input.value = draft; resizeCommentInput(input); commentComposerSync(input); }
   };
   window.__refreshModalEngagement = render;
   render();
@@ -25401,6 +25422,83 @@ renderTasteInfluences();
 .pe-hint strong{color:var(--text);font-weight:600}
 .pe-hint.is-ok{color:#7fd19b}.pe-hint.is-bad{color:#f08c8c}
 #profile-editor .pe-footer .profile-control,#profile-editor .pe-footer .ob-button{white-space:nowrap}
+
+/* Tighter feed cards on phones: the "with @name" line no longer takes a 44px-tall row */
+.tagged-user{position:relative}
+@media (hover:none),(pointer:coarse){
+  .tagged-line .tagged-user{min-height:0!important;min-width:0!important;padding:0 2px!important;line-height:1.35}
+  .tagged-line .tagged-user::after{content:'';position:absolute;inset:-12px -6px}
+  .tagged-line .untag-btn{min-height:0!important;min-width:0!important}
+}
+@media (max-width:600px){
+  .activity-card-body > .tagged-line{margin:6px 0 0!important;line-height:1.35}
+  body .activity-card .activity-card-body > .activity-note-inline[class],body .activity-card .activity-card-body > .activity-note[class]{margin-top:10px!important;margin-bottom:0!important}
+  body .activity-card .activity-card-body > div.activity-actions[style]{margin-top:-1px!important;margin-bottom:-6px!important}
+}
+
+/* ── Comments (shared): compact, conversational ── */
+.cmx{min-width:0}
+.cmx .cmx-head{display:flex;align-items:baseline;gap:7px;margin:0 0 10px}
+.cmx .cmx-title{margin:0;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text);line-height:1.3}
+.cmx .cmx-count{font-size:13px;color:var(--faint);font-weight:500}
+.cmx .cmx-note,.cmx .sl-comments-note{font-size:13.5px;color:var(--muted);padding:0 0 2px}
+.cmx .sl-comments-more{margin:0 0 12px}
+.cmx-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:16px}
+.cmx-item{display:flex;gap:10px;align-items:flex-start;min-width:0;padding:0;border:0;background:none}
+.cmx-item > span:first-child,.cmx-composer-row > span:first-child{flex:none}
+.cmx-main{flex:1 1 auto;min-width:0}
+.cmx-meta{display:flex;align-items:center;gap:6px;min-height:20px;min-width:0}
+.cmx-name{font-size:13.5px;font-weight:600;color:var(--text);text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.cmx-name:hover{text-decoration:underline}
+.cmx-time{font-size:12px;color:var(--faint);white-space:nowrap}
+.cmx-meta .cm-edited{margin-left:0;font-size:12px;color:var(--faint)}
+.cmx-meta .cm-edited::before{content:'· ';}
+.cmx-body{margin-top:4px;font-size:14px;line-height:1.5;color:#e2ded7;overflow-wrap:anywhere;word-break:normal;white-space:pre-wrap}
+.cmx-main .cm-card{margin-top:8px;max-width:420px}
+.cmx-main .media-preview{max-width:400px;margin-top:8px}
+.cmx-actions{margin:2px 0 -6px -6px;display:flex;align-items:center}
+/* ⋯ menu for your own comments */
+.cmx-menu-wrap{margin-left:auto;position:relative;display:inline-flex;flex:none}
+.cmx-menu-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:22px;padding:0;margin:-2px -4px -2px 0;border:0;border-radius:6px;background:none;color:var(--faint);cursor:pointer;min-height:0!important;min-width:0!important}
+.cmx-menu-btn::after{content:'';position:absolute;inset:-11px -8px}
+.cmx-menu-btn:hover,.cmx-menu-btn[aria-expanded="true"]{color:var(--text);background:rgba(255,255,255,.07)}
+.cmx-menu-btn:focus-visible{outline:2px solid #cbb0f4;outline-offset:1px}
+.cmx-menu{position:absolute;right:-4px;top:calc(100% + 6px);z-index:40;min-width:176px;padding:4px;display:flex;flex-direction:column;background:#242428;border:1px solid rgba(255,255,255,.1);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.cmx-menu.is-up{top:auto;bottom:calc(100% + 6px)}
+.cmx-menu[hidden]{display:none}
+.cmx-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px!important;padding:0 12px;border:0;border-radius:7px;background:none;color:var(--text);font:inherit;font-size:14px;text-align:left;cursor:pointer;white-space:nowrap}
+.cmx-menu button svg{flex:none;opacity:.85}
+.cmx-menu button:hover,.cmx-menu button:focus-visible{background:rgba(255,255,255,.08);outline:none}
+.cmx-menu button.is-danger{color:#f29b9b}
+/* Composer: avatar + one bordered box with the toolbar inside */
+.cmx-composer-row{display:flex;gap:10px;align-items:flex-start;margin-top:14px}
+.cmx-list ~ .cmx-composer-row{margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.07)}
+.cmx-composer-row > span:first-child{margin-top:5px}
+.cmx-composer{flex:1 1 auto;min-width:0;border:1px solid var(--border2);border-radius:14px;background:var(--surface2);transition:border-color .15s}
+.cmx-composer:focus-within{border-color:#8b6cf0}
+.cmx-main .cmx-composer{margin-top:6px}
+.cmx-composer textarea[id]{display:block;width:100%;box-sizing:border-box;min-height:38px!important;max-height:240px;margin:0!important;resize:none!important;overflow-y:auto;border:0!important;border-radius:14px 14px 0 0!important;background:transparent!important;box-shadow:none!important;outline:none!important;padding:10px 12px 2px!important;font:inherit;font-size:14px!important;line-height:1.45;color:var(--text)}
+.cmx-composer .cm-attach{margin:8px 8px 0}
+.cmx-toolbar{display:flex;align-items:center;gap:2px;padding:4px 6px 6px;flex-wrap:nowrap}
+.cmx-tool{position:relative;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;min-height:0!important;min-width:0!important}
+.cmx-tool:hover{color:var(--text);background:rgba(255,255,255,.06)}
+.cmx-tool[aria-pressed="true"]{color:#d4c1f7;background:rgba(155,120,240,.16)}
+.cmx-end{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
+.cmx-post{position:relative;height:28px;padding:0 14px;border:0;border-radius:999px;background:var(--accent);color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:0!important;min-width:0!important}
+.cmx-post:hover:not(:disabled){filter:brightness(1.08)}
+.cmx-post:disabled{opacity:.38;cursor:default}
+.cmx-cancel{position:relative;height:28px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:0!important;min-width:0!important}
+.cmx-cancel:hover{color:var(--text)}
+.cmx-tool::after,.cmx-post::after,.cmx-cancel::after{content:'';position:absolute;inset:-8px -2px}
+.cmx-tool:focus-visible,.cmx-post:focus-visible,.cmx-cancel:focus-visible{outline:2px solid #cbb0f4;outline-offset:1px}
+.cmx-signin{margin-top:12px;font-size:13.5px;color:var(--muted)}
+.cmx-signin a{color:var(--accent);font-weight:600;text-decoration:none}
+@media (max-width:600px){
+  .cmx-composer textarea[id]{font-size:16px!important}   /* keeps iOS from zooming in */
+  .cmx-tool{padding:0 7px}
+  .cmx-menu{min-width:168px}
+}
+@media (max-width:340px){.cmx-tool span{display:none}.cmx-tool{padding:0 8px}}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
