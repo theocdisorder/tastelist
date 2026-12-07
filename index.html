@@ -11786,7 +11786,8 @@ async function loadObDeck() {
   const friendly = mixed.filter(r => r.friend_count > 0), rest = mixed.filter(r => !r.friend_count);
   // The whole pool waits in d.pool; cards are dealt in rounds (30, then 20 at a time) with a
   // "keep going" break between rounds, so the stack never just ends while there's more to see.
-  state.deck.pool = [...friendly, ...rest];
+  const nope = obDislikedKeys();   // never deal something you've said is not for you
+  state.deck.pool = [...friendly, ...rest].filter(r => !nope.has(obDeckKey(r)));
   state.deck.items = state.deck.pool.slice(0, OB_DECK_FIRST_ROUND);
   state.deck.round = 1;
   state.deck.loading = false; state.deck.loaded = true;
@@ -11820,9 +11821,9 @@ function obTopMatch(loved) {
   let best = null; n.forEach((c, f) => { if (!best || c > best.c) best = { f, c }; }); return best;
 }
 function obDeckHtml(state, ready) {
-  return `<div class="ob-heading ob-deck-head"><h1 id="onboarding-title" tabindex="-1">Tap the ones you love</h1><p>Favorites from people you follow. Skip anything you haven’t seen, read or heard.</p></div>
+  return `<div class="ob-heading ob-deck-head"><h1 id="onboarding-title" tabindex="-1">Tap the ones you love</h1><p>Love it, skip it or tell us it’s not for you.</p></div>
     <div id="ob-deck" class="ob-deck" aria-live="polite"></div>
-    <div class="ob-deck-alt"><button type="button" class="ob-text-link" onclick="setObMode('search')">Can’t find yours? Search ⌕</button></div>`;
+    <div class="ob-deck-alt"><button type="button" class="ob-text-link" onclick="setObMode('search')">Search for your favorites</button></div>`;
 }
 function renderObDeck() {
   const el = document.getElementById('ob-deck'); if (!el) return;
@@ -11858,10 +11859,11 @@ function renderObDeck() {
       </article>
     </div>
     <div class="ob-deck-actions">
-      <button type="button" class="ob-deck-btn is-skip" onclick="obDeckAnswer(false)" ${!ready ? 'disabled' : ''} aria-label="Skip ${esc(r.title)}">Skip</button>
-      <button type="button" class="ob-deck-btn is-love" onclick="obDeckAnswer(true)" ${!ready ? 'disabled' : ''} aria-label="Love ${esc(r.title)}"><span aria-hidden="true">♥</span> Love it</button>
+      <button type="button" class="ob-deck-btn is-nope" onclick="obDeckAnswer('dislike')" ${!ready ? 'disabled' : ''} aria-label="${esc(r.title)}: not for me"><span class="ob-deck-ico" aria-hidden="true">👎</span><span class="ob-deck-lbl">Not for me</span></button>
+      <button type="button" class="ob-deck-btn is-skip" onclick="obDeckAnswer(false)" ${!ready ? 'disabled' : ''} aria-label="Skip ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5v13l9-6.5z"/><path d="M18 5.5v13"/></svg></span><span class="ob-deck-lbl">Skip</span></button>
+      <button type="button" class="ob-deck-btn is-love" onclick="obDeckAnswer(true)" ${!ready ? 'disabled' : ''} aria-label="Love ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true">♥</span><span class="ob-deck-lbl">Love it</span></button>
     </div>
-    <p class="ob-deck-left">${remaining} left · use ← and → keys or swipe</p>`;
+    <p class="ob-deck-left">${remaining} left · ← skip · → love it · ↓ not for me</p>`;
   if (art === undefined) obDeckArt(r).then(() => { if (d.items[d.index] === r) renderObDeck(); });
   bindObDeckSwipe(document.getElementById('ob-deck-card'));
 }
@@ -11873,13 +11875,24 @@ function obDeckItem(r) {
   if (r.kind === 'author') return { kind: 'author', title: r.title, art, label: 'Author' };
   return { kind: 'artist', title: r.title, art, label: 'Artist' };
 }
+// "Not for me" is a private signal: it's logged for you only, never shown or sent to anyone.
+function obDeckKey(r) { return (r.kind || '') + '|' + String(r.title || '').toLowerCase().replace(/&/g, 'and').replace(/^(the|a|an) /, '').replace(/[^a-z0-9]/g, ''); }
+function obDislikedKeys() { try { return new Set(JSON.parse(localStorage.getItem('tl_ob_nope:' + currentUser?.id) || '[]')); } catch (_) { return new Set(); } }
+function obRememberDislike(r) {
+  try { const k = obDislikedKeys(); k.add(obDeckKey(r)); localStorage.setItem('tl_ob_nope:' + currentUser?.id, JSON.stringify([...k].slice(-500))); } catch (_) {}
+  if (sb && currentUser && obDislikeTable !== false) try { sb.from('taste_dislikes').upsert({ user_id: currentUser.id, kind: r.kind, title: r.title, creator: r.creator || null, source: 'onboarding' }, { onConflict: 'user_id,kind,norm', ignoreDuplicates: true }).then(({ error }) => { if (error) obDislikeTable = false; }, () => { obDislikeTable = false; }); } catch (_) { obDislikeTable = false; }
+}
+let obDislikeTable = null;   // false once we learn the taste_dislikes table isn't there yet
 async function obDeckAnswer(love) {
   const state = onboardingVisualState(), d = state.deck, r = d?.items[d.index];
   if (!r || !currentUser || d.busy) return;
+  // love === 'dislike' is "Not for me": recorded (so later suggestions can steer away), nothing added to favorites.
+  const nope = love === 'dislike'; if (nope) love = false;
   const card = document.getElementById('ob-deck-card');
-  card?.classList.add(love ? 'fly-right' : 'fly-left');
+  card?.classList.add(love ? 'fly-right' : nope ? 'fly-down' : 'fly-left');
   d.index++; d.last = null;
-  obLogEvent(love ? 'deck_love' : 'deck_skip', r.kind + ':' + r.title);
+  if (nope) { (d.disliked = d.disliked || []).push(r); obRememberDislike(r); }
+  obLogEvent(love ? 'deck_love' : nope ? 'deck_dislike' : 'deck_skip', r.kind + ':' + r.title);
   if (love) {
     d.loved.push(r);
     const f = (r.fans || [])[0];
@@ -11904,6 +11917,7 @@ document.addEventListener('keydown', e => {
   if (!document.getElementById('ob-deck-card')) { if (e.key === 'ArrowRight' && document.querySelector('.ob-deck-break')) { e.preventDefault(); obDeckMore(); } return; }
   if (e.key === 'ArrowRight') { e.preventDefault(); obDeckAnswer(true); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); obDeckAnswer(false); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); obDeckAnswer('dislike'); }
 });
 
 function onboardingVisualState() {
@@ -21612,9 +21626,26 @@ async function ciSubmit(share) {
   try {
     if (!(await requireFreshSession()) || currentUser?.id !== uid) throw Error(SESSION_EXPIRED_MESSAGE);
     if (d.editPostId) {
-      const prev = (feedRows || []).find(r => r.id === d.editPostId) || summaryFeedRows.get(String(d.editPostId));
+      let prev = (feedRows || []).find(r => r.id === d.editPostId) || summaryFeedRows.get(String(d.editPostId));
+      // What the post held before this edit, straight from the database, so we know which titles are new.
+      const { data: before } = await sb.from('activity_feed').select('catalog_item').eq('id', d.editPostId).eq('user_id', uid).maybeSingle();
+      if (before?.catalog_item) prev = { ...(prev || {}), catalog_item: before.catalog_item };
       const res = await sb.from('activity_feed').update({ note: text || null, is_private: !!d.private, art_url: snapshot[0]?.art || null, sub: ciPostSub(snapshot), catalog_item: { ...(prev?.catalog_item || {}), heading: undefined, kind: 'currently_into', items: snapshot, ...headingField } }).eq('id', d.editPostId).eq('user_id', uid);
       if (res.error) throw res.error;
+      // Titles added while editing a post also join your live Currently into list. Titles taken
+      // out of an old post stay on the list (the post is a snapshot; finishing happens on the list).
+      const wasIn = new Set((prev?.catalog_item?.items || []).map(ciKey));
+      const added = snapshot.filter(it => !wasIn.has(ciKey(it)));
+      if (added.length) {
+        const { data: live } = await sb.from('currently_into').select('item_key,sort_order').eq('user_id', uid).eq('state', 'active');
+        const have = new Set((live || []).map(r => r.item_key));
+        let order = Math.max(0, ...(live || []).map(r => r.sort_order || 0));
+        for (const it of added) {
+          const key = ciKey(it); if (have.has(key)) continue;
+          const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: key, kind: it.kind, status: it.status, item: it, sort_order: ++order });
+          if (ins.error && ins.error.code !== '23505') throw ins.error;
+        }
+      }
     } else {
       const { data: live, error } = await sb.from('currently_into').select('id,item_key').eq('user_id', uid).eq('state', 'active');
       if (error) throw error;
@@ -25253,6 +25284,21 @@ renderTasteInfluences();
 }
 
 .ci-post .ci-post-heading{margin-bottom:2px}
+
+/* Onboarding deck: Not for me · Skip · Love it, icon above label, three equal rounded squares */
+.ob-deck-actions{display:grid!important;grid-template-columns:repeat(3,112px);gap:10px;justify-content:center;margin-left:auto;margin-right:auto}
+.ob-deck-btn{min-width:0!important;width:100%;height:68px!important;padding:8px 6px!important;border-radius:16px!important;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:5px;white-space:nowrap;font-size:13.5px!important;line-height:1.1}
+.ob-deck-ico{display:inline-flex;align-items:center;justify-content:center;height:20px;font-size:18px;line-height:1}
+.ob-deck-lbl{display:block;font-weight:600}
+.ob-deck-btn.is-nope,.ob-deck-btn.is-skip{background:#17171a;border:1px solid #3f3d3a;color:#ddd8cf}
+.ob-deck-btn.is-nope:hover,.ob-deck-btn.is-skip:hover{background:#202024;border-color:#55524d}
+.ob-deck-btn.is-skip .ob-deck-ico{color:#9b968d}
+.ob-deck-btn.is-love .ob-deck-ico{color:#b0306a;font-size:19px}
+.ob-deck-btn.is-love .ob-deck-lbl{color:#15111c}
+.ob-deck-btn:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+.ob-deck-card.fly-down{transform:translateY(60px) scale(.94)!important;opacity:0;transition:transform .18s ease,opacity .18s ease}
+@media (max-width:600px){.ob-deck-actions{grid-template-columns:repeat(3,minmax(0,104px));gap:8px;width:100%}.ob-deck-btn{height:64px!important;font-size:13px!important}}
+@media (max-width:340px){.ob-deck-btn{font-size:12px!important}}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
