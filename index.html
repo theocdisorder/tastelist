@@ -21659,14 +21659,34 @@ function ciPostHtml(row, profile = false) {
   const owner = { id: row.user_id, name: who };
   const count = (COMMENT_CACHE[engagementKey('activity_feed', row.id)] || {}).count || '';
   const controls = mine ? `<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editCiPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>` : '';
-  // Compact chips: a small cover, the status, the title and one line of details. Several per row.
-  const gallery = `<div class="ci-chips">${items.map(it => { const meta = ciMeta(it); return `<div class="ci-chip"><span class="ci-chip-art">${ciArtHtml(it)}${wnCorner(ciSaveHtml(it, owner))}</span><span class="ci-chip-text">${ciLabelHtml(it.status, true)}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</span></div>`; }).join('')}</div>`;
+  // Artwork-first shelf: one row of tiles that scrolls sideways (arrows on desktop, swipe on phones).
+  const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}" onscroll="cipSync(this)">${items.map(it => { const meta = ciMeta(it), st = CI_STATUS[it.status], col = st?.color || '#8b8b93'; return `<div class="cip-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem"><span class="cip-art" style="--sc:${col}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cip-fallback" aria-hidden="true">${esc(it.title)}</span>${wnCorner(ciSaveHtml(it, owner))}</span>${st ? `<span class="cip-label" style="--sc:${col}">${badgeIcon(st.icon, 10)}${st.label}</span>` : ''}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small title="${esc(meta)}">${esc(meta)}</small>` : ''}</div>`; }).join('')}</div><button type="button" class="cip-nav cip-prev" aria-label="Scroll titles left" tabindex="-1" onclick="cipStep(this,-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="cip-nav cip-next" aria-label="Scroll titles right" tabindex="-1" onclick="cipStep(this,1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>${items.length > 1 ? `<div class="cip-count">${items.length} titles</div>` : ''}</div>`;
   const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '';
   return `<article class="feed-text-post ci-post" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>`}${controls}</header>
     <h3 class="ci-post-heading">${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
     <footer>${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button></footer>
     <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
 }
+// Currently into shelves: show the arrows / title count only when the row actually overflows.
+function cipSync(row) {
+  const wrap = row?.parentElement; if (!wrap) return;
+  const max = row.scrollWidth - row.clientWidth, over = max > 2;
+  wrap.classList.toggle('is-over', over);
+  wrap.classList.toggle('at-start', row.scrollLeft <= 2);
+  wrap.classList.toggle('at-end', row.scrollLeft >= max - 2);
+  wrap.parentElement?.classList.toggle('is-over', over);
+}
+function cipStep(btn, dir) {
+  const row = btn.parentElement.querySelector('.cip-row'); if (!row) return;
+  const tile = row.querySelector('.cip-item'), step = tile ? tile.getBoundingClientRect().width + 14 : 120;
+  row.scrollBy({ left: dir * Math.max(step, Math.floor(row.clientWidth / step) * step - step), behavior: 'smooth' });
+}
+(() => {
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => cipSync(e.target))) : null;
+  let queued = false;
+  const scan = () => { queued = false; document.querySelectorAll('.cip-row:not([data-cip])').forEach(r => { r.dataset.cip = '1'; cipSync(r); ro?.observe(r); r.querySelectorAll('img').forEach(i => i.addEventListener('load', () => cipSync(r), { once: true })); }); };
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(scan); } }).observe(document.documentElement, { childList: true, subtree: true });
+})();
 function editCiPost(id) {
   const r = (feedRows || []).find(x => String(x.id) === String(id)) || summaryFeedRows.get(String(id)) || (() => { const i = ACTIVITY_FEED_ITEMS.find(x => String(x.id) === String(id)); return i ? { id: i.id, note: i.note, is_private: i.isPrivate, catalog_item: i.catalogItem, user_id: i.user_id } : null; })();
   if (!r || r.user_id !== currentUser?.id) return;
@@ -25173,6 +25193,39 @@ renderTasteInfluences();
 .cm-edit-cancel{background:none;border:0;color:var(--muted,#aaa);font:inherit;font-size:14px;font-weight:600;padding:8px 10px;border-radius:999px;cursor:pointer}
 .cm-edit-cancel:hover{color:var(--text)}
 .cm-edited{margin-left:6px;font-size:12px;color:var(--faint)}
+
+/* Currently into posts: artwork-first shelf */
+.ci-post .cip{--cip-h:168px;margin-top:10px;min-width:0}
+.ci-post .cip-wrap{position:relative;min-width:0}
+.ci-post .cip-row{display:flex;gap:14px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;align-items:flex-start;justify-content:flex-start;padding:0 0 2px;touch-action:pan-x pan-y}
+.ci-post .cip-row::-webkit-scrollbar{display:none}
+.ci-post .cip-item{flex:0 0 calc(var(--cip-h)*2/3);width:calc(var(--cip-h)*2/3);min-width:0;display:flex;flex-direction:column;scroll-snap-align:start}
+.ci-post .cip-item.is-square{flex-basis:var(--cip-h);width:var(--cip-h)}
+.ci-post .cip-art{position:relative;display:block;height:var(--cip-h);border-radius:6px;overflow:hidden;background:linear-gradient(160deg,color-mix(in srgb,var(--sc) 22%,#26262a),#1f1f23);margin-bottom:7px;box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+.ci-post .cip-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.ci-post .cip-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px;font-family:var(--ob-serif,Georgia,serif);font-size:13px;line-height:1.3;color:#d9d6de;text-align:center;overflow:hidden;overflow-wrap:break-word;hyphens:none}
+.ci-post .cip-art .wn-corner{top:5px;right:5px;z-index:4}
+.ci-post .cip-item:hover .wn-corner,.ci-post .cip-item:focus-within .wn-corner{opacity:1;pointer-events:auto}
+.ci-post .cip-label{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;color:color-mix(in srgb,var(--sc) 62%,#9a97a0);line-height:1.2;margin-bottom:2px}
+.ci-post .cip-label svg{width:10px;height:10px;opacity:.85}
+.ci-post .cip-item strong{font-size:13px;font-weight:500;color:var(--text);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:normal;overflow-wrap:normal;hyphens:none}
+.ci-post .cip-item small{font-size:11.5px;color:var(--muted);line-height:1.3;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-post .cip-nav{display:none;position:absolute;top:calc(var(--cip-h)/2 - 16px);width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.12);background:rgba(28,28,32,.88);color:#eceaf0;align-items:center;justify-content:center;cursor:pointer;z-index:6;padding:0;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.35);transition:opacity .15s,background-color .15s}
+.ci-post .cip-nav:hover{background:rgba(58,58,66,.95)}
+.ci-post .cip-prev{left:-8px}.ci-post .cip-next{right:-8px}
+@media (hover:hover) and (pointer:fine){
+  .ci-post .cip-wrap.is-over .cip-nav{display:inline-flex}
+  .ci-post .cip-wrap.at-start .cip-prev,.ci-post .cip-wrap.at-end .cip-next{opacity:0;pointer-events:none}
+}
+.ci-post .cip-count{display:none;margin-top:6px;font-size:11.5px;color:var(--faint)}
+@media (hover:none),(pointer:coarse){.ci-post .cip.is-over .cip-count{display:block}}
+@media (max-width:600px){
+  .ci-post .cip{--cip-h:162px}.ci-post .cip-row{gap:10px}
+  .ci-post .cip-item.is-square{flex-basis:162px;width:162px}
+  .ci-post .cip{margin-top:10px}
+}
+@media (max-width:360px){.ci-post .cip{--cip-h:150px}.ci-post .cip-item.is-square{flex-basis:150px;width:150px}}
+.ci-post .ci-post-heading{margin-bottom:2px}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
