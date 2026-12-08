@@ -11849,15 +11849,29 @@ async function loadObDeck() {
   let rows = [];
   try { const { data } = await sb.rpc('onboarding_deck', { p_limit: 240 }); rows = data || []; } catch (_) {}
   if (onboardingVisualState() !== state) return;
-  // Mix the kinds (a show, an artist, a book, …) while keeping friends' shared favorites up front.
-  const byKind = new Map(); rows.forEach(r => { if (!byKind.has(r.kind)) byKind.set(r.kind, []); byKind.get(r.kind).push(r); });
-  const mixed = []; const queues = [...byKind.values()];
-  for (let i = 0; mixed.length < rows.length; i++) { let any = false; queues.forEach(q => { if (q[i]) { mixed.push(q[i]); any = true; } }); if (!any) break; }
-  const friendly = mixed.filter(r => r.friend_count > 0), rest = mixed.filter(r => !r.friend_count);
+  // Order: titles several people love come first; after that, favorites from people you follow are
+  // at most one card in three, so the deck reflects everyone on TasteList rather than one profile.
+  // Then the kinds are mixed so the same kind rarely comes up twice in a row.
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const popular = shuffle(rows.filter(r => (r.total_count || 0) >= 2)).sort((x, y) => (y.total_count || 0) - (x.total_count || 0));
+  const single = rows.filter(r => (r.total_count || 0) < 2);
+  const fromFollows = shuffle(single.filter(r => r.friend_count > 0)), fromOthers = shuffle(single.filter(r => !r.friend_count));
+  const blended = [...popular];
+  while (fromFollows.length || fromOthers.length) {
+    for (let k = 0; k < 2 && fromOthers.length; k++) blended.push(fromOthers.shift());
+    if (fromFollows.length) blended.push(fromFollows.shift());
+    if (!fromOthers.length) blended.push(...fromFollows.splice(0));
+  }
+  const mixed = [];
+  while (blended.length) {
+    const prev = mixed[mixed.length - 1]?.kind;
+    const at = blended.slice(0, 5).findIndex(r => r.kind !== prev);
+    mixed.push(blended.splice(at < 0 ? 0 : at, 1)[0]);
+  }
   // The whole pool waits in d.pool; cards are dealt in rounds (30, then 20 at a time) with a
   // "keep going" break between rounds, so the stack never just ends while there's more to see.
   const nope = obDislikedKeys();   // never deal something you've said is not for you
-  state.deck.pool = [...friendly, ...rest].filter(r => !nope.has(obDeckKey(r)));
+  state.deck.pool = mixed.filter(r => !nope.has(obDeckKey(r)));
   state.deck.items = state.deck.pool.slice(0, OB_DECK_FIRST_ROUND);
   state.deck.round = 1;
   state.deck.loading = false; state.deck.loaded = true;
@@ -11879,11 +11893,13 @@ function prefetchObDeckArt() {
   d.items.slice(d.index, d.index + 4).forEach(r => { if (r._art === undefined) obDeckArt(r).then(() => { if (d.items[d.index] === r || d.items[d.index + 1] === r) renderObDeck(); }); });
 }
 function obFansLine(r) {
-  const f = (r.fans || []).filter(Boolean);
-  if (!f.length) return r.total_count > 1 ? `Loved by ${r.total_count} people on TasteList` : 'Popular on TasteList';
-  if (f.length === 1) return `${f[0]} loves this`;
-  if (f.length === 2) return `${f[0]} and ${f[1]} love this`;
-  return `${f[0]}, ${f[1]} + ${f.length - 2} more love this`;
+  // Names people you follow; everyone else who loves it is counted, so shared favorites show as shared.
+  const f = (r.fans || []).filter(Boolean), others = Math.max(0, (r.total_count || 0) - f.length);
+  const plus = others ? ` and ${others} other${others === 1 ? '' : 's'}` : '';
+  if (!f.length) return r.total_count > 1 ? `Loved by ${r.total_count} people on TasteList` : 'A TasteList favorite';
+  if (f.length === 1) return `${f[0]}${plus} love${others ? '' : 's'} this`;
+  if (f.length === 2) return others ? `${f[0]}, ${f[1]}${plus} love this` : `${f[0]} and ${f[1]} love this`;
+  return `${f[0]}, ${f[1]} and ${f.length - 2 + others} others love this`;
 }
 // "You and Jenny share 3": the friend you overlap with most so far.
 function obTopMatch(loved) {
