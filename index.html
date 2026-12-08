@@ -20401,10 +20401,10 @@ async function resolveFeedAudience() {
     (data || []).forEach(r => { if (!ids.includes(r.followed_id)) ids.push(r.followed_id); });
   } catch (e) { console.error('Failed to resolve feed audience:', e); throw e; }
   feedFollowCount = ids.length - 1;
-  // Featured profiles (set by an admin, always public) show up in everyone's feed by default.
+  // Public profiles (featured ones included) show up in everyone's feed, followed or not.
   try {
-    const { data: featured } = await sb.from('profiles').select('id').eq('is_featured', true).eq('is_public', true);
-    (featured || []).forEach(r => { if (!ids.includes(r.id)) ids.push(r.id); });
+    const { data: open } = await sb.from('profiles').select('id').eq('is_public', true);
+    (open || []).forEach(r => { if (!ids.includes(r.id)) ids.push(r.id); });
   } catch (_) {}
   return ids;
 }
@@ -21983,7 +21983,7 @@ async function fetchFeedPage(isFirstPage) {
     if (feedAudienceIds === null) feedAudienceIds = await resolveFeedAudience();
     const followedIds=[...new Set([...feedAudienceIds,currentUser?.id].filter(Boolean))];
     document.getElementById('feed-heading').textContent="What's New";
-    document.getElementById('feed-context').textContent='Updates from you and people you follow';
+    document.getElementById('feed-context').textContent='Updates from you, people you follow and public profiles';
     let query = sb.from('activity_feed')
       .select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)')
       .order('created_at', { ascending: false }).order('activity_date', { ascending: false })
