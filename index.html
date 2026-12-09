@@ -4882,7 +4882,6 @@ async function landingArtistArtFallback(imgEl, artistName) {
 
 <!-- Profile identity: shared by every profile tab, above the tabs. -->
 <section id="profile-header" class="profile-header" aria-label="Profile">
-    <div id="profile-hero-backdrop" class="ph-backdrop" aria-hidden="true"></div>
     <div class="profile-identity">
       <button type="button" id="profile-avatar-btn" class="profile-avatar-btn" onclick="openAvatarPicker()" aria-label="Profile photo" tabindex="-1">
       <img
@@ -4894,8 +4893,7 @@ async function landingArtistArtFallback(imgEl, artistName) {
       </button>
       <input type="file" id="profile-avatar-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden onchange="uploadProfileAvatar(this)">
       <div class="profile-id-text">
-        <p class="ph-kicker">A TasteList by</p>
-        <div class="ph-name-row" style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;">
           <div id="profile-card-name" style="font-size:22px;font-weight:700;color:var(--text);line-height:1.2;">Sreya S.</div>
           <button id="edit-name-btn" onclick="editDisplayName()" style="display:none;box-sizing:border-box;width:24px;height:24px;padding:0;align-items:center;justify-content:center;border-radius:50%;background:var(--surface2);border:1px solid var(--border);color:var(--muted);font-size:11px;line-height:1;cursor:pointer;flex-shrink:0;">✎</button>
         
@@ -4906,7 +4904,7 @@ async function landingArtistArtFallback(imgEl, artistName) {
           <button id="edit-location-btn" onclick="editBio()" style="display:none;box-sizing:border-box;width:20px;height:20px;padding:0;align-items:center;justify-content:center;border-radius:50%;background:var(--surface2);border:1px solid var(--border);color:var(--muted);font-size:10px;line-height:1;cursor:pointer;flex-shrink:0;">✎</button>
         </div>
         <div class="profile-meta-row"><div id="profile-follow-stats" class="profile-follow-stats" aria-live="polite"></div><span id="taste-match-chip" class="tmh-chip-slot"></span></div>
-        <p class="profile-tagline">You are what you love.</p>
+        <p class="profile-tagline">The arts and culture that shaped me</p>
       </div>
       <div id="profile-link-banner" class="profile-header-actions"></div>
     </div>
@@ -4944,8 +4942,6 @@ async function landingArtistArtFallback(imgEl, artistName) {
     <div id="profile-welcome-banner" style="display:none;"></div>
     <div id="profile-content-sections" style="display:none;">
     <!-- What's New feed + Recommendations -->
-    <!-- Favorites at a glance, laid out like a shared list (numbered tiles per category). -->
-    <section id="profile-glance" class="pg" aria-label="Favorites" hidden></section>
     <!-- What's Happening: a compact What's Next strip, then the What's New feed at a readable width. -->
     <div class="whatsnew-rec-grid happening">
       <div class="ed-panel happening-now" id="happening-now" hidden>
@@ -9484,8 +9480,8 @@ function updateProfileHeaderAndBanner() {
     const isPublic = viewedProfile.is_public !== false;
     // Edit is the main action, Share secondary, and visibility a quiet toggle beside them.
     banner.innerHTML = `<div class="profile-actions">
-      <button type="button" class="profile-control" onclick="openProfileEditor()">Edit profile</button>
-      <button type="button" class="profile-control ph-share" onclick="openTasteShare()" data-link="${esc(link)}">Share <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      <button type="button" class="profile-control is-primary" onclick="openProfileEditor()">Edit profile</button>
+      <button type="button" class="profile-control" onclick="copyProfileLink(this, this.dataset.link)" data-link="${esc(link)}">Share</button>
       <button type="button" class="profile-privacy" onclick="toggleProfilePrivacy()" aria-label="${isPublic ? 'Public profile. Make private' : 'Private profile. Make public'}" title="${isPublic ? 'Anyone can see your profile — click to make it private' : 'Only approved followers can see your profile — click to make it public'}"><span aria-hidden="true">${isPublic ? '🌐' : '🔒'}</span>${isPublic ? 'Public' : 'Private'}</button>
     </div>`;
   } else if (!isOwnProfile && viewedProfile) {
@@ -11514,13 +11510,11 @@ async function loadViewedProfileData() {
   if (viewedProfile?.id !== id) return;
   profileFavoritesLoaded = true;
   renderFavoritesFilterBar();
-  try { renderProfileGlance(); } catch (_) {}
   // When the background artwork has all arrived, refresh what's drawn from it (once).
   Promise.allSettled(artJobs).then(() => {
     if (viewedProfile?.id !== id || !artJobs.length) return;
     updateMusicProfile(); updateFilmProfile(); updateTVProfile(); updateBooksProfile();
     scheduleTasteConstellation();
-    try { renderProfileGlance(); } catch (_) {}
     if (['tab-profile','tab-favorites'].some(id => document.getElementById(id)?.classList.contains('active'))) { try { renderProfileTab(); } catch (_) {} }
   });
   scheduleTasteConstellation();
@@ -20284,44 +20278,7 @@ function activityCardHtml(item, globalIndex) {
 // share the same underlying data, to avoid duplicate controls scattered across the site.
 // Visitors don't see empty sections; if both are empty they get one quiet line. The owner keeps
 // compact prompts to add something. Subtitles speak about the profile's owner.
-
-// ── Profile hero + favorites at a glance (the list-page look, with the share card's heading) ──
-function profileGlanceSub(g, p) {
-  if (g.tab === 'music') return p.musicKind === 'artist' ? 'Artist' : (p.artist || (p.musicKind === 'album' ? 'Album' : ''));
-  if (g.tab === 'books') return p.musicKind === 'author' || p.kind === 'author' ? 'Author' : (p.author || '');
-  if (g.tab === 'podcasts') return p.author || p.artist || 'Podcast';
-  const src = (profileTasteFavorites().find(x => x.tab === g.tab)?.items || []).find(x => x.title === p.title) || {};
-  return String(src.year || src.release_date || src.first_air_date || '').slice(0, 4);
-}
-function renderProfileBackdrop(groups) {
-  const el = document.getElementById('profile-hero-backdrop'); if (!el) return;
-  // Three favorites' artwork, faded and greyed, behind the top-right of the header.
-  const arts = []; const seen = new Set();
-  for (const pass of [0, 1, 2, 3]) for (const g of groups) { const p = g.items[pass]; if (p?.art && !seen.has(p.art) && arts.length < 3) { seen.add(p.art); arts.push(p.art); } }
-  el.innerHTML = arts.map(a => `<span style="background-image:url('${esc(a).replace(/'/g, '%27')}')"></span>`).join('');
-}
-function renderProfileGlance() {
-  const el = document.getElementById('profile-glance'); if (!el) return;
-  if (!profileFavoritesLoaded || !viewedProfile || (typeof isLockedProfile === 'function' && isLockedProfile())) { el.hidden = true; el.innerHTML = ''; renderProfileBackdrop([]); return; }
-  let groups = [], all = [];
-  try { groups = tasteShareGroups(); all = profileTasteFavorites(); } catch (_) {}
-  renderProfileBackdrop(groups);
-  if (!groups.length) { el.hidden = true; el.innerHTML = ''; return; }
-  const owner = { id: viewedProfile.id, name: firstNameOnly(viewedProfile.display_name) || viewedProfile.username || '' };
-  el.innerHTML = `<div class="pg-sections">${groups.map(g => {
-    const total = all.find(x => x.tab === g.tab)?.items.length || g.items.length, sq = tasteShareTileAspect(g.tab) === 1;
-    return `<div class="pg-section" style="--c:${g.color}"><h2 class="pg-head">${esc(g.label)} <span>${total}</span></h2><div class="pg-row${sq ? ' is-sq' : ''}">${g.items.map((p, i) => {
-      const kind = p.musicKind || p.kind || ({ movies: 'movie', tv: 'tv', books: 'book', podcasts: 'podcast', music: 'artist' })[g.tab];
-      const sub = profileGlanceSub(g, p);
-      const key = titleSummaryKey('pg:' + g.tab + ':' + i, { kind, title: p.title, art: p.art, artist: p.artist, author: p.author, id: p.tmdbId || p.id }, owner);
-      return `<button type="button" class="pg-tile" onclick="openFeedItemSummary('${esc(jsStr(key))}')" aria-label="${esc(p.title)}${sub ? ', ' + esc(sub) : ''}"><span class="pg-art">${p.art ? `<img src="${esc(p.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="pg-fallback">${esc(p.title)}</span></span><span class="pg-info"><span class="pg-num">${i + 1}</span><span class="pg-txt"><span class="pg-name">${esc(p.title)}</span>${sub ? `<span class="pg-sub">${esc(sub)}</span>` : ''}</span></span></button>`;
-    }).join('')}</div></div>`;
-  }).join('')}</div><button type="button" class="pg-all" onclick="switchTab('favorites', document.getElementById('tab-btn-favorites'))">See all favorites ›</button>`;
-  el.hidden = false;
-}
-
 function syncHappeningSections(){
- try { renderProfileGlance(); } catch (_) {}
  renderCurrentlyInto();
  { const n=document.getElementById('happening-now-sub'),nm=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'They';
    if(n)n.textContent=!!currentUser&&isOwnProfile&&viewedProfile?.id===currentUser.id?'What I’m consuming right now':`What ${nm}’s consuming right now`; }
@@ -25703,77 +25660,6 @@ a.cmx-name:hover{text-decoration:underline}
 .taste-share-format button[aria-pressed="true"]{background:#cbb0f4;color:#1a1226}
 .taste-card-loading.is-story{aspect-ratio:9/16;width:min(100%,300px)}
 #taste-share-preview img{max-height:64dvh;width:auto!important;max-width:min(100%,440px)}
-
-/* ── Profile hero: "A TasteList by" + big serif name over a soft purple glow ── */
-.profile-header{position:relative;isolation:isolate;padding-bottom:6px}
-.profile-header::before{content:'';position:absolute;z-index:-2;top:0;bottom:-40px;left:50%;width:100vw;transform:translateX(-50%);pointer-events:none;
-  background:radial-gradient(60% 420px at 85% 0%,rgba(155,120,255,.26),rgba(0,0,0,0) 70%),linear-gradient(180deg,rgba(21,16,38,.9) 0%,rgba(11,11,13,0) 100%)}
-.ph-backdrop{position:absolute;z-index:-1;top:0;right:calc(-1 * var(--gutter,2rem));width:min(58%,640px);height:100%;display:flex;justify-content:flex-end;gap:6px;opacity:.3;filter:grayscale(.55) contrast(1.05);pointer-events:none;
-  -webkit-mask-image:linear-gradient(to left,#000 20%,transparent 95%),linear-gradient(to top,transparent 0%,#000 55%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to left,#000 20%,transparent 95%),linear-gradient(to top,transparent 0%,#000 55%);mask-composite:intersect}
-.ph-backdrop span{flex:1 1 0;max-width:210px;background-size:cover;background-position:center 30%}
-.ph-backdrop:empty{display:none}
-.profile-identity{grid-template-columns:52px minmax(0,1fr) auto!important;grid-template-areas:"kick kick act" "name name act" "tag tag act" "av by act" "av meta act";column-gap:12px!important;row-gap:0!important;align-items:start!important}
-.profile-id-text{display:contents}
-.profile-identity > .profile-avatar-btn{grid-area:av!important;align-self:center!important;margin-top:14px}
-.profile-identity .profile-avatar-btn,.profile-identity .profile-avatar-btn > img,.profile-identity .profile-avatar-btn > #profile-avatar-blank{width:52px!important;height:52px!important}
-.profile-identity #profile-avatar-blank{font-size:19px!important}
-.profile-header.is-visitor .profile-identity .profile-avatar-btn,.profile-header.is-visitor .profile-identity .profile-avatar-btn > img,.profile-header.is-visitor .profile-identity .profile-avatar-btn > #profile-avatar-blank{width:52px!important;height:52px!important}
-.profile-header.is-visitor .profile-identity #profile-avatar-blank{font-size:19px!important}
-.profile-header.is-visitor .profile-id-text{padding-top:0!important}
-@media(min-width:721px){.profile-header.is-visitor .ph-backdrop{display:none}}
-.ph-kicker{grid-area:kick;margin:0;font-family:var(--ob-serif,ui-serif,'Newsreader',Georgia,serif);font-style:italic;font-weight:400;font-size:clamp(19px,2.2vw,26px);line-height:1.2;color:#cbb0f4}
-.ph-name-row{grid-area:name;flex-wrap:wrap;row-gap:10px!important;column-gap:14px!important;margin:0!important}
-#profile-card-name{font-family:var(--ob-serif,ui-serif,'Newsreader',Georgia,serif)!important;font-weight:500!important;font-size:clamp(52px,8.2vw,96px)!important;line-height:1!important;letter-spacing:-.035em!important;color:#f5f1ea!important;overflow-wrap:anywhere}
-#profile-card-name::after{content:'✦';margin-left:.14em;font-size:.34em;vertical-align:.95em;color:#cbb0f4;letter-spacing:0}
-.profile-tagline{grid-area:tag;margin:8px 0 0!important;font-size:15px!important;color:rgba(244,239,230,.62)!important}
-.profile-id-text > div:nth-child(3){grid-area:by;margin:14px 0 0!important;align-self:end}
-#profile-card-location{font-size:15px!important;font-weight:600;color:var(--text)!important}
-.profile-meta-row{grid-area:meta;margin:2px 0 0!important;align-self:start}
-.profile-identity > .profile-header-actions{grid-area:act!important;align-self:start!important}
-.profile-control.ph-share{display:inline-flex;align-items:center;gap:6px;background:#cbb0f4;border-color:#cbb0f4;color:#1a1226;font-weight:600}
-.profile-control.ph-share:hover{filter:brightness(1.06);border-color:#cbb0f4}
-.profile-header.is-visitor .profile-identity{grid-template-columns:52px minmax(0,1fr) minmax(0,52%)!important}
-.profile-header.is-visitor .profile-header-actions{grid-row:1 / span 5!important;padding-left:24px}
-@media(max-width:720px){
-  .profile-identity,.profile-header.is-visitor .profile-identity{grid-template-columns:48px minmax(0,1fr)!important;grid-template-areas:"kick kick" "name name" "tag tag" "av by" "av meta" "act act"}
-  .profile-identity .profile-avatar-btn,.profile-identity .profile-avatar-btn > img,.profile-identity .profile-avatar-btn > #profile-avatar-blank,.profile-header.is-visitor .profile-identity .profile-avatar-btn,.profile-header.is-visitor .profile-identity .profile-avatar-btn > img,.profile-header.is-visitor .profile-identity .profile-avatar-btn > #profile-avatar-blank{width:48px!important;height:48px!important}
-  .profile-identity > .profile-header-actions,.profile-header.is-visitor .profile-header-actions{grid-area:act!important;grid-row:auto!important;margin-top:18px;padding-left:0!important}
-  .ph-backdrop{width:100%;right:-16px;opacity:.22}
-  .ph-backdrop span{max-width:none}
-}
-/* ── Favorites at a glance: numbered tiles per category, like a shared list ── */
-.pg{margin:0 0 40px}
-.pg[hidden]{display:none}
-.pg-sections{display:flex;flex-wrap:wrap;gap:36px 40px;align-items:flex-start}
-.pg-section{flex:0 1 auto;max-width:100%;min-width:0}
-.pg-head{display:flex;align-items:baseline;gap:6px;margin:0 0 14px;font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:color-mix(in srgb,var(--c) 70%,#fff)}
-.pg-head span{color:var(--muted);font-weight:500;letter-spacing:0}
-.pg-row{display:flex;gap:16px;align-items:flex-start}
-.pg-tile{display:flex;flex-direction:column;justify-content:flex-start;width:118px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.pg-row.is-sq .pg-tile{width:136px}
-.pg-art{position:relative;display:block;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:linear-gradient(160deg,color-mix(in srgb,var(--c) 30%,#26262a),#1a1a1f);box-shadow:0 8px 24px rgba(0,0,0,.35);transition:transform .2s ease,box-shadow .2s ease}
-.pg-row.is-sq .pg-art{aspect-ratio:1/1}
-.pg-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
-.pg-fallback{position:absolute;inset:0;display:flex;align-items:flex-end;padding:9px;font-family:var(--ob-serif,ui-serif,Georgia,serif);font-size:13px;line-height:1.2;color:#f4efe6;overflow-wrap:anywhere}
-.pg-tile:hover .pg-art,.pg-tile:focus-visible .pg-art{transform:translateY(-3px);box-shadow:0 14px 34px rgba(0,0,0,.55)}
-.pg-tile:focus-visible{outline:none}.pg-tile:focus-visible .pg-art{outline:2px solid #cbb0f4;outline-offset:2px}
-.pg-info{display:flex;gap:8px;align-items:flex-start;margin-top:10px}
-.pg-num{flex:none;width:19px;height:19px;margin-top:1px;border-radius:50%;background:var(--c);color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
-.pg-txt{min-width:0;display:flex;flex-direction:column}
-.pg-name{font-size:13.5px;font-weight:600;line-height:1.3;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.pg-sub{margin-top:2px;font-size:12px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pg-all{margin-top:24px;padding:6px 0;border:0;background:none;color:#cbb0f4;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.pg-all:hover{text-decoration:underline;text-underline-offset:3px}
-@media(max-width:720px){
-  .pg{margin-bottom:32px}
-  .pg-sections{gap:30px}
-  .pg-section{flex-basis:100%}
-  .pg-row,.pg-row.is-sq{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
-  .pg-tile,.pg-row.is-sq .pg-tile{width:auto;min-width:0}
-  .pg-row .pg-tile:nth-child(n+4){display:none}
-  .pg-name{font-size:12.5px}.pg-sub{font-size:11.5px}
-  .pg-info{gap:6px;margin-top:8px}.pg-num{width:17px;height:17px;font-size:10px}
-}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
