@@ -21617,7 +21617,10 @@ async function startWhatsNext(index) {
   const uid = currentUser.id;
   try {
     if (!(await requireFreshSession()) || currentUser?.id !== uid) throw Error(SESSION_EXPIRED_MESSAGE);
-    const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: ciKey(item), kind, status, item, from_rec_id: rec.id, sort_order: ciState.profileId === uid ? ciState.items.length : 0 });
+    // New titles go first (far left). Pick a position just before the current first one.
+    const { data: firstRow } = await sb.from('currently_into').select('sort_order').eq('user_id', uid).eq('state', 'active').order('sort_order', { ascending: true }).limit(1);
+    const front = (firstRow?.[0]?.sort_order ?? 1) - 1;
+    const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: ciKey(item), kind, status, item, from_rec_id: rec.id, sort_order: front });
     if (ins.error && ins.error.code !== '23505') throw ins.error;   // already active: just move it out of What's Next
     const del = await sb.from('friend_recs').delete().eq('id', rec.id).eq('user_id', uid); if (del.error) throw del.error;
     closeRecDetail(); if (typeof closeRecsExpanded === 'function') closeRecsExpanded();
@@ -21730,7 +21733,7 @@ async function ciPick(i) {
   if (d.seasonHint && isTvForSeason(p)) { try { const x = (await tvSeasons(String(p.id))).find(z => z.number === d.seasonHint.season); if (x) p = applySeasonAttach(p, x); } catch (_) {} }
   p = await withSeason(p, 'attach'); if (!p || ciDraft !== d) return;
   const it = { ...ciItemFrom(p), status: ciStatusFor(p.kind) };
-  if (!d.items.some(x => ciKey(x) === ciKey(it))) d.items.push(it);
+  if (!d.items.some(x => ciKey(x) === ciKey(it))) d.items.unshift(it);   // newest first: far left in the post
   d.q = ''; d.results = []; d.adding = false; d.error = '';
   renderCiComposer();
 }
@@ -21759,10 +21762,10 @@ async function ciSubmit(share) {
       if (added.length) {
         const { data: live } = await sb.from('currently_into').select('item_key,sort_order').eq('user_id', uid).eq('state', 'active');
         const have = new Set((live || []).map(r => r.item_key));
-        let order = Math.max(0, ...(live || []).map(r => r.sort_order || 0));
-        for (const it of added) {
+        let order = Math.min(1, ...(live || []).map(r => r.sort_order ?? 1));
+        for (const it of [...added].reverse()) {   // newest first, at the front of the list
           const key = ciKey(it); if (have.has(key)) continue;
-          const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: key, kind: it.kind, status: it.status, item: it, sort_order: ++order });
+          const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: key, kind: it.kind, status: it.status, item: it, sort_order: --order });
           if (ins.error && ins.error.code !== '23505') throw ins.error;
         }
       }
@@ -21771,10 +21774,12 @@ async function ciSubmit(share) {
       if (error) throw error;
       const want = new Set(snapshot.map(ciKey)), have = new Set((live || []).map(r => r.item_key));
       for (const r of live || []) if (!want.has(r.item_key)) { const u = await sb.from('currently_into').update({ state: 'removed', ended_at: new Date().toISOString() }).eq('id', r.id).eq('user_id', uid); if (u.error) throw u.error; }
+      // Positions follow the composer's order (newest first), for titles already on the list too.
+      const rowByKey = new Map((live || []).map(r => [r.item_key, r.id]));
       let order = 0;
       for (const it of snapshot) {
         const key = ciKey(it); order++;
-        if (have.has(key)) continue;
+        if (have.has(key)) { const u = await sb.from('currently_into').update({ sort_order: order }).eq('id', rowByKey.get(key)).eq('user_id', uid); if (u.error) throw u.error; continue; }
         const ins = await sb.from('currently_into').insert({ user_id: uid, item_key: key, kind: it.kind, status: it.status, item: it, sort_order: order });
         if (ins.error && ins.error.code !== '23505') throw ins.error;
       }
