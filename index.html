@@ -26627,6 +26627,15 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
   body.profile-view #happening-now .ci-g-actions button { width:20px !important; height:20px !important; min-width:20px !important; min-height:20px !important; background:rgba(16,16,18,.55) !important; position:relative; }
   body.profile-view #happening-now .ci-g-actions button::after { content:""; position:absolute; inset:-6px; }
   body.profile-view #happening-now .ci-g-actions button svg { width:10px !important; height:10px !important; } }
+/* Comments: the like sits to the right of the comment (no extra line), tighter gap before the box */
+.cmx-item { position:relative; }
+.cmx-item > .cmx-main { padding-right:40px; }
+.cmx-item > .cmx-main > .cmx-actions { position:absolute; right:-6px; top:12px; margin:0; }
+.cmx-item > .cmx-main > .cmx-meta { margin-right:-40px; }
+.cmx-item > .cmx-main > .cmx-meta .cmx-menu-wrap { margin-right:6px; }
+.cmx-item > .cmx-main > .cmx-actions .reaction-badge-btn { flex-direction:column; gap:0; }
+.cmx-list { gap:14px; }
+.cmx-list ~ .cmx-composer-row { margin-top:14px; padding-top:12px; }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
