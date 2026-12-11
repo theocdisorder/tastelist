@@ -22908,18 +22908,12 @@ function postShareRow(id) {
   return summaryFeedRows.get(String(id)) || (feedRows || []).find(r => String(r.id) === String(id))
     || (typeof ACTIVITY_FEED_ITEMS !== 'undefined' && ACTIVITY_FEED_ITEMS.find(i => String(i.id) === String(id))?._row) || null;
 }
-// Share a post as its link only: the link unfurls into a preview of the post (her words and the artwork),
-// so nothing else needs to be attached. Phones open the share sheet; computers copy the link.
+// Share a post: opens the "Share this post" window with the TasteList image card of the post.
 async function sharePost(id) {
-  const url = POST_ID_RE.test(String(id)) ? postShareUrl({ id }) : '';
-  if (!url) { showToast('Couldn’t get a link for this post.'); return; }
-  try {
-    if (navigator.share && matchMedia('(hover:none),(pointer:coarse)').matches) { await navigator.share({ url }); return; }
-    await navigator.clipboard.writeText(url); showToast('Link copied. It shows a preview of the post when you paste it.');
-  } catch (e) {
-    if (e?.name === 'AbortError') return;
-    try { await navigator.clipboard.writeText(url); showToast('Link copied.'); } catch (_) { prompt('Copy this link:', url); }
-  }
+  let row = postShareRow(id);
+  if (!row || !row.profiles) { try { const { data } = await sb.from('activity_feed').select('*, profiles(username, display_name, avatar_url)').eq('id', id).maybeSingle(); if (data) row = data; } catch (_) {} }
+  if (!row) { showToast('Couldn’t get a link for this post.'); return; }
+  openPostShare(row);
 }
 // ── The share sheet for a post: an image of the post (Post 4:5 or Story 9:16) plus its link, like "Share your TasteList".
 let postShareState = null, postShareFormat = 'post', postShareRevision = 0;
@@ -23079,9 +23073,10 @@ async function nativePostShare() {
   const st = postShareState; if (!st) return;
   try {
     if (navigator.share) {
-      const data = { title: 'TasteList', text: st.text, url: st.url };
-      if (st.file && navigator.canShare?.({ files: [st.file] })) data.files = [st.file];
-      await navigator.share(data);
+      // The image card, with the link inside the message text. Sent as its own link, iMessage would also
+      // add a second, automatic preview of the page; inside the text it stays a plain, tappable link.
+      const withFile = st.file && navigator.canShare?.({ files: [st.file], text: 'x' });
+      await navigator.share(withFile ? { files: [st.file], text: `${st.text}: ${st.url}` } : { text: st.text, url: st.url });
     } else await copyPostShareLink();
   } catch (e) { if (e?.name !== 'AbortError') document.getElementById('post-share-status').textContent = 'Couldn’t open sharing. Try Copy link instead.'; }
 }
