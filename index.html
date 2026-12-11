@@ -26656,6 +26656,13 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .lp-bookclub .lp-bc-fallback { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; font-size:9px; line-height:1.15; text-align:center; color:#cfcad6; }
 .lp-bookclub .lp-tile img + .lp-bc-fallback { display:none; }
 .lp-bookclub .lp-tile img { position:relative; z-index:1; }
+/* Collections header on phones: title on its own line, buttons on the next (they no longer squeeze the title) */
+@media (max-width:640px) {
+  #tab-playlist #sl-tab-head.ed-head { flex-wrap:wrap !important; align-items:flex-start !important; row-gap:12px !important; }
+  #tab-playlist #sl-tab-head > .ed-title { flex:1 1 100% !important; min-width:0 !important; }
+  #tab-playlist #sl-tab-controls { flex:1 1 100% !important; flex-wrap:wrap; justify-content:flex-start; gap:8px !important; }
+  #sl-tab-controls .yr-cta-btn { margin-right:0; }
+}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
