@@ -22854,12 +22854,10 @@ async function openActivitySummary(globalIndex) {
 // the post on top and a Join prompt; liking or commenting asks them to join. After signing up and
 // onboarding, they come back to the post, already following the person who shared it.
 const POST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Short link: tastelist.app/p/<first 8 characters of the post id>. The link-preview script on Netlify
+// fills in the preview and switches the address to ?u=<author>&post=<id> before the app starts.
 function postShareUrl(row) {
-  const u = row?.profiles?.username || (viewedProfile?.id === row?.user_id ? viewedProfile?.username : '') || (currentUser?.id === row?.user_id ? currentProfile?.username : '');
-  const url = new URL('https://tastelist.app/');
-  if (u) url.searchParams.set('u', u);
-  url.searchParams.set('post', row.id);
-  return url.toString();
+  return 'https://tastelist.app/p/' + String(row.id).slice(0, 8).toLowerCase();
 }
 function postShareBtnHtml(row) {
   if (!row?.id || row.is_private || !POST_ID_RE.test(String(row.id))) return '';
