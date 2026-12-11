@@ -22900,6 +22900,8 @@ const POST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 function postShareUrl(row) {
   return 'https://tastelist.app/p/' + String(row.id).slice(0, 8).toLowerCase();
 }
+// The same short link under /c/: used only when the image card is sent with it, so it doesn't unfurl.
+function postCardUrl(row) { return postShareUrl(row).replace('/p/', '/c/'); }
 function postShareBtnHtml(row) {
   if (!row?.id || row.is_private || !POST_ID_RE.test(String(row.id))) return '';
   return `<button type="button" class="post-share-btn" aria-label="Share this post" title="Share" onclick="event.stopPropagation();sharePost('${jsStr(String(row.id))}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4.5 20 11l-7 6.5V14c-5 0-8 1.5-10 5 .5-5.5 3.5-9.5 10-10.5z"/></svg></button>`;
@@ -23073,10 +23075,10 @@ async function nativePostShare() {
   const st = postShareState; if (!st) return;
   try {
     if (navigator.share) {
-      // The image card, with the link inside the message text. Sent as its own link, iMessage would also
-      // add a second, automatic preview of the page; inside the text it stays a plain, tappable link.
-      const withFile = st.file && navigator.canShare?.({ files: [st.file], text: 'x' });
-      await navigator.share(withFile ? { files: [st.file], text: `${st.text}: ${st.url}` } : { text: st.text, url: st.url });
+      // The image card plus a line of text and a /c/ link. /c/ links don't unfurl (the preview script tells
+      // preview readers there's nothing to show), so the friend sees the card and a plain, tappable link.
+      const withFile = st.file && navigator.canShare?.({ files: [st.file] });
+      await navigator.share(withFile ? { files: [st.file], text: st.text, url: postCardUrl(st.row) } : { text: st.text, url: st.url });
     } else await copyPostShareLink();
   } catch (e) { if (e?.name !== 'AbortError') document.getElementById('post-share-status').textContent = 'Couldn’t open sharing. Try Copy link instead.'; }
 }
