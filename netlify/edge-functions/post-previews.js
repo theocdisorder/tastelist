@@ -12,11 +12,30 @@ const SUPABASE_KEY = 'sb_publishable_T3tizMfDuTlY9VIbpU--nw_URMN0B1-';
 const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_IMAGE = 'https://tastelist.app/og-image.png';
 
+const SHORT = /^\/p\/([0-9a-f]{8})\/?$/i;
+
 export default async (request, context) => {
   const url = new URL(request.url);
+  if (request.method !== 'GET') return context.next();
+
+  // Short links: tastelist.app/p/ef694df2 (the first 8 characters of the post's id).
+  const short = url.pathname.match(SHORT);
+  if (short) {
+    let post = null;
+    try { post = await loadPost(short[1].toLowerCase(), true); } catch (_) {}
+    const page = await fetch(new URL('/index.html', url.origin));
+    let html = await page.text();
+    // The app reads ?u= and &post=, so switch the address to the full form before the app starts.
+    const full = post ? `/?${post.profiles?.username ? `u=${encodeURIComponent(post.profiles.username)}&` : ''}post=${post.id}` : '/';
+    html = html.replace(/<head([^>]*)>/i, `<head$1><script>history.replaceState(null,'',${JSON.stringify(full)}+location.hash)</script>`);
+    if (post) html = withPreviewTags(html, previewFor(post, url));
+    return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8', 'cache-control': 'public, max-age=300' } });
+  }
+
+  // Full links: tastelist.app/?u=aditi&post=<id> (older shares).
   const postId = url.searchParams.get('post');
   const page = await context.next();                       // the normal page
-  if (request.method !== 'GET' || !postId || !POST_ID.test(postId)) return page;
+  if (url.pathname !== '/' || !postId || !POST_ID.test(postId)) return page;
   if (!(page.headers.get('content-type') || '').includes('text/html')) return page;
 
   let post = null;
@@ -30,12 +49,14 @@ export default async (request, context) => {
   return new Response(withPreviewTags(html, previewFor(post, url)), { status: page.status, headers });
 };
 
-// Runs only for the home page address, which is where post links point.
-export const config = { path: '/' };
+// Runs for the home page (full post links) and for short post links.
+export const config = { path: ['/', '/p/*'] };
 
-async function loadPost(id) {
+async function loadPost(id, isShort = false) {
   const select = 'id,type,label,sub,note,art_url,catalog_item,is_private,profiles(username,display_name,avatar_url)';
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/activity_feed?id=eq.${id}&select=${encodeURIComponent(select)}&limit=1`, {
+  // A short code is the start of the id: find the one id in that range.
+  const match = isShort ? `id=gte.${id}-0000-0000-0000-000000000000&id=lte.${id}-ffff-ffff-ffff-ffffffffffff` : `id=eq.${id}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/activity_feed?${match}&select=${encodeURIComponent(select)}&order=created_at.desc&limit=1`, {
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Accept: 'application/json' },
   });
   if (!res.ok) return null;
