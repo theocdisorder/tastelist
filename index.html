@@ -22925,90 +22925,143 @@ function postShareAuthor(row) {
   return { name: firstNameOnly(p.display_name) || p.username || 'A friend', full: p.display_name || p.username || '', avatar: p.avatar_url || '' };
 }
 function postShareTab(kind) { return /song|album|artist|music|podcast/.test(String(kind || '')) ? 'music' : 'movies'; }
+// What the share image shows for a post: activity label, title (season apart), details line, artwork, and her words.
+const POST_STATUS_RE = /^(watched|read|listened|finished( watching| reading| listening)?|did not finish|currently into|watching|reading|listening|rewatched|reread)$/i;
 function postShareContent(row) {
-  const ci = row.catalog_item || {}, note = String(row.note || '').replace(SPOILER_RE, '[spoiler]').trim();
+  const ci = row.catalog_item || {}, note = String(row.note || '').replace(SPOILER_RE, '[spoiler]').replace(/\s+/g, ' ').trim();
   const kindLabel = k => ({ movie: 'Movie', tv: 'TV show', book: 'Book', song: 'Song', album: 'Album', artist: 'Artist', podcast: 'Podcast' })[k] || '';
+  const artOf = (a, fallback) => a?.art || (a?.poster ? (String(a.poster).startsWith('http') ? a.poster : TMDB_IMG + a.poster) : '') || fallback || '';
+  const splitSeason = (title, season) => {
+    const m = String(title || '').match(/^(.*?):\s*(Season\s+\d+.*)$/i);
+    const sName = season?.name || (season?.number ? `Season ${season.number}` : '');
+    return m ? { title: m[1].trim(), season: sName || m[2] } : { title: String(title || ''), season: sName };
+  };
   if (ci.kind === 'currently_into') {
-    const items = (ci.items || []).filter(i => i && i.title).slice(0, 4).map(i => ({ title: i.title, art: i.art || '', tab: postShareTab(i.kind) }));
-    return { kicker: 'Currently into', title: String(ci.heading || '').trim() || CI_DEFAULT_HEADING, items, note };
+    const items = (ci.items || []).filter(i => i && i.title);
+    return { label: 'Currently into', title: String(ci.heading || '').trim() || CI_DEFAULT_HEADING, season: '', meta: items.slice(0, 3).map(i => i.title).join(', ') + (items.length > 3 ? ` and ${items.length - 3} more` : ''),
+      items: items.slice(0, 3).map(i => ({ title: i.title, art: i.art || '', tab: postShareTab(i.kind) })), note, shareText: name => `What ${name}’s into right now` };
   }
   if (ci.kind === 'text_post') {
     const a = ci.attachment;
-    if (!a) return { kicker: '', title: '', items: [], note, big: true };
-    const by = a.artist || a.author || '';
-    return { kicker: [kindLabel(a.kind), a.year].filter(Boolean).join(' · ') || 'A post', title: a.title || row.label || '', byline: by, items: [{ title: a.title || '', art: a.art || row.art_url || '', tab: postShareTab(a.kind) }], note };
+    if (!a) return { label: '', title: '', season: '', meta: '', items: [], note, textOnly: true };
+    const t = splitSeason(a.title || row.label, a.season), by = a.artist || a.author || '', ep = a.episode ? `Episode: ${a.episode}` : '';
+    return { label: kindLabel(a.kind), title: t.title, season: t.season || ep, meta: [a.kind === 'tv' || a.kind === 'movie' ? a.year : '', by].filter(Boolean).join(' · '),
+      items: [{ title: t.title, art: artOf(a, row.art_url), tab: postShareTab(a.kind) }], note, shareTitle: t.title };
   }
-  const t = { movie: 'movie', tv: 'tv', book: 'book', song: 'song', album: 'album', artist: 'artist', podcast: 'podcast' }[row.type] || row.type;
-  return { kicker: String(row.sub || kindLabel(t) || '').split('·').pop().trim() || 'On TasteList', title: row.label || '', byline: String(row.sub || '').includes('·') ? String(row.sub).split('·')[0].trim() : '', items: row.art_url ? [{ title: row.label || '', art: row.art_url, tab: postShareTab(t) }] : [], note };
+  const type = row.type, parts = String(row.sub || '').split('·').map(x => x.trim()).filter(Boolean);
+  const status = parts.length && POST_STATUS_RE.test(parts[parts.length - 1]) ? parts.pop() : '';
+  const t = splitSeason(row.label || ci.title, ci.season);
+  return { label: status || kindLabel(type), title: t.title, season: t.season, meta: [kindLabel(type), ci.year || (typeof ci.meta === 'number' || /^\d{4}$/.test(ci.meta || '') ? ci.meta : ''), parts.join(' · ') || ci.sub || ''].filter(Boolean).join(' · '),
+    items: (row.art_url || ci.art) ? [{ title: t.title, art: row.art_url || ci.art, tab: postShareTab(type) }] : [], note, shareTitle: t.title };
+}
+// Fit her words into maxLines: whole words only, preferring to stop at the end of a sentence.
+function postShareFitNote(ctx, text, width, maxLines) {
+  const words = text.split(' ');
+  const wrap = n => { const lines = []; let line = ''; for (const w of words.slice(0, n)) { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > width && line) { lines.push(line); line = w; } else line = t; } if (line) lines.push(line); return lines; };
+  const all = wrap(words.length); if (all.length <= maxLines) return { lines: all, cut: false };
+  let lo = 1, hi = words.length; // most words that fit with room for an ellipsis
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); const l = wrap(mid); l[l.length - 1] += ' …'; if (l.length <= maxLines && !l.some(x => ctx.measureText(x).width > width)) lo = mid; else hi = mid - 1; }
+  let n = lo;
+  for (let k = lo; k >= Math.ceil(lo * .6); k--) if (/[.!?…][”"’)]*$/.test(words[k - 1])) { n = k; break; }
+  const lines = wrap(n), endsSentence = /[.!?…][”"’)]*$/.test(words[n - 1]);
+  if (!endsSentence) lines[lines.length - 1] = lines[lines.length - 1].replace(/[,;:—–-]+$/, '') + '…';
+  return { lines, cut: true };
 }
 async function drawPostShareCard(row, format = postShareFormat) {
-  const F = POST_SHARE_FORMATS[format] || POST_SHARE_FORMATS.post, W = F.W, H = F.H, PAD = 72, INNER = W - PAD * 2;
+  const F = POST_SHARE_FORMATS[format] || POST_SHARE_FORMATS.post, W = F.W, H = F.H, PAD = 80, INNER = W - PAD * 2;
   const ui = getComputedStyle(document.body).fontFamily || 'Arial, sans-serif', serif = `'Newsreader', ui-serif, Georgia, serif`;
-  try { await Promise.all([document.fonts?.load?.('500 80px Newsreader'), document.fonts?.load?.('italic 400 36px Newsreader'), document.fonts?.ready]); } catch (_) {}
+  try { await Promise.all([document.fonts?.load?.('500 80px Newsreader'), document.fonts?.load?.('400 40px Newsreader'), document.fonts?.load?.('italic 400 36px Newsreader'), document.fonts?.ready]); } catch (_) {}
   const who = postShareAuthor(row), c0 = postShareContent(row);
   const [assets, logo, avatar] = await Promise.all([Promise.all(c0.items.map(i => i.art ? loadShareImage(i.art) : null)), loadShareImageDirect(TL_LOGO_SRC), who.avatar ? loadShareImage(who.avatar) : null]);
   const SC = 2, c = document.createElement('canvas'); c.width = W * SC; c.height = H * SC;
   const ctx = c.getContext('2d'); ctx.scale(SC, SC);
   const spaced = v => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
-  // Background, as on the TasteList card.
+  const CREAM = '#f4efe6', LAV = '#cbb0f4', MUTED = 'rgba(244,239,230,.6)';
+  // Background: the TasteList dark-to-purple gradient.
   const bg = ctx.createLinearGradient(0, 0, W * .35, H); bg.addColorStop(0, '#0c0b12'); bg.addColorStop(.55, '#151026'); bg.addColorStop(1, '#2a1a4a'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   const glow = (x, y, r, col) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); };
-  glow(W * .92, H * .02, W * .75, 'rgba(155,120,255,.22)'); glow(W * .05, H * .98, W * .7, 'rgba(185,154,255,.16)');
-  // Header: avatar, name, "on TasteList".
-  let y = F.top; const AV = 84;
-  ctx.save(); ctx.beginPath(); ctx.arc(PAD + AV / 2, y + AV / 2, AV / 2, 0, Math.PI * 2); ctx.clip();
-  if (avatar?.naturalWidth) { const sc = Math.max(AV / avatar.naturalWidth, AV / avatar.naturalHeight); ctx.drawImage(avatar, PAD + (AV - avatar.naturalWidth * sc) / 2, y + (AV - avatar.naturalHeight * sc) / 2, avatar.naturalWidth * sc, avatar.naturalHeight * sc); }
-  else { const g = ctx.createLinearGradient(PAD, y, PAD + AV, y + AV); g.addColorStop(0, '#b99aff'); g.addColorStop(1, '#7c5cf0'); ctx.fillStyle = g; ctx.fillRect(PAD, y, AV, AV); ctx.fillStyle = '#fff'; ctx.font = `600 32px ${ui}`; ctx.textAlign = 'center'; ctx.fillText((who.full || who.name).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(), PAD + AV / 2, y + AV / 2 + 11); ctx.textAlign = 'left'; }
+  glow(W * .95, 0, W * .7, 'rgba(155,120,255,.2)'); glow(0, H, W * .7, 'rgba(185,154,255,.13)');
+
+  // Header: small avatar, name, "on TasteList".
+  const top = F.top + 8, AV = 60;
+  ctx.save(); ctx.beginPath(); ctx.arc(PAD + AV / 2, top + AV / 2, AV / 2, 0, Math.PI * 2); ctx.clip();
+  if (avatar?.naturalWidth) { const sc = Math.max(AV / avatar.naturalWidth, AV / avatar.naturalHeight); ctx.drawImage(avatar, PAD + (AV - avatar.naturalWidth * sc) / 2, top + (AV - avatar.naturalHeight * sc) / 2, avatar.naturalWidth * sc, avatar.naturalHeight * sc); }
+  else { const g = ctx.createLinearGradient(PAD, top, PAD + AV, top + AV); g.addColorStop(0, '#b99aff'); g.addColorStop(1, '#7c5cf0'); ctx.fillStyle = g; ctx.fillRect(PAD, top, AV, AV); ctx.fillStyle = '#fff'; ctx.font = `600 24px ${ui}`; ctx.textAlign = 'center'; ctx.fillText((who.full || who.name).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(), PAD + AV / 2, top + AV / 2 + 9); ctx.textAlign = 'left'; }
   ctx.restore();
-  ctx.fillStyle = '#f4efe6'; ctx.font = `500 46px ${serif}`; ctx.fillText(who.name, PAD + AV + 24, y + 42);
-  const nw = ctx.measureText(who.name).width;
-  ctx.fillStyle = '#cbb0f4'; ctx.font = `italic 400 30px ${serif}`; ctx.fillText('on TasteList', PAD + AV + 24, y + 78);
-  tasteShareSparkle(ctx, PAD + AV + 24 + nw + 26, y + 20, 11, '#cbb0f4', .9);
-  const headBottom = y + AV + 52;
-  // Footer: CTA, pill, logo.
-  const footH = 150, footTop = H - F.bottom - footH;
-  // Text under the artwork: kicker, title, byline, note. Measured first so the artwork gets what's left.
-  const textBlocks = []; let textH = 0;
-  ctx.font = `700 19px ${ui}`; if (c0.kicker) { textBlocks.push({ t: c0.kicker.toUpperCase(), font: `700 19px ${ui}`, color: '#cbb0f4', lh: 30, sp: '2.6px' }); textH += 30 + 8; }
-  if (c0.title) { ctx.font = `500 58px ${serif}`; const ls = posterWrap(ctx, c0.title, INNER, 2); ls.forEach(l => textBlocks.push({ t: l, font: `500 58px ${serif}`, color: '#f4efe6', lh: 66 })); textH += ls.length * 66; }
-  if (c0.byline) { textBlocks.push({ t: c0.byline, font: `400 28px ${ui}`, color: 'rgba(244,239,230,.62)', lh: 40 }); textH += 40; }
-  let noteLines = [];
-  const NF = c0.big ? 60 : 36, NL = Math.round(NF * 1.38);
-  if (c0.note) { ctx.font = `italic 400 ${NF}px ${serif}`; noteLines = posterWrap(ctx, '“' + c0.note + '”', INNER, c0.big ? (format === 'story' ? 12 : 9) : format === 'story' ? 7 : (c0.items.length ? 4 : 9)); textH += 22 + noteLines.length * NL; }
-  const avail = footTop - 40 - headBottom - (c0.items.length ? textH + 40 : textH);
-  // Artwork: one big tile, or a row of up to four.
-  let cy = headBottom;
-  if (c0.items.length && avail > 120) {
-    const n = c0.items.length, GT = 18, asp = c0.items.map(i => tasteShareTileAspect(i.tab));
-    // One row, or (3–4 titles) two rows if that makes the artwork bigger.
-    const plan = rows => { const per = Math.ceil(n / rows), groups = []; for (let i = 0; i < n; i += per) groups.push(c0.items.map((_, k) => k).slice(i, i + per));
-      const th = Math.min((avail - GT * (rows - 1)) / rows, ...groups.map(g => (INNER - GT * (g.length - 1)) / g.reduce((a, k) => a + asp[k], 0)), n === 1 ? (format === 'story' ? 900 : 640) : 9999);
-      return { groups, th, total: th * rows + GT * (rows - 1) }; };
-    let best = plan(1); if (n >= 3) { const two = plan(2); if (two.th > best.th * 1.15) best = two; }
-    const slack = Math.max(0, (avail - best.total) / 2); cy += slack * .6;
-    for (const g of best.groups) {
-      const rowW = g.reduce((a, k) => a + asp[k] * best.th, 0) + GT * (g.length - 1);
-      let x = PAD + (INNER - rowW) / 2;
-      g.forEach(k => { const w = best.th * asp[k]; tasteShareDrawTile(ctx, assets[k], x, cy, w, best.th, c0.items[k].title, serif, 16); x += w + GT; });
-      cy += best.th + GT;
+  ctx.fillStyle = CREAM; ctx.font = `500 36px ${serif}`; ctx.fillText(who.name, PAD + AV + 20, top + 42);
+  const nw = ctx.measureText(who.name).width; ctx.fillStyle = LAV; ctx.font = `italic 400 26px ${serif}`; ctx.fillText('on TasteList', PAD + AV + 20 + nw + 14, top + 42);
+
+  // Footer (drawn first so the middle knows its space): one call to action, logo, tagline and address.
+  const footTop = H - F.bottom - 140;
+  ctx.fillStyle = 'rgba(244,239,230,.14)'; ctx.fillRect(PAD, footTop, INNER, 1.5);
+  ctx.fillStyle = CREAM; ctx.font = `500 38px ${serif}`; const cta = `Read ${who.name}’s full post`; ctx.fillText(cta, PAD, footTop + 72);
+  const cw = ctx.measureText(cta).width, ax = PAD + cw + 18, ay = footTop + 60; ctx.strokeStyle = LAV; ctx.lineWidth = 2.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 26, ay); ctx.moveTo(ax + 16, ay - 10); ctx.lineTo(ax + 26, ay); ctx.lineTo(ax + 16, ay + 10); ctx.stroke();
+  ctx.font = `italic 400 28px ${serif}`; ctx.fillStyle = LAV; const tag = 'You are what you love'; ctx.fillText(tag, PAD, footTop + 118);
+  const tw = ctx.measureText(tag).width; ctx.font = `600 26px ${ui}`; ctx.fillStyle = 'rgba(244,239,230,.8)'; ctx.fillText('·  tastelist.app', PAD + tw + 14, footTop + 117);
+  const LH = 50; if (logo) { const lw = logo.naturalWidth * LH / logo.naturalHeight; ctx.drawImage(logo, W - PAD - lw, footTop + 46, lw, LH); }
+  else { ctx.textAlign = 'right'; ctx.fillStyle = CREAM; ctx.font = `700 40px ${serif}`; ctx.fillText('TasteList', W - PAD, footTop + 86); ctx.textAlign = 'left'; }
+
+  const midTop = top + AV + 56, midBottom = footTop - 52, midH = midBottom - midTop;
+  const hasNote = !!c0.note, hasArt = c0.items.length > 0, GAP = 60;
+  const asp = hasArt ? tasteShareTileAspect(c0.items[0].tab) : 0;
+  const n = c0.items.length;
+
+  // Lay out the hero (artwork left, title and details right) at a given artwork height.
+  const layoutHero = artH => {
+    let artW = hasArt ? artH * asp + (n > 1 ? (n - 1) * artH * asp * .2 : 0) : 0;
+    const colX = hasArt ? PAD + artW + 48 : PAD, colW = W - PAD - colX, maxTitleLines = hasArt ? 3 : 4;
+    let tSize = hasArt ? Math.min(96, Math.max(60, Math.round(artH * .19))) : 96, tLines = [];
+    if (c0.title) { for (; tSize >= 44; tSize -= 4) { ctx.font = `500 ${tSize}px ${serif}`; tLines = posterWrap(ctx, c0.title, colW, 99); if (tLines.length <= maxTitleLines) break; } ctx.font = `500 ${tSize}px ${serif}`; tLines = posterWrap(ctx, c0.title, colW, maxTitleLines); }
+    ctx.font = `500 27px ${ui}`; const metaLines = c0.meta ? posterWrap(ctx, c0.meta, colW, 2) : [];
+    ctx.font = `italic 400 36px ${serif}`; const seasonLines = c0.season ? posterWrap(ctx, c0.season, colW, 2) : [];
+    const tLH = Math.round(tSize * 1.08);
+    const colH = (c0.label ? 46 : 0) + tLines.length * tLH + (seasonLines.length ? 14 + seasonLines.length * 44 : 0) + (metaLines.length ? 20 + metaLines.length * 36 : 0);
+    return { artH: hasArt ? artH : 0, artW, colX, colW, tSize, tLines, tLH, metaLines, seasonLines, colH, h: Math.max(hasArt ? artH : 0, colH) };
+  };
+  // Her words at a given size, in the room left; the quote mark sits just above the first line.
+  const layoutNote = (size, room) => {
+    ctx.font = `400 ${size}px ${serif}`; const lh = Math.round(size * 1.4), qH = Math.round(size * 1.25);
+    const max = Math.max(1, Math.floor((room - qH) / lh)); const fit = postShareFitNote(ctx, c0.note, INNER, max);
+    return { size, lh, qH, fit, h: qH + fit.lines.length * lh };
+  };
+  // Pick the biggest artwork and type that fit, so short posts don't leave empty space.
+  const artChoices = hasArt ? (asp >= 1 ? [420, 380, 340, 300] : n > 1 ? [480, 430, 380, 340] : [560, 500, 450, 400, 360]) : [0];
+  let hero = null, note = null;
+  outer: for (const a of artChoices) {
+    const h = layoutHero(a); if (!hasNote) { if (h.h <= midH * .85 || a === artChoices[artChoices.length - 1]) { hero = h; break; } continue; }
+    const room = midH - h.h - GAP;
+    for (let size = c0.textOnly ? 64 : 54; size >= 42; size -= 2) {
+      const nt = layoutNote(size, room);
+      if (!nt.fit.cut && nt.h <= room) { hero = h; note = nt; break outer; }
     }
-    cy += 40 - GT;
-    if (slack > 80) tasteShareSparkle(ctx, W - PAD - 30, headBottom + slack * .4, 13, '#cbb0f4', .7);
-  } else cy += Math.max(0, avail / 2.4);
-  for (const b of textBlocks) { ctx.font = b.font; ctx.fillStyle = b.color; spaced(b.sp || '0px'); ctx.fillText(b.t, PAD, cy + b.lh * .78); spaced('0px'); cy += b.lh + (b.sp ? 8 : 0); }
-  if (noteLines.length) { cy += c0.big ? 0 : 22; ctx.font = `italic 400 ${NF}px ${serif}`; ctx.fillStyle = c0.big ? '#f4efe6' : 'rgba(244,239,230,.88)'; noteLines.forEach(l => { ctx.fillText(l, PAD, cy + NF * 1.05); cy += NL; }); }
-  // CTA
-  ctx.fillStyle = '#f4efe6'; ctx.font = `500 40px ${serif}`; ctx.fillText(`See what ${who.name} loves`, PAD, footTop + 40);
-  ctx.font = `600 26px ${ui}`; const pillText = 'Join at tastelist.app', ptw = ctx.measureText(pillText).width;
-  const pillH = 62, pillW = ptw + 34 + 46, pillY = footTop + 70;
-  const pg = ctx.createLinearGradient(PAD, 0, PAD + pillW, 0); pg.addColorStop(0, '#d9c6fa'); pg.addColorStop(1, '#b99aff');
-  ctx.fillStyle = pg; posterRoundRect(ctx, PAD, pillY, pillW, pillH, pillH / 2); ctx.fill();
-  ctx.fillStyle = '#1a1226'; ctx.fillText(pillText, PAD + 28, pillY + 40);
-  const ax = PAD + 28 + ptw + 16, ay = pillY + pillH / 2; ctx.strokeStyle = '#1a1226'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 22, ay); ctx.moveTo(ax + 13, ay - 9); ctx.lineTo(ax + 22, ay); ctx.lineTo(ax + 13, ay + 9); ctx.stroke();
-  const LH = 40;
-  if (logo) { const lw = logo.naturalWidth * LH / logo.naturalHeight; ctx.drawImage(logo, W - PAD - lw, pillY + (pillH - LH) / 2, lw, LH); }
-  else { ctx.textAlign = 'right'; ctx.fillStyle = '#f4efe6'; ctx.font = `700 34px ${serif}`; ctx.fillText('TasteList', W - PAD, pillY + 42); ctx.textAlign = 'left'; }
+    if (a === artChoices[artChoices.length - 1]) { hero = h; note = layoutNote(42, room); }   // long posts: stop at a natural point
+  }
+  // Center the whole composition between header and footer.
+  const blockH = hero.h + (note ? GAP + note.h : 0);
+  const y0 = midTop + Math.max(0, (midH - blockH) / 2);
+  if (hasArt) {
+    const tw1 = hero.artH * asp, step = n > 1 ? (hero.artW - tw1) / (n - 1) : 0;
+    for (let k = n - 1; k >= 0; k--) {
+      const x = PAD + k * step;
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12; posterRoundRect(ctx, x, y0, tw1, hero.artH, 14); ctx.fillStyle = '#1c1726'; ctx.fill(); ctx.restore();
+      tasteShareDrawTile(ctx, assets[k], x, y0, tw1, hero.artH, c0.items[k].title, serif, 14);
+    }
+  }
+  let y = y0 + Math.max(0, (hero.artH - hero.colH) / 2);
+  if (c0.label) { ctx.font = `700 21px ${ui}`; ctx.fillStyle = LAV; spaced('3px'); ctx.fillText(c0.label.toUpperCase(), hero.colX, y + 24); spaced('0px'); y += 46; }
+  ctx.font = `500 ${hero.tSize}px ${serif}`; ctx.fillStyle = CREAM; hero.tLines.forEach(l => { ctx.fillText(l, hero.colX, y + hero.tSize * .86); y += hero.tLH; });
+  if (hero.seasonLines.length) { y += 14; ctx.font = `italic 400 36px ${serif}`; ctx.fillStyle = LAV; hero.seasonLines.forEach(l => { ctx.fillText(l, hero.colX, y + 34); y += 44; }); }
+  if (hero.metaLines.length) { y += 20; ctx.font = `500 27px ${ui}`; ctx.fillStyle = MUTED; hero.metaLines.forEach(l => { ctx.fillText(l, hero.colX, y + 27); y += 36; }); }
+
+  // Her words: the focal point, full width under the artwork and title.
+  if (note) {
+    const qTop = y0 + hero.h + (hero.h ? GAP : 0), qf = Math.round(note.size * 2.4);
+    ctx.font = `500 ${qf}px ${serif}`; ctx.fillStyle = 'rgba(203,176,244,.45)'; ctx.fillText('“', PAD - 4, qTop + qf * .72);
+    ctx.font = `400 ${note.size}px ${serif}`; ctx.fillStyle = CREAM;
+    let ty = qTop + note.qH + note.size * .9;
+    note.fit.lines.forEach(l => { ctx.fillText(l, PAD, ty); ty += note.lh; });
+  }
   return { canvas: c, missing: c0.items.filter((it, i) => it.art && !assets[i]).length };
 }
 function postShareEnsureDialog() {
@@ -23020,22 +23073,25 @@ function postShareEnsureDialog() {
   d.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px"><h2 id="post-share-title" tabindex="-1" autofocus style="outline:none;margin:0">Share this post</h2><button type="button" aria-label="Close sharing" onclick="closePostShare()" class="post-share-x">✕</button></div>
   <div id="post-share-format" class="taste-share-format" role="group" aria-label="Image size"><button type="button" data-fmt="post" aria-pressed="true" onclick="setPostShareFormat('post')">Post <small>4:5</small></button><button type="button" data-fmt="story" aria-pressed="false" onclick="setPostShareFormat('story')">Story <small>9:16</small></button></div>
   <div id="post-share-preview"></div>
-  <div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="post-share-native" class="ob-button ob-primary" style="min-width:160px" onclick="nativePostShare()">Share</button><button id="post-share-download" class="ob-button ob-secondary" onclick="downloadPostShareImage()">Save image</button></div>
-  <div style="text-align:center;margin-top:12px"><button id="post-share-copy" class="ob-text-link" onclick="copyPostShareLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div>
+  <div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="post-share-native" class="ob-button ob-primary" style="min-width:150px" onclick="nativePostShare()">Share image</button><button id="post-share-link" class="ob-button ob-secondary" style="min-width:150px" onclick="sharePostLinkOnly()">Share link</button></div>
+  <p id="post-share-hint" style="font-size:12.5px;color:var(--muted);line-height:1.5;text-align:center;margin:10px auto 0;max-width:380px">Share link sends just the link, which shows a preview of the post in most messaging apps.</p>
+  <div style="display:flex;gap:18px;justify-content:center;margin-top:10px"><button id="post-share-download" class="ob-text-link" onclick="downloadPostShareImage()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Save image</button><button id="post-share-copy" class="ob-text-link" onclick="copyPostShareLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div>
   <p id="post-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p>`;
   document.body.appendChild(d); return d;
 }
 function postShareLoadingHtml() { return `<div class="taste-card-loading${postShareFormat === 'story' ? ' is-story' : ''}" role="status" style="margin:0 auto">Creating the image…</div>`; }
 function openPostShare(row) {
   const d = postShareEnsureDialog(), url = postShareUrl(row), who = postShareAuthor(row);
-  const c0 = postShareContent(row), what = c0.items.length === 1 ? c0.title : '';
-  const mine = currentUser?.id === row.user_id;
-  postShareState = { row, url, file: null, text: mine ? (what ? `My post about ${what} on TasteList` : 'My post on TasteList') : (what ? `${who.name}’s post about ${what} on TasteList` : `${who.name}’s post on TasteList`) };
+  const c0 = postShareContent(row);
+  const about = c0.shareTitle || '';
+  postShareState = { row, url, file: null, text: c0.shareText ? c0.shareText(who.name) : about ? `${who.name}’s take on ${about}` : `${who.name}’s take on TasteList` };
   document.querySelectorAll('#post-share-format button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fmt === postShareFormat ? 'true' : 'false'));
   document.getElementById('post-share-preview').innerHTML = postShareLoadingHtml();
+  // Phones: Share image / Share link open the share sheet. Computers without one: save the image or copy the link.
   const hasNative = !!navigator.share;
-  document.getElementById('post-share-native').textContent = hasNative ? 'Share' : 'Copy link';
-  document.getElementById('post-share-copy').hidden = !hasNative;
+  document.getElementById('post-share-native').hidden = !hasNative;
+  document.getElementById('post-share-link').hidden = !hasNative;
+  document.getElementById('post-share-hint').hidden = !hasNative;
   const dl = document.getElementById('post-share-download'); dl.disabled = true; dl.hidden = false;
   document.getElementById('post-share-status').textContent = '';
   if (!d.open) d.showModal();
@@ -23081,6 +23137,13 @@ async function nativePostShare() {
       await navigator.share(withFile ? { files: [st.file], text: st.text, url: postCardUrl(st.row) } : { text: st.text, url: st.url });
     } else await copyPostShareLink();
   } catch (e) { if (e?.name !== 'AbortError') document.getElementById('post-share-status').textContent = 'Couldn’t open sharing. Try Copy link instead.'; }
+}
+// The link alone: it unfurls into a preview of the post (her words, the title and artwork) via the
+// link-preview script on Netlify. The message text stays editable in the share sheet.
+async function sharePostLinkOnly() {
+  const st = postShareState; if (!st) return;
+  try { if (navigator.share) await navigator.share({ text: st.text, url: st.url }); else await copyPostShareLink(); }
+  catch (e) { if (e?.name !== 'AbortError') document.getElementById('post-share-status').textContent = 'Couldn’t open sharing. Try Copy link instead.'; }
 }
 async function copyPostShareLink() {
   const st = postShareState, status = document.getElementById('post-share-status'); if (!st) return;
