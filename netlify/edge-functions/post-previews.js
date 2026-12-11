@@ -74,12 +74,17 @@ function previewFor(row, url) {
     image = row.art_url || ci.art || '';
     fallback = [row.sub, row.label].filter(Boolean).join(': ') || `${who} on TasteList`;
   }
-  const title = ci.kind === 'currently_into'
-    ? `${who} on TasteList: Currently into`
-    : about ? `${who} on TasteList: ${about}` : `${who} on TasteList`;
+  // Like X: the post's own words go in the title, since iMessage and Facebook show only the title.
+  const subject = ci.kind === 'currently_into' ? 'Currently into' : about;
+  const title = note
+    ? `${who} on TasteList: “${clip(note, 180)}”`
+    : subject ? `${who} on TasteList: ${subject}` : `${who} on TasteList`;
+  const description = note
+    ? (ci.kind === 'currently_into' ? clip(fallback, 220) : subject ? `${who}’s post about ${subject} on TasteList` : `${who}’s post on TasteList`)
+    : clip(fallback, 220);
   return {
-    title: clip(title, 90),
-    description: note || clip(fallback, 220),
+    title: clip(title, 200),
+    description,
     image: /^https:\/\//.test(image) ? image : (row.profiles?.avatar_url || DEFAULT_IMAGE),
     bigImage: !!image,
     url: url.toString(),
