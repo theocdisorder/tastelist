@@ -22871,20 +22871,180 @@ function postShareRow(id) {
 }
 async function sharePost(id) {
   let row = postShareRow(id);
-  if (!row) { try { const { data } = await sb.from('activity_feed').select('id,user_id,label,note,catalog_item,is_private,profiles(username,display_name)').eq('id', id).maybeSingle(); row = data; } catch (_) {} }
+  if (!row || !row.profiles) { try { const { data } = await sb.from('activity_feed').select('*, profiles(username, display_name, avatar_url)').eq('id', id).maybeSingle(); if (data) row = data; } catch (_) {} }
   if (!row) { showToast('Couldn’t get a link for this post.'); return; }
-  const url = postShareUrl(row);
-  const who = currentUser?.id === row.user_id ? 'my' : `${firstNameOnly(row.profiles?.display_name) || row.profiles?.username || 'a friend'}’s`;
-  const what = row.catalog_item?.attachment?.title || (row.catalog_item?.kind === 'currently_into' ? 'what I’m into right now' : row.label) || '';
-  const text = what ? `Check out ${who} post on TasteList about ${what}` : `Check out ${who} post on TasteList`;
+  openPostShare(row);
+}
+// ── The share sheet for a post: an image of the post (Post 4:5 or Story 9:16) plus its link, like "Share your TasteList".
+let postShareState = null, postShareFormat = 'post', postShareRevision = 0;
+const POST_SHARE_FORMATS = { post: { W: 1080, H: 1350, top: 72, bottom: 60, file: 'tastelist-post.png' }, story: { W: 1080, H: 1920, top: 210, bottom: 250, file: 'tastelist-post-story.png' } };
+function postShareAuthor(row) {
+  const p = row.profiles || (viewedProfile?.id === row.user_id ? viewedProfile : null) || (currentUser?.id === row.user_id ? currentProfile : null) || {};
+  return { name: firstNameOnly(p.display_name) || p.username || 'A friend', full: p.display_name || p.username || '', avatar: p.avatar_url || '' };
+}
+function postShareTab(kind) { return /song|album|artist|music|podcast/.test(String(kind || '')) ? 'music' : 'movies'; }
+function postShareContent(row) {
+  const ci = row.catalog_item || {}, note = String(row.note || '').replace(SPOILER_RE, '[spoiler]').trim();
+  const kindLabel = k => ({ movie: 'Movie', tv: 'TV show', book: 'Book', song: 'Song', album: 'Album', artist: 'Artist', podcast: 'Podcast' })[k] || '';
+  if (ci.kind === 'currently_into') {
+    const items = (ci.items || []).filter(i => i && i.title).slice(0, 4).map(i => ({ title: i.title, art: i.art || '', tab: postShareTab(i.kind) }));
+    return { kicker: 'Currently into', title: String(ci.heading || '').trim() || CI_DEFAULT_HEADING, items, note };
+  }
+  if (ci.kind === 'text_post') {
+    const a = ci.attachment;
+    if (!a) return { kicker: '', title: '', items: [], note, big: true };
+    const by = a.artist || a.author || '';
+    return { kicker: [kindLabel(a.kind), a.year].filter(Boolean).join(' · ') || 'A post', title: a.title || row.label || '', byline: by, items: [{ title: a.title || '', art: a.art || row.art_url || '', tab: postShareTab(a.kind) }], note };
+  }
+  const t = { movie: 'movie', tv: 'tv', book: 'book', song: 'song', album: 'album', artist: 'artist', podcast: 'podcast' }[row.type] || row.type;
+  return { kicker: String(row.sub || kindLabel(t) || '').split('·').pop().trim() || 'On TasteList', title: row.label || '', byline: String(row.sub || '').includes('·') ? String(row.sub).split('·')[0].trim() : '', items: row.art_url ? [{ title: row.label || '', art: row.art_url, tab: postShareTab(t) }] : [], note };
+}
+async function drawPostShareCard(row, format = postShareFormat) {
+  const F = POST_SHARE_FORMATS[format] || POST_SHARE_FORMATS.post, W = F.W, H = F.H, PAD = 72, INNER = W - PAD * 2;
+  const ui = getComputedStyle(document.body).fontFamily || 'Arial, sans-serif', serif = `'Newsreader', ui-serif, Georgia, serif`;
+  try { await Promise.all([document.fonts?.load?.('500 80px Newsreader'), document.fonts?.load?.('italic 400 36px Newsreader'), document.fonts?.ready]); } catch (_) {}
+  const who = postShareAuthor(row), c0 = postShareContent(row);
+  const [assets, logo, avatar] = await Promise.all([Promise.all(c0.items.map(i => i.art ? loadShareImage(i.art) : null)), loadShareImageDirect(TL_LOGO_SRC), who.avatar ? loadShareImage(who.avatar) : null]);
+  const SC = 2, c = document.createElement('canvas'); c.width = W * SC; c.height = H * SC;
+  const ctx = c.getContext('2d'); ctx.scale(SC, SC);
+  const spaced = v => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
+  // Background, as on the TasteList card.
+  const bg = ctx.createLinearGradient(0, 0, W * .35, H); bg.addColorStop(0, '#0c0b12'); bg.addColorStop(.55, '#151026'); bg.addColorStop(1, '#2a1a4a'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  const glow = (x, y, r, col) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); };
+  glow(W * .92, H * .02, W * .75, 'rgba(155,120,255,.22)'); glow(W * .05, H * .98, W * .7, 'rgba(185,154,255,.16)');
+  // Header: avatar, name, "on TasteList".
+  let y = F.top; const AV = 84;
+  ctx.save(); ctx.beginPath(); ctx.arc(PAD + AV / 2, y + AV / 2, AV / 2, 0, Math.PI * 2); ctx.clip();
+  if (avatar?.naturalWidth) { const sc = Math.max(AV / avatar.naturalWidth, AV / avatar.naturalHeight); ctx.drawImage(avatar, PAD + (AV - avatar.naturalWidth * sc) / 2, y + (AV - avatar.naturalHeight * sc) / 2, avatar.naturalWidth * sc, avatar.naturalHeight * sc); }
+  else { const g = ctx.createLinearGradient(PAD, y, PAD + AV, y + AV); g.addColorStop(0, '#b99aff'); g.addColorStop(1, '#7c5cf0'); ctx.fillStyle = g; ctx.fillRect(PAD, y, AV, AV); ctx.fillStyle = '#fff'; ctx.font = `600 32px ${ui}`; ctx.textAlign = 'center'; ctx.fillText((who.full || who.name).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(), PAD + AV / 2, y + AV / 2 + 11); ctx.textAlign = 'left'; }
+  ctx.restore();
+  ctx.fillStyle = '#f4efe6'; ctx.font = `500 46px ${serif}`; ctx.fillText(who.name, PAD + AV + 24, y + 42);
+  const nw = ctx.measureText(who.name).width;
+  ctx.fillStyle = '#cbb0f4'; ctx.font = `italic 400 30px ${serif}`; ctx.fillText('on TasteList', PAD + AV + 24, y + 78);
+  tasteShareSparkle(ctx, PAD + AV + 24 + nw + 26, y + 20, 11, '#cbb0f4', .9);
+  const headBottom = y + AV + 52;
+  // Footer: CTA, pill, logo.
+  const footH = 150, footTop = H - F.bottom - footH;
+  // Text under the artwork: kicker, title, byline, note. Measured first so the artwork gets what's left.
+  const textBlocks = []; let textH = 0;
+  ctx.font = `700 19px ${ui}`; if (c0.kicker) { textBlocks.push({ t: c0.kicker.toUpperCase(), font: `700 19px ${ui}`, color: '#cbb0f4', lh: 30, sp: '2.6px' }); textH += 30 + 8; }
+  if (c0.title) { ctx.font = `500 58px ${serif}`; const ls = posterWrap(ctx, c0.title, INNER, 2); ls.forEach(l => textBlocks.push({ t: l, font: `500 58px ${serif}`, color: '#f4efe6', lh: 66 })); textH += ls.length * 66; }
+  if (c0.byline) { textBlocks.push({ t: c0.byline, font: `400 28px ${ui}`, color: 'rgba(244,239,230,.62)', lh: 40 }); textH += 40; }
+  let noteLines = [];
+  const NF = c0.big ? 60 : 36, NL = Math.round(NF * 1.38);
+  if (c0.note) { ctx.font = `italic 400 ${NF}px ${serif}`; noteLines = posterWrap(ctx, '“' + c0.note + '”', INNER, c0.big ? (format === 'story' ? 12 : 9) : format === 'story' ? 7 : (c0.items.length ? 4 : 9)); textH += 22 + noteLines.length * NL; }
+  const avail = footTop - 40 - headBottom - (c0.items.length ? textH + 40 : textH);
+  // Artwork: one big tile, or a row of up to four.
+  let cy = headBottom;
+  if (c0.items.length && avail > 120) {
+    const n = c0.items.length, GT = 18, asp = c0.items.map(i => tasteShareTileAspect(i.tab));
+    // One row, or (3–4 titles) two rows if that makes the artwork bigger.
+    const plan = rows => { const per = Math.ceil(n / rows), groups = []; for (let i = 0; i < n; i += per) groups.push(c0.items.map((_, k) => k).slice(i, i + per));
+      const th = Math.min((avail - GT * (rows - 1)) / rows, ...groups.map(g => (INNER - GT * (g.length - 1)) / g.reduce((a, k) => a + asp[k], 0)), n === 1 ? (format === 'story' ? 900 : 640) : 9999);
+      return { groups, th, total: th * rows + GT * (rows - 1) }; };
+    let best = plan(1); if (n >= 3) { const two = plan(2); if (two.th > best.th * 1.15) best = two; }
+    const slack = Math.max(0, (avail - best.total) / 2); cy += slack * .6;
+    for (const g of best.groups) {
+      const rowW = g.reduce((a, k) => a + asp[k] * best.th, 0) + GT * (g.length - 1);
+      let x = PAD + (INNER - rowW) / 2;
+      g.forEach(k => { const w = best.th * asp[k]; tasteShareDrawTile(ctx, assets[k], x, cy, w, best.th, c0.items[k].title, serif, 16); x += w + GT; });
+      cy += best.th + GT;
+    }
+    cy += 40 - GT;
+    if (slack > 80) tasteShareSparkle(ctx, W - PAD - 30, headBottom + slack * .4, 13, '#cbb0f4', .7);
+  } else cy += Math.max(0, avail / 2.4);
+  for (const b of textBlocks) { ctx.font = b.font; ctx.fillStyle = b.color; spaced(b.sp || '0px'); ctx.fillText(b.t, PAD, cy + b.lh * .78); spaced('0px'); cy += b.lh + (b.sp ? 8 : 0); }
+  if (noteLines.length) { cy += c0.big ? 0 : 22; ctx.font = `italic 400 ${NF}px ${serif}`; ctx.fillStyle = c0.big ? '#f4efe6' : 'rgba(244,239,230,.88)'; noteLines.forEach(l => { ctx.fillText(l, PAD, cy + NF * 1.05); cy += NL; }); }
+  // CTA
+  ctx.fillStyle = '#f4efe6'; ctx.font = `500 40px ${serif}`; ctx.fillText(`See what ${who.name} loves`, PAD, footTop + 40);
+  ctx.font = `600 26px ${ui}`; const pillText = 'Join at tastelist.app', ptw = ctx.measureText(pillText).width;
+  const pillH = 62, pillW = ptw + 34 + 46, pillY = footTop + 70;
+  const pg = ctx.createLinearGradient(PAD, 0, PAD + pillW, 0); pg.addColorStop(0, '#d9c6fa'); pg.addColorStop(1, '#b99aff');
+  ctx.fillStyle = pg; posterRoundRect(ctx, PAD, pillY, pillW, pillH, pillH / 2); ctx.fill();
+  ctx.fillStyle = '#1a1226'; ctx.fillText(pillText, PAD + 28, pillY + 40);
+  const ax = PAD + 28 + ptw + 16, ay = pillY + pillH / 2; ctx.strokeStyle = '#1a1226'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 22, ay); ctx.moveTo(ax + 13, ay - 9); ctx.lineTo(ax + 22, ay); ctx.lineTo(ax + 13, ay + 9); ctx.stroke();
+  const LH = 40;
+  if (logo) { const lw = logo.naturalWidth * LH / logo.naturalHeight; ctx.drawImage(logo, W - PAD - lw, pillY + (pillH - LH) / 2, lw, LH); }
+  else { ctx.textAlign = 'right'; ctx.fillStyle = '#f4efe6'; ctx.font = `700 34px ${serif}`; ctx.fillText('TasteList', W - PAD, pillY + 42); ctx.textAlign = 'left'; }
+  return { canvas: c, missing: c0.items.filter((it, i) => it.art && !assets[i]).length };
+}
+function postShareEnsureDialog() {
+  let d = document.getElementById('post-share-dialog'); if (d) return d;
+  d = document.createElement('dialog'); d.id = 'post-share-dialog'; d.setAttribute('aria-labelledby', 'post-share-title');
+  d.style.cssText = 'width:min(560px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:24px';
+  d.addEventListener('cancel', e => { e.preventDefault(); closePostShare(); });
+  d.addEventListener('click', e => { if (e.target === d) closePostShare(); });
+  d.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px"><h2 id="post-share-title" tabindex="-1" autofocus style="outline:none;margin:0">Share this post</h2><button type="button" aria-label="Close sharing" onclick="closePostShare()" class="post-share-x">✕</button></div>
+  <div id="post-share-format" class="taste-share-format" role="group" aria-label="Image size"><button type="button" data-fmt="post" aria-pressed="true" onclick="setPostShareFormat('post')">Post <small>4:5</small></button><button type="button" data-fmt="story" aria-pressed="false" onclick="setPostShareFormat('story')">Story <small>9:16</small></button></div>
+  <div id="post-share-preview"></div>
+  <div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="post-share-native" class="ob-button ob-primary" style="min-width:160px" onclick="nativePostShare()">Share</button><button id="post-share-download" class="ob-button ob-secondary" onclick="downloadPostShareImage()">Save image</button></div>
+  <div style="text-align:center;margin-top:12px"><button id="post-share-copy" class="ob-text-link" onclick="copyPostShareLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div>
+  <p id="post-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p>`;
+  document.body.appendChild(d); return d;
+}
+function postShareLoadingHtml() { return `<div class="taste-card-loading${postShareFormat === 'story' ? ' is-story' : ''}" role="status" style="margin:0 auto">Creating the image…</div>`; }
+function openPostShare(row) {
+  const d = postShareEnsureDialog(), url = postShareUrl(row), who = postShareAuthor(row);
+  const c0 = postShareContent(row), what = c0.items.length === 1 ? c0.title : '';
+  const mine = currentUser?.id === row.user_id;
+  postShareState = { row, url, file: null, text: mine ? (what ? `My post about ${what} on TasteList` : 'My post on TasteList') : (what ? `${who.name}’s post about ${what} on TasteList` : `${who.name}’s post on TasteList`) };
+  document.querySelectorAll('#post-share-format button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fmt === postShareFormat ? 'true' : 'false'));
+  document.getElementById('post-share-preview').innerHTML = postShareLoadingHtml();
+  const hasNative = !!navigator.share;
+  document.getElementById('post-share-native').textContent = hasNative ? 'Share' : 'Copy link';
+  document.getElementById('post-share-copy').hidden = !hasNative;
+  const dl = document.getElementById('post-share-download'); dl.disabled = true; dl.hidden = false;
+  document.getElementById('post-share-status').textContent = '';
+  if (!d.open) d.showModal();
+  preparePostShareImage(++postShareRevision);
+}
+function closePostShare() { ++postShareRevision; postShareState = null; const d = document.getElementById('post-share-dialog'); if (d?.open) d.close(); }
+function setPostShareFormat(fmt) {
+  if (!POST_SHARE_FORMATS[fmt] || fmt === postShareFormat || !postShareState) return;
+  postShareFormat = fmt; postShareState.file = null;
+  document.querySelectorAll('#post-share-format button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fmt === fmt ? 'true' : 'false'));
+  document.getElementById('post-share-preview').innerHTML = postShareLoadingHtml();
+  document.getElementById('post-share-download').disabled = true;
+  preparePostShareImage(++postShareRevision);
+}
+async function preparePostShareImage(rev) {
+  const st = postShareState; if (!st) return;
   try {
-    if (navigator.share && matchMedia('(hover:none),(pointer:coarse)').matches) { await navigator.share({ title: 'TasteList', text, url }); return; }
-    await navigator.clipboard.writeText(url); showToast('Link copied. Anyone with it can read this post.');
+    const fmt = postShareFormat, { canvas, missing } = await drawPostShareCard(st.row, fmt);
+    if (rev !== postShareRevision) return;
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png')); if (!blob) throw Error('Image export unavailable');
+    if (rev !== postShareRevision) return;
+    st.file = new File([blob], POST_SHARE_FORMATS[fmt].file, { type: 'image/png' });
+    const img = document.createElement('img'), ou = URL.createObjectURL(blob);
+    img.alt = 'Image of this post to share'; img.style.cssText = `display:block;width:100%;max-width:${fmt === 'story' ? 300 : 440}px;height:auto;border-radius:16px;margin:0 auto`;
+    img.onload = img.onerror = () => URL.revokeObjectURL(ou); img.src = ou;
+    document.getElementById('post-share-preview').replaceChildren(img);
+    document.getElementById('post-share-download').disabled = false;
+    document.getElementById('post-share-status').textContent = missing ? 'Some artwork couldn’t load, so it shows the title instead.' : '';
   } catch (e) {
-    if (e?.name === 'AbortError') return;
-    try { await navigator.clipboard.writeText(url); showToast('Link copied.'); } catch (_) { prompt('Copy this link:', url); }
+    if (rev !== postShareRevision) return;
+    document.getElementById('post-share-preview').innerHTML = '';
+    document.getElementById('post-share-download').hidden = true;
+    document.getElementById('post-share-status').textContent = 'The image couldn’t be created. You can still share the link.';
   }
 }
+async function nativePostShare() {
+  const st = postShareState; if (!st) return;
+  try {
+    if (navigator.share) {
+      const data = { title: 'TasteList', text: st.text, url: st.url };
+      if (st.file && navigator.canShare?.({ files: [st.file] })) data.files = [st.file];
+      await navigator.share(data);
+    } else await copyPostShareLink();
+  } catch (e) { if (e?.name !== 'AbortError') document.getElementById('post-share-status').textContent = 'Couldn’t open sharing. Try Copy link instead.'; }
+}
+async function copyPostShareLink() {
+  const st = postShareState, status = document.getElementById('post-share-status'); if (!st) return;
+  try { await navigator.clipboard.writeText(st.url); status.textContent = '✓ Link copied'; setTimeout(() => { if (status.textContent === '✓ Link copied') status.textContent = ''; }, 2000); }
+  catch (_) { status.textContent = st.url; }
+}
+function downloadPostShareImage() { const f = postShareState?.file; if (!f) return; const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); }
 function linkedPostId() { const id = new URLSearchParams(location.search).get('post'); return POST_ID_RE.test(id || '') ? id : null; }
 let linkedPostOpened = null;
 async function openLinkedPostFromUrl() {
@@ -26070,6 +26230,7 @@ html body .post-foot.post-foot.post-foot .feed-comment-btn,html body .post-foot.
 html body .post-foot.post-foot.post-foot .feed-comment-btn::after,html body .post-foot.post-foot.post-foot .post-share-btn::after,html body .post-foot.post-foot.post-foot>span[role=button]::after{content:'';position:absolute;inset:-6px -9px}
 html body .post-foot.post-foot.post-foot .reaction-summary-btn{margin-left:5px!important}
 html body .post-foot.post-foot.post-foot .reaction-others+.reaction-badge-btn{margin-left:0!important}
+.post-share-x{flex:0 0 auto;margin-left:auto;width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:none;color:var(--muted);font-size:15px;cursor:pointer}.post-share-x:hover{color:var(--text)}.post-share-x:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
