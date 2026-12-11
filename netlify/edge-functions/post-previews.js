@@ -12,7 +12,9 @@ const SUPABASE_KEY = 'sb_publishable_T3tizMfDuTlY9VIbpU--nw_URMN0B1-';
 const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_IMAGE = 'https://tastelist.app/og-image.png';
 
-const SHORT = /^\/p\/([0-9a-f]{8})\/?$/i;
+const SHORT = /^\/([pc])\/([0-9a-f]{8})\/?$/i;
+// Link-preview readers (iMessage uses the Facebook and Twitter ones). Used only for /c/ links.
+const PREVIEW_BOT = /facebookexternalhit|facebot|twitterbot|slackbot|whatsapp|discordbot|telegrambot|linkedinbot|skypeuripreview|redditbot|embedly|pinterest|applebot|iframely|vkshare|bingpreview|googlebot|opengraph/i;
 
 export default async (request, context) => {
   const url = new URL(request.url);
@@ -21,14 +23,18 @@ export default async (request, context) => {
   // Short links: tastelist.app/p/ef694df2 (the first 8 characters of the post's id).
   const short = url.pathname.match(SHORT);
   if (short) {
+    // /c/ links are sent alongside the TasteList image card, so they should NOT unfurl into a second
+    // preview: preview readers get "nothing here", people get the post as usual.
+    const cardLink = short[1].toLowerCase() === 'c';
+    if (cardLink && PREVIEW_BOT.test(request.headers.get('user-agent') || '')) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
     let post = null;
-    try { post = await loadPost(short[1].toLowerCase(), true); } catch (_) {}
+    try { post = await loadPost(short[2].toLowerCase(), true); } catch (_) {}
     const page = await fetch(new URL('/index.html', url.origin));
     let html = await page.text();
     // The app reads ?u= and &post=, so switch the address to the full form before the app starts.
     const full = post ? `/?${post.profiles?.username ? `u=${encodeURIComponent(post.profiles.username)}&` : ''}post=${post.id}` : '/';
     html = html.replace(/<head([^>]*)>/i, `<head$1><script>history.replaceState(null,'',${JSON.stringify(full)}+location.hash)</script>`);
-    if (post) html = withPreviewTags(html, previewFor(post, url));
+    if (post && !cardLink) html = withPreviewTags(html, previewFor(post, url));
     return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8', 'cache-control': 'public, max-age=300' } });
   }
 
@@ -49,8 +55,8 @@ export default async (request, context) => {
   return new Response(withPreviewTags(html, previewFor(post, url)), { status: page.status, headers });
 };
 
-// Runs for the home page (full post links) and for short post links.
-export const config = { path: ['/', '/p/*'] };
+// Runs for the home page (full post links) and for short post links (/p/ with preview, /c/ without).
+export const config = { path: ['/', '/p/*', '/c/*'] };
 
 async function loadPost(id, isShort = false) {
   const select = 'id,type,label,sub,note,art_url,catalog_item,is_private,profiles(username,display_name,avatar_url)';
