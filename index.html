@@ -8116,10 +8116,20 @@ function closeHeaderProfileMenu() { toggleHeaderProfileMenu(false); }
 document.addEventListener('click', e => { const w = document.getElementById('hdr-profile'); if (w && !w.contains(e.target)) closeHeaderProfileMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('hdr-profile-menu')?.hidden) { closeHeaderProfileMenu(); document.getElementById('hdr-profile-btn')?.focus(); } });
 // The header search icon just brings you to the existing search field.
+// Phones: the search field stays hidden until the search icon is tapped; then it opens, focused.
 function focusHeaderSearch() {
   const input = document.getElementById('people-search-input'); if (!input) return;
-  input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const open = !document.body.classList.contains('search-open');
+  document.body.classList.toggle('search-open', open || !!input.value);
+  if (!document.body.classList.contains('search-open')) { input.blur(); return; }
   input.focus({ preventScroll: true });
+  if (!input.dataset.closeWired) {
+    input.dataset.closeWired = '1';
+    input.addEventListener('blur', () => setTimeout(() => {
+      const results = document.getElementById('people-search-results');
+      if (!input.value && document.activeElement !== input && !(results && results.contains(document.activeElement))) document.body.classList.remove('search-open');
+    }, 150));
+  }
 }
 function renderAuthWidget() {
   try { renderHeaderAccountMenu(); } catch (_) {}
@@ -15471,6 +15481,7 @@ let currentTopView = null;
 function setTopView(view) {
   if (view === currentTopView) return;
   currentTopView = view;
+  document.body.classList.toggle('feed-view', view === 'feed');
   const onboardingEl = document.getElementById('view-onboarding-container');
   if (onboardingEl) onboardingEl.style.display = view === 'onboarding' ? '' : 'none';
   document.body.classList.toggle('ob-active', view === 'onboarding');
@@ -15521,8 +15532,10 @@ function updateGlobalNavHighlight() {
   // own page or someone else's, which was the actual source of the confusion: nothing in the UI
   // told you which one you were on unless you read the small text further down the page.
   const viewingSomeoneElse = currentTopView === 'profile' && viewedProfile && !isOwnProfile;
-  if (feedBtn) { feedBtn.style.color = currentTopView === 'feed' ? 'var(--text)' : 'var(--muted)'; feedBtn.style.background = currentTopView === 'feed' ? 'var(--surface2)' : 'none'; }
-  if (profileBtn) { profileBtn.style.color = (currentTopView === 'profile' && isOwnProfile) ? 'var(--text)' : 'var(--muted)'; profileBtn.style.background = (currentTopView === 'profile' && isOwnProfile) ? 'var(--surface2)' : 'none'; }
+  // Active tab: lavender underline (see .gnav-tab CSS), not a filled pill.
+  const feedOn = currentTopView === 'feed', profileOn = currentTopView === 'profile' && isOwnProfile;
+  if (feedBtn) { feedBtn.classList.add('gnav-tab'); feedBtn.classList.toggle('is-active', feedOn); feedBtn.style.background = 'none'; feedBtn.style.color = ''; if (feedOn) feedBtn.setAttribute('aria-current', 'page'); else feedBtn.removeAttribute('aria-current'); }
+  if (profileBtn) { profileBtn.classList.add('gnav-tab'); profileBtn.classList.toggle('is-active', profileOn); profileBtn.style.background = 'none'; profileBtn.style.color = ''; if (profileOn) profileBtn.setAttribute('aria-current', 'page'); else profileBtn.removeAttribute('aria-current'); }
   if (viewingEl) {
     viewingEl.style.display = viewingSomeoneElse ? 'inline-flex' : 'none';
     if (viewingSomeoneElse) {
@@ -22086,8 +22099,11 @@ function ciPostHtml(row, profile = false) {
   // Artwork-first shelf: one row of tiles that scrolls sideways (arrows on desktop, swipe on phones).
   const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}" onscroll="cipSync(this)">${items.map(it => { const meta = ciMeta(it), st = CI_STATUS[it.status], col = st?.color || '#8b8b93'; const sk = titleSummaryKey('cip:' + row.id + ':' + items.indexOf(it), it, owner); return `<div class="cip-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem"><button type="button" class="cip-open" aria-label="About ${esc(it.title)}" onclick="openFeedItemSummary('${esc(jsStr(sk))}')"></button><span class="cip-art" style="--sc:${col}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cip-fallback" aria-hidden="true">${esc(it.title)}</span>${wnCorner(ciSaveHtml(it, owner))}</span>${st ? `<span class="cip-label" style="--sc:${col}">${badgeIcon(st.icon, 10)}${st.label}</span>` : ''}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small title="${esc(meta)}">${esc(meta)}</small>` : ''}</div>`; }).join('')}</div><button type="button" class="cip-nav cip-prev" aria-label="Scroll titles left" tabindex="-1" onclick="cipStep(this,-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="cip-nav cip-next" aria-label="Scroll titles right" tabindex="-1" onclick="cipStep(this,1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></div>`;
   const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '';
-  return `<article class="feed-text-post ci-post" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>`}${controls}</header>
-    <h3 class="ci-post-heading">${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
+  // Feed: the automatic heading reads "Currently into"; a heading the person wrote stays as written.
+  const ciHeading = String(row.catalog_item?.heading || '').trim();
+  const feedControls = !profile && controls ? fpMoreHtml(controls.replace(/^<div class="feed-post-owner">/, '').replace(/<\/div>$/, '')) : '';
+  return `<article class="feed-text-post ci-post${profile ? '' : ' fp'}" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${privateBadgeHtml(row)}</div>`}${profile ? controls : feedControls}</header>
+    <h3 class="ci-post-heading">${esc(profile ? (ciHeading || CI_DEFAULT_HEADING) : (ciHeading && ciHeading !== CI_DEFAULT_HEADING ? ciHeading : 'Currently into'))}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
     <footer class="post-foot">${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button>${postShareBtnHtml(row)}</footer>
     <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
 }
@@ -22122,9 +22138,9 @@ function renderFeedComposer(){
  if(feedPostDraft.userId!==currentUser.id){feedPostDraft={userId:currentUser.id,text:'',id:null,saving:false,requestId:null};tagFieldInit('feed');}
  // Collapsed entry on the Feed
  const draft=feedDraftHasContent(), p=feedPostDraft.attachment;
- const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'What have you been into lately?';
- host.innerHTML=`<section class="fc-entry-wrap" aria-label="Write a TasteList update">
-   <button type="button" class="fc-entry${draft?' has-draft':''}" onclick="openFeedComposer()" aria-haspopup="dialog">${profileAvatarHtml(currentProfile,40)}<span class="fc-entry-text">${entryText}</span><span class="fc-entry-cta" aria-hidden="true">${draft?'Continue':'Post'}</span></button>
+ const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'What are you into lately?';
+ host.innerHTML=`<section class="fc-entry-wrap fc-unified" aria-label="Write a TasteList update">
+   <button type="button" class="fc-entry${draft?' has-draft':''}" onclick="openFeedComposer()" aria-haspopup="dialog">${profileAvatarHtml(currentProfile,40)}<span class="fc-entry-text">${entryText}</span>${draft?'<span class="fc-entry-cta" aria-hidden="true">Continue</span>':''}</button>
    <div class="fc-actions-row" role="group" aria-label="Post options"><button type="button" onclick="openFeedComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Share an update</button><button type="button" onclick="openCiComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Currently into</button></div>
    ${draft&&!feedPostDraft.id?(feedDiscardConfirm?`<div class="fc-discard" role="group" aria-label="Discard draft"><span>Discard your draft?</span><button type="button" onclick="discardFeedDraft(true)">Discard</button><button type="button" onclick="feedDiscardConfirm=false;renderFeedComposer()">Keep it</button></div>`:`<button type="button" class="fc-discard-link" onclick="feedDiscardConfirm=true;renderFeedComposer()">Discard draft</button>`):''}
  </section>`;
@@ -22232,7 +22248,7 @@ function feedTextPostHtml(row,profile=false){
  const panelId=profile?`inline-comments-profile-${row.id}`:`inline-comments-activity_feed-${row.id}`;
  const commentsOpen=(profile?openProfileCommentPanels:openFeedCommentPanels).has(row.id);
  const who=row.profiles?.display_name||row.profiles?.username||'TasteList member',username=row.profiles?.username||'';
- return `<article class="feed-text-post" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?`<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>`:''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id)}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
+ return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id)}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
 }
 
 async function loadPublicFeed() {
@@ -22687,6 +22703,51 @@ function openFeedItemSummary(id) {
   return openActivitySummary({ ...row, label:row.label, art:row.art_url||'', icon:type,
     tab:({movie:'movies',tv:'tv',book:'books',song:'music',album:'albums',artist:'music',podcast:'podcasts'})[type]||'profile'});
 }
+// ── Feed post helpers (feed only; profiles keep their own layout) ──
+// Relative time: "5m", "2h", "Yesterday", "3d", then "Dec 4" (or "Dec 4, 2025" in another year).
+function feedTimeLabel(row) {
+  const c = row?.created_at ? new Date(row.created_at) : null;
+  const posted = postedDateOf(row);
+  let t = c && !isNaN(c) ? c : (posted ? new Date(posted + 'T12:00:00') : null);
+  if (!t || isNaN(t)) return '';
+  const now = new Date(), mins = Math.max(0, Math.round((now - t) / 60000));
+  const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const yest = new Date(now); yest.setDate(now.getDate() - 1);
+  if (mins < 1) return 'Now';
+  if (mins < 60) return `${mins}m`;
+  if (mins < 60 * 24 && dayKey(t) === dayKey(now)) return `${Math.round(mins / 60)}h`;
+  if (dayKey(t) === dayKey(yest)) return 'Yesterday';
+  const days = Math.round((new Date(now.toDateString()) - new Date(t.toDateString())) / 864e5);
+  if (days < 7) return `${days}d`;
+  return t.toLocaleDateString(undefined, t.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+function feedTimeHtml(row) {
+  const posted = postedDateOf(row), full = posted ? formatActivityDate(posted) : '';
+  return `<time class="fp-time" datetime="${esc(row?.created_at || posted || '')}" title="${esc(full)}">${esc(feedTimeLabel(row))}</time>`;
+}
+// Edit / delete (and similar) for your own posts, tucked into a ⋯ menu on the feed.
+function fpMoreHtml(buttonsHtml) {
+  if (!buttonsHtml) return '';
+  return `<div class="fp-more" onclick="event.stopPropagation()"><button type="button" class="fp-more-btn" aria-label="More options" aria-haspopup="menu" aria-expanded="false" onclick="fpToggleMore(this)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button><div class="fp-more-menu" role="menu" hidden>${buttonsHtml}</div></div>`;
+}
+function fpToggleMore(btn, force) {
+  const menu = btn?.nextElementSibling; if (!menu) return;
+  const open = force ?? menu.hidden;
+  document.querySelectorAll('.fp-more-menu:not([hidden])').forEach(m => { if (m !== menu) { m.hidden = true; m.previousElementSibling?.setAttribute('aria-expanded', 'false'); } });
+  menu.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+  if (open) menu.querySelector('button')?.focus();
+}
+document.addEventListener('click', e => { if (!e.target.closest?.('.fp-more')) document.querySelectorAll('.fp-more-menu:not([hidden])').forEach(m => { m.hidden = true; m.previousElementSibling?.setAttribute('aria-expanded', 'false'); }); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = document.querySelector('.fp-more-menu:not([hidden])'); if (m) { m.hidden = true; m.previousElementSibling?.setAttribute('aria-expanded', 'false'); m.previousElementSibling?.focus(); } } });
+// A post's activity line: the status as a small colored label, the rest (year, author) muted.
+function fpMetaHtml(row, meta) {
+  const raw = row._editableStatus ? esc(row.sub || '') : postSubHtml(row, row.sub || '');
+  const plain = String(row.sub || '').split('·').map(x => x.trim()).filter(Boolean);
+  const status = plain.length && POST_STATUS_RE.test(plain[plain.length - 1]) ? plain.pop() : '';
+  const label = status || ({ movie: 'Movie', tv: 'TV', book: 'Book', song: 'Music', album: 'Music', podcast: 'Podcast', list: 'List' })[row.type] || '';
+  const rest = status ? (row._editableStatus ? esc(plain.join(' · ')) : postSubHtml(row, plain.join(' · '))) : (label && plain.join(' · ').toLowerCase() === label.toLowerCase() ? '' : raw);
+  return `<div class="fp-meta">${label ? `<span class="fp-label" style="--c:${meta.color}">${badgeIcon(meta.icon, 11)}<span>${esc(label)}</span></span>` : ''}${rest ? `<span class="fp-sub">${rest}</span>` : ''}</div>`;
+}
 function publicActivityCardHtml(row,profile=false) {
   if(row.catalog_item?.kind==='currently_into')return ciPostHtml(row,profile);
   if(row.catalog_item?.kind==='text_post')return feedTextPostHtml(row,profile);
@@ -22716,16 +22777,16 @@ function publicActivityCardHtml(row,profile=false) {
   const editableLegacy=!row._editableStatus&&row.type!=='list'&&!row._mosaicArt&&!!row.id;
   const ownerControls=(row._editableStatus||editableLegacy)&&row.user_id===currentUser?.id&&(!profile||activityEditMode)?`<div class="status-card-controls" onclick="event.stopPropagation()"><button type="button" class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="${row._editableStatus?'editFeedTextPost':'editActivityPost'}('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button type="button" class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>`:'';
   const wnHtml = activityWhatsNextHtml(row);
-  return `<div class="activity-card${hasArt ? '' : ' no-art'}" data-post-id="${esc(String(row.id||''))}" style="position:relative;background:var(--surface2);border:1px solid var(--border);">
+  const feedOwner = !profile && ownerControls ? fpMoreHtml(ownerControls.replace(/^<div class="status-card-controls"[^>]*>/, '').replace(/<\/div>$/, '')) : '';
+  return `<div class="activity-card${hasArt ? '' : ' no-art'}${profile || row.type === 'list' ? '' : ' fp'}" data-post-id="${esc(String(row.id||''))}" style="position:relative;background:var(--surface2);border:1px solid var(--border);">
     ${hasArt ? activityArtWrap(ART_SRC, art + wnCorner(wnHtml)) : ''}
     <div class="activity-card-body">
-      ${ownerControls}
+      ${profile ? ownerControls : ''}
       ${profile ? `<h3 class="activity-title"${ownerControls?' style="padding-right:84px;"':''}><button type="button" class="activity-summary-title" onclick="event.stopPropagation();openFeedItemSummary('${jsStr(String(row.id))}')">${esc(row.label)}</button></h3>
       <div class="activity-meta">${row.sub ? `<span style="color:${meta.color}">${row._editableStatus ? esc(row.sub) : postSubHtml(row, row.sub)}</span>` : ''}${row.sub && row.activity_date ? '<span aria-hidden="true">·</span>' : ''}${row.activity_date ? `<span>${shortActivityDate(postedDateOf(row))}</span>` : ''}${consumedOnHtml(row) ? `<span aria-hidden="true">·</span>${consumedOnHtml(row)}` : ''}${privateBadgeHtml(row)}</div>` : `
-      <div class="activity-byline" style="display:flex;align-items:center;gap:10px;min-width:0;${ownerControls?'padding-right:88px;':''}">${profileAvatarHtml({...row.profiles,id:row.profiles?.id||row.user_id},36)}<div style="min-width:0;line-height:1.25;">
-        <div style="font-size:13.5px;font-weight:600;color:var(--text);"><a href="?u=${encodeURIComponent(uname)}" onclick="event.stopPropagation();goToProfile('${jsStr(uname)}');return false" style="color:inherit;text-decoration:none;">${esc(whoDisplay)}</a></div>
-        <div style="font-size:11px;color:rgba(255,255,255,0.35);">${formatActivityDate(postedDateOf(row))}${consumedOnHtml(row) ? ` · ${consumedOnHtml(row)}` : ''}${privateBadgeHtml(row)}</div>
-      </div></div>
+      <div class="activity-byline fp-head">${profileAvatarHtml({...row.profiles,id:row.profiles?.id||row.user_id},38)}<div class="fp-who">
+        <a class="fp-name" href="?u=${encodeURIComponent(uname)}" onclick="event.stopPropagation();goToProfile('${jsStr(uname)}');return false">${esc(whoDisplay)}</a><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row) ? `<span class="fp-consumed">· ${consumedOnHtml(row)}</span>` : ''}${privateBadgeHtml(row)}
+      </div>${feedOwner}</div>
       <div style="font-size:15px;font-weight:700;color:var(--text);margin-top:10px;line-height:1.3;overflow-wrap:anywhere;"><button type="button" class="activity-summary-title" onclick="event.stopPropagation();openFeedItemSummary('${jsStr(String(row.id))}')">${esc(row.label)}</button></div>
       <div style="display:flex;align-items:center;gap:6px;margin-top:1px;">
         <span title="${esc(row.type)}" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:5px;background:${meta.color}18;color:${meta.color};flex-shrink:0;">${typeIcon}</span>
@@ -26362,6 +26423,84 @@ html body .post-foot.post-foot.post-foot .reaction-others+.reaction-badge-btn{ma
 @media (max-width:640px){.yr-wall{--gap:8px;max-width:calc(var(--cm) * 160px + (var(--cm) - 1) * var(--gap))}.yr-wall-tile{flex-basis:calc((100% - (var(--cm) - 1) * var(--gap)) / var(--cm));border-radius:10px}.yr-wall-tile .yr-ctile-name{font-size:13px}}
 @media (prefers-reduced-motion:reduce){.yr-wall-tile{transition:none}}
 .cmx-body + .media-preview{margin-top:8px;margin-bottom:2px}
+
+/* ═══ Feed: compact header, composer and post headers around the original post cards (feed view only) ═══ */
+body.feed-view { --fd-bg:#101012; --fd-surface:#1C1C20; --fd-text:#F5EBDD; --fd-muted:#A6A3AA; --fd-accent:#C4A5FA; --fd-line:#2B2B30;
+}
+/* Navigation: underline tabs (shared header) */
+.global-header .gnav-tab { position:relative; background:none !important; border-radius:0 !important; padding:10px 0 !important; margin-right:22px; color:var(--muted) !important; font-weight:600; }
+.global-header .gnav-tab:hover { color:var(--text) !important; }
+.global-header .gnav-tab.is-active { color:var(--text) !important; }
+.global-header .gnav-tab.is-active::after { content:""; position:absolute; left:0; right:0; bottom:2px; height:2px; border-radius:2px; background:#C4A5FA; }
+.global-header .gnav-tab:focus-visible { outline:2px solid #C4A5FA; outline-offset:2px; border-radius:4px !important; }
+@media (max-width:768px) {
+  .global-header { padding-bottom:4px !important; row-gap:0 !important; }
+  .global-header .global-navigation > div:nth-child(2) { margin-left:0 !important; }
+  /* The search field opens from the header's search icon */
+  body:not(.search-open) .global-header #people-search-wrap { display:none !important; }
+  body.search-open .global-header #people-search-wrap { margin:6px 0 8px !important; }
+  body.search-open #hdr-search-btn { color:var(--text); }
+}
+/* Column, heading */
+body.feed-view .feed-heading-row { margin:0 0 12px !important; padding:0; }
+body.feed-view #feed-heading { font-family:'Newsreader', ui-serif, Georgia, serif !important; font-weight:500 !important; font-size:26px !important; line-height:1.15; letter-spacing:-.005em; color:var(--fd-text); }
+body.feed-view #feed-context { display:none !important; }
+/* Composer: one quiet surface with its two actions inside */
+body.feed-view .fc-unified { background:var(--fd-surface); border-radius:16px; padding:8px 12px 4px; margin:0 0 14px; }
+body.feed-view .fc-unified .fc-entry { background:none; border:0; border-radius:12px; padding:4px 2px; min-height:46px; gap:12px; }
+body.feed-view .fc-unified .fc-entry:hover { border:0; }
+body.feed-view .fc-unified .fc-entry-text { color:var(--fd-muted); font-size:15.5px; }
+body.feed-view .fc-unified .fc-entry.has-draft .fc-entry-text { color:var(--fd-text); }
+body.feed-view .fc-unified .fc-entry-cta { border:0; padding:0 4px; color:var(--fd-accent); }
+body.feed-view .fc-unified .fc-actions-row { display:flex !important; gap:2px; margin:4px 0 0; padding:4px 0 2px 46px; border-top:1px solid rgba(255,255,255,.05); }
+body.feed-view .fc-unified .fc-actions-row button { height:34px; padding:0 10px; font-size:13px; font-weight:500; color:var(--fd-muted); justify-content:flex-start; }
+body.feed-view .fc-unified .fc-actions-row button svg { width:14px; height:14px; color:var(--fd-accent); }
+body.feed-view .fc-unified .fc-actions-row button:hover { color:var(--fd-text); background:rgba(255,255,255,.04); }
+body.feed-view .fc-unified .fc-discard-link { margin:2px 0 4px 46px; }
+
+/* Posts: no cards; full-width hairlines between them */
+/* Header: avatar, name · time, ⋯ */
+body.feed-view .fp .fp-head, body.feed-view .feed-text-post.fp > header { display:flex !important; align-items:center !important; gap:10px !important; margin:0 !important; padding:0 !important; min-width:0; }
+body.feed-view .fp .fp-head > :first-child, body.feed-view .feed-text-post.fp > header > :first-child { width:38px !important; height:38px !important; flex:0 0 38px; }
+body.feed-view .fp .fp-who { display:flex !important; flex-direction:row !important; align-items:baseline !important; flex-wrap:wrap; gap:0 6px !important; flex:1; min-width:0; line-height:1.3; }
+body.feed-view .fp .fp-who > * { margin:0 !important; display:inline !important; }
+body.feed-view .fp .fp-name { font:inherit; font-size:15px; font-weight:600; color:var(--fd-text) !important; text-decoration:none; background:none; border:0; padding:0; margin:0; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body.feed-view .fp .fp-name:hover { text-decoration:underline; text-underline-offset:3px; }
+body.feed-view .fp .fp-dot, body.feed-view .fp .fp-time, body.feed-view .fp .fp-consumed { font-size:13px; color:var(--fd-muted); white-space:nowrap; }
+body.feed-view .fp .fp-who > :not(.fp-name):not(.fp-dot):not(.fp-time):not(.fp-consumed) { font-size:12px; color:var(--fd-muted); }
+.fp-more { position:relative; margin-left:auto; flex-shrink:0; align-self:flex-start; }
+.fp-more-btn { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; margin:-4px -6px 0 0; padding:0; border:0; border-radius:50%; background:none; color:var(--fd-muted, var(--muted)); cursor:pointer; position:relative; }
+.fp-more-btn::after { content:""; position:absolute; inset:-6px; }
+.fp-more-btn:hover, .fp-more-btn[aria-expanded="true"] { color:var(--fd-text, var(--text)); background:rgba(255,255,255,.06); }
+.fp-more-btn:focus-visible { outline:2px solid #C4A5FA; outline-offset:1px; }
+.fp-more-menu { position:absolute; top:calc(100% + 4px); right:-4px; z-index:40; min-width:168px; padding:5px; background:var(--fd-surface, #1C1C20); border:1px solid rgba(255,255,255,.08); border-radius:12px; box-shadow:0 12px 32px rgba(0,0,0,.5); }
+.fp-more-menu[hidden] { display:none; }
+.fp-more-menu .list-icon-control { display:flex !important; align-items:center; gap:10px; width:100% !important; height:auto !important; min-height:40px; padding:8px 10px !important; border:0 !important; border-radius:8px !important; background:none !important; color:var(--fd-text, var(--text)) !important; font:inherit; font-size:14px; text-align:left; cursor:pointer; opacity:1 !important; }
+.fp-more-menu .list-icon-control::after { content:attr(aria-label); }
+.fp-more-menu .list-icon-control svg { width:16px; height:16px; color:var(--fd-muted, var(--muted)); flex-shrink:0; }
+.fp-more-menu .list-icon-control:hover, .fp-more-menu .list-icon-control:focus-visible { background:rgba(255,255,255,.06) !important; outline:none; }
+.fp-more-menu .list-icon-control[aria-label^="Delete"] { color:#f3a0a0 !important; }
+/* Title cards: header, title, label, words, then the artwork, then actions */
+body.feed-view .fp .fp-meta { display:flex; align-items:center; flex-wrap:wrap; gap:2px 8px; margin-top:4px; min-width:0; }
+body.feed-view .fp .fp-label { display:inline-flex; align-items:center; gap:5px; font-size:10.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--c); line-height:1; }
+body.feed-view .fp .fp-label svg { width:11px; height:11px; flex-shrink:0; }
+body.feed-view .fp .fp-sub { font-size:13px; color:var(--fd-muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+body.feed-view .fp .fp-sub a { color:inherit; }
+/* Words */
+/* Artwork: the hero, at its own shape (posters tall, albums square), never cropped */
+/* Currently into: one height, natural widths */
+/* Save-for-later: a small, see-through bookmark in the artwork's top-right corner */
+/* Actions: plain icons, small counts, lavender only when active */
+/* Phones: 16px side padding inside each post; composer and heading line up with it */
+@media (max-width:768px) {
+  body.feed-view .feed-heading-row { margin-bottom:10px !important; }
+  body.feed-view #feed-heading { font-size:24px !important; }
+  body.feed-view .fc-unified { margin:0 0 12px; }
+}
+@media (max-width:400px) { body.feed-view .fc-unified .fc-actions-row { padding-left:0; } }
+body.feed-view .fp header > .fp-more, body.feed-view .fp .fp-head > .fp-more { display:block !important; margin:0 0 0 auto !important; flex:0 0 auto !important; width:auto !important; align-self:center !important; }
+body.feed-view .feed-heading-row { padding-top:16px !important; }
+@media (max-width:768px) { body.feed-view .feed-heading-row { padding-top:10px !important; margin-bottom:8px !important; } body.feed-view .fc-unified { padding:6px 12px 2px; margin-bottom:12px; } body.feed-view .fc-unified .fc-actions-row { margin-top:2px; } }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
