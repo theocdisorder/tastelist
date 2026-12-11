@@ -7546,11 +7546,14 @@ function renderTasteListsPicker() {
   // "+ New list" sits in the tab header, like What's New's "Add update".
   const controls = document.getElementById('sl-tab-controls');
   if (controls) controls.innerHTML = isOwnProfile ? `<button type="button" class="ed-primary" onclick="createNewTasteList()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create list</button>` : '';
+  if (controls && isOwnProfile) controls.insertAdjacentHTML('afterbegin', `<button type="button" class="yr-cta-btn" onclick="openYearList()"><span aria-hidden="true">✦</span> ${allTasteLists.some(l => l.isOwner && l.title === YR_TITLE) ? 'Edit' : 'Make'} ${esc(YR_TITLE)}</button>`);
   const newListBtn = '';
+  const yrPrompt = isOwnProfile && !allTasteLists.some(l => l.isOwner && l.title === YR_TITLE)
+    ? `<button type="button" class="yr-card" onclick="openYearList()"><span class="yr-card-kicker">✦ New for ${YR_YEAR}</span><strong>${esc(YR_TITLE)}</strong><small>Pick anything you’d recommend from what you watched, read and listened to this year.</small><span class="yr-card-go">Start picking →</span></button>` : '';
   if (!allTasteLists.length) {
-    el.innerHTML = isOwnProfile
+    el.innerHTML = yrPrompt + (isOwnProfile
       ? `<button type="button" class="list-card-empty" onclick="createNewTasteList()"><span class="lc-collage is-empty" aria-hidden="true">${mediaIcon('list', 30)}</span><span><strong>Start a collection</strong><small>A book club, a road-trip mix, the best of 2026 — solo or with friends.</small></span></button>`
-      : `<div class="profile-compact-empty"><p>No lists yet.</p></div>`;
+      : `<div class="profile-compact-empty"><p>No lists yet.</p></div>`);
     return;
   }
   const cardHtml = list => {
@@ -7594,7 +7597,7 @@ function renderTasteListsPicker() {
   const group = (label, lists) => lists.length ? `<section class="lists-group"><h3 class="lists-group-label">${label}<span>${lists.length}</span></h3>${grid(lists)}</section>` : '';
   const cards = personal.length && shared.length ? group('Shared', shared) + group('Personal', personal) : grid(allTasteLists);
 
-  el.innerHTML = newListBtn + cards;
+  el.innerHTML = yrPrompt + newListBtn + cards;
 }
 
 async function openTasteList(listId) {
@@ -8366,6 +8369,7 @@ document.addEventListener('click', (e) => {
 });
 
 function openAuthModal(mode) {
+  { const jr = document.getElementById('auth-join-reason'); if (jr) { jr.hidden = true; jr.textContent = ''; } }
   authMode = mode;
   document.getElementById('auth-modal-error').style.display = 'none';
   document.getElementById('auth-email').value = '';
@@ -8482,6 +8486,7 @@ function inviteReturnUrl() {
   const back = new URL(location.origin + location.pathname);
   const u = new URLSearchParams(location.search).get('u');
   if (u) back.searchParams.set('u', u);
+  const post = new URLSearchParams(location.search).get('post'); if (POST_ID_RE.test(post || '')) back.searchParams.set('post', post);
   back.searchParams.set('ref', 'invite');
   return back.toString();
 }
@@ -12977,6 +12982,7 @@ async function finishOnboardingToProfile() {
   switchTab('favorites', document.getElementById('tab-btn-favorites'));
   window.scrollTo(0, 0);
   checkAndRenderOnboarding();
+  setTimeout(() => resumeSharedPostAfterSignup(), 300);
   if (listInviteToken()) showListInvitation().catch(() => showToast('Could not load your invitation. Refresh to try again.'));
 }
 function finishOnboarding(status) {
@@ -12988,6 +12994,7 @@ function finishOnboarding(status) {
   if(returnList){location.href=sharedListUrl(returnList);return;}
   setTopView('feed');
   checkAndRenderOnboarding();
+  setTimeout(()=>resumeSharedPostAfterSignup(),300);
   if(listInviteToken())showListInvitation().catch(()=>showToast('Could not load your invitation. Refresh to try again.'));
 }
 function renderProfileOnboardingResume() {
@@ -13031,6 +13038,7 @@ function decideInitialView() {
   }
   if (new URLSearchParams(window.location.search).get('u')) {
     setTopView('profile');
+    if (linkedPostId()) setTimeout(() => { if (currentUser) resumeSharedPostAfterSignup().then(() => openLinkedPostFromUrl()); else openLinkedPostFromUrl(); }, 300);
     const tab = params.get('tab');   // refresh keeps you on the same tab
     if (tab && tab !== 'profile' && document.getElementById('tab-' + tab)) switchTab(tab);
     return;
@@ -13051,7 +13059,7 @@ function decideInitialView() {
       return;
     }
   }
-  if (currentUser) { setTopView(shouldShowOnboarding() && !onboardingState.defaultToFeed ? 'onboarding' : 'feed'); return; }
+  if (currentUser) { const ob = shouldShowOnboarding() && !onboardingState.defaultToFeed; setTopView(ob ? 'onboarding' : 'feed'); if (!ob) setTimeout(() => resumeSharedPostAfterSignup(), 400); return; }
   setTopView('profile'); // signed out + no ?u= shows the marketing landing page instead anyway
 }
 
@@ -15548,7 +15556,7 @@ function syncUrl(replace = false) {
   if (!urlSyncReady) return;
   const now = new URLSearchParams(location.search);
   // Leave invite links and sign-in returns (?code=…, #access_token=…, errors) for their own handlers.
-  if (['save', 'join', 'invite', 'ref', 'code', 'error', 'error_description'].some(k => now.has(k))) return;
+  if (['save', 'join', 'invite', 'ref', 'code', 'error', 'error_description', 'post'].some(k => now.has(k))) return;
   if (/access_token|refresh_token|error/.test(location.hash)) return;
   // A shared-list link that couldn't open yet (signed out, no access) keeps its ?list= so signing in
   // can still open it.
@@ -18490,6 +18498,7 @@ function renderTasteListHeader(flat) {
   if (actions) actions.innerHTML = (canEditTasteList ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="${editMode?'Done editing':'Edit list'}" title="${editMode?'Done editing':'Edit list'}" aria-pressed="${editMode}" onclick="toggleEditMode()">${listActionIcon(editMode?'done':'edit')}</button>` : '')
     + (list?.isOwner ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="Delete list" title="Delete list" onclick="deleteSharedTasteList('${jsStr(list.id)}')">${listActionIcon('trash')}</button>` : '')
     + (canEditTasteList ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="Change cover photo" title="Change cover photo" onclick="document.getElementById('shared-cover-input').click()">${listActionIcon('camera')}</button>` : '')
+    + (list?.isOwner && list.title === YR_TITLE ? `<button type="button" class="sl-btn yr-edit-btn" onclick="openYearList()">✦ Edit picks</button>` : '')
     + (list ? (list.isOwner
         ? `<button type="button" class="sl-btn" onclick="inviteCollaborator('${jsStr(list.id)}')">Invite &amp; share</button>`
         : `<button type="button" class="sl-btn" onclick="openSharedListShare()">Share list ↗</button>`) : '');
@@ -19385,7 +19394,7 @@ function engagementLineHtml(targetType, targetId) {
 // care about "did I like this or not" and keep using the ♡/♥ heart, not the emoji picker.
 async function toggleLike(targetType, targetId, onDone) {
   if (!sb) return;
-  if (!currentUser) { openAuthModal('signin'); return; }
+  if (!currentUser) { promptJoinTasteList('Join TasteList to like this.'); return; }
   const key = engagementKey(targetType, targetId);
   const state = LIKE_CACHE[key] || emptyLikeState();
   try {
@@ -19416,7 +19425,7 @@ async function toggleLike(targetType, targetId, onDone) {
 // the same one-reaction-per-user-per-target uniqueness the plain like button already relied on.
 async function toggleReaction(targetType, targetId, reaction, onDone) {
   if (!sb) return;
-  if (!currentUser) { openAuthModal('signin'); return; }
+  if (!currentUser) { promptJoinTasteList('Join TasteList to react to this.'); return; }
   const key = engagementKey(targetType, targetId);
   const state = LIKE_CACHE[key] || emptyLikeState();
   try {
@@ -19461,7 +19470,7 @@ document.addEventListener('click', (e) => {
 });
 
 function toggleReactionPicker(targetType, targetId) {
-  if (!currentUser) { openAuthModal('signin'); return; }
+  if (!currentUser) { promptJoinTasteList('Join TasteList to react to this.'); return; }
   const pickerSel = `[id="reaction-picker-${targetType}-${targetId}"]`;
   const el = (document.getElementById('activity-summary-modal')?.style.display === 'flex' && document.querySelector(`#activity-summary-content ${pickerSel}`)) || document.getElementById(`reaction-picker-${targetType}-${targetId}`);
   if (!el) return;
@@ -19484,7 +19493,7 @@ function reactionPressStart(e, targetType, targetId) {
 }
 function reactionPressEnd() { if (reactionPress) clearTimeout(reactionPress.timer); }
 function reactionOpenPicker(targetType, targetId) {
-  if (!currentUser) { openAuthModal('signin'); return; }
+  if (!currentUser) { promptJoinTasteList('Join TasteList to react to this.'); return; }
   const sel = `[id="reaction-picker-${targetType}-${targetId}"]`;
   const el = (document.getElementById('activity-summary-modal')?.style.display === 'flex' && document.querySelector(`#activity-summary-content ${sel}`)) || document.getElementById(`reaction-picker-${targetType}-${targetId}`);
   if (!el) return;
@@ -19738,7 +19747,7 @@ function commentKeydown(event, el, type, id) {
 }
 async function submitComment(targetType, targetId, inputEl, onDone) {
   if (!sb) return;
-  if (!currentUser) { openAuthModal('signin'); return; }
+  if (!currentUser) { promptJoinTasteList('Join TasteList to comment.'); return; }
   const body = (inputEl?.value || '').trim();
   const key = commentAttachKey(inputEl?.id), attachment = COMMENT_ATTACH.get(key) || null;
   if (!body && !attachment) return;
@@ -19861,7 +19870,7 @@ function commentItemHtml(c, type, id) {
   </div></li>`;
 }
 function commentComposerHtml(type, id, inputId) {
-  if (!currentUser) return `<div class="cmx-signin"><a href="javascript:void(0)" onclick="openAuthModal('signin')">Sign in</a> to join the conversation.</div>`;
+  if (!currentUser) return `<div class="cmx-signin"><button type="button" class="pjoin-inline" onclick="promptJoinTasteList('Join TasteList to comment.')">Join TasteList</button> to join the conversation, or <a href="javascript:void(0)" onclick="openAuthModal('signin')">sign in</a>.</div>`;
   const t = jsStr(type), i = jsStr(String(id)), ready = COMMENT_ATTACH.has(commentAttachKey(inputId));
   return `<div class="cmx-composer-row">${profileAvatarHtml(currentProfile || { display_name: '?' }, 30)}<div class="cmx-composer">
     ${commentAttachPreviewHtml(inputId)}
@@ -21802,6 +21811,214 @@ async function ciSubmit(share) {
     if (ciDraft === d) { d.saving = false; d.error = e.message || 'Couldn’t save. Please try again.'; renderCiComposer(); }
   }
 }
+
+// ── My TasteList 2026: pick what you'd recommend from what you watched, read and listened to this year ──
+const YR_YEAR = 2026, YR_TITLE = `My TasteList ${YR_YEAR}`, YR_SUBTITLE = `What I’d recommend from ${YR_YEAR}`;
+const YR_CATS = [
+  { cat: 'movies', label: 'Movies', color: '#F97360', kinds: ['movie'], sq: false },
+  { cat: 'tv', label: 'TV', color: '#3B82F6', kinds: ['tv'], sq: false },
+  { cat: 'books', label: 'Books', color: '#22C55E', kinds: ['book'], sq: false },
+  { cat: 'music', label: 'Music', color: '#7C4DFF', kinds: ['album', 'artist', 'song'], sq: true },
+  { cat: 'podcasts', label: 'Podcasts', color: '#F59E0B', kinds: ['podcast'], sq: true },
+];
+let yrDraft = null;
+const yrNorm = t => String(t || '').toLowerCase().replace(/&/g, 'and').replace(/^(the|a|an) /, '').replace(/[^a-z0-9]/g, '');
+const yrKey = c => c.cat + '|' + yrNorm(c.title);
+function yrCatOf(kind) {
+  if (['movie', 'film'].includes(kind)) return 'movies';
+  if (['tv', 'show', 'special'].includes(kind)) return 'tv';
+  if (['book', 'author'].includes(kind)) return 'books';
+  if (['song', 'album', 'artist'].includes(kind)) return 'music';
+  if (['podcast', 'episode'].includes(kind)) return 'podcasts';
+  return null;
+}
+function yrFromItem(it, date) {
+  const cat = yrCatOf(it?.kind); const title = String(it?.title || '').trim(); if (!cat || !title) return null;
+  const year = String(it.season?.year || it.year || '').slice(0, 4);
+  const sub = it.author || it.artist || (cat === 'movies' || cat === 'tv' ? year : '') || '';
+  const id = ['movies', 'tv'].includes(cat) && /^\d+$/.test(String(it.id || it.tmdbId || '')) ? Number(it.id || it.tmdbId) : null;
+  return { cat, kind: it.kind, title, sub, art: onboardingArt(it) || it.art || '', tmdbId: id, date: date || '' };
+}
+// What TasteList knows you consumed this year: your posts (finished, watched, read, attached titles,
+// Currently into updates) and anything on your Currently into list started this year.
+async function yrCandidates(uid) {
+  const from = `${YR_YEAR}-01-01`, to = `${YR_YEAR}-12-31`;
+  const [posts, live] = await Promise.all([
+    sb.from('activity_feed').select('type,label,sub,tmdb_id,art_url,activity_date,catalog_item').eq('user_id', uid).gte('activity_date', from).lte('activity_date', to),
+    sb.from('currently_into').select('item,started_at').eq('user_id', uid).gte('started_at', from),
+  ]);
+  const out = [];
+  for (const r of posts.data || []) {
+    const c = r.catalog_item || {};
+    if (c.kind === 'currently_into') { for (const it of c.items || []) out.push(yrFromItem(it, r.activity_date)); continue; }
+    if (c.attachment) { out.push(yrFromItem(c.attachment, r.activity_date)); continue; }
+    if (!['movie', 'tv', 'book', 'song'].includes(r.type) || !r.label) continue;
+    if (/did not finish|dnf/i.test(r.sub || '')) continue;
+    const parts = String(r.sub || '').split(' · '), status = /watch|read|listen|finish|currently|album|song|episode/i;
+    const creator = parts.length > 1 && !status.test(parts[0]) ? parts[0] : '';
+    const kind = r.type === 'song' && /album/i.test(r.sub || '') ? 'album' : r.type;
+    out.push({ cat: yrCatOf(kind), kind, title: r.label, sub: creator, art: r.art_url || '', tmdbId: r.tmdb_id || null, date: r.activity_date });
+  }
+  for (const r of live.data || []) out.push(yrFromItem(r.item, String(r.started_at || '').slice(0, 10)));
+  const seen = new Map();
+  for (const c of out.filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)))) {
+    const k = yrKey(c), prev = seen.get(k);
+    if (!prev) seen.set(k, c); else { if (!prev.art && c.art) prev.art = c.art; if (!prev.tmdbId && c.tmdbId) prev.tmdbId = c.tmdbId; if (!prev.sub && c.sub) prev.sub = c.sub; }
+  }
+  return [...seen.values()];
+}
+function yrEnsureModal() {
+  let el = document.getElementById('yr-modal');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'yr-modal'; el.className = 'fc-overlay'; el.hidden = true;
+    el.addEventListener('mousedown', e => { if (e.target === el) closeYearList(); });
+    el.innerHTML = '<section class="fc-panel yr-panel" id="yr-panel" role="dialog" aria-modal="true" aria-labelledby="yr-title"></section>';
+    document.body.appendChild(el);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('yr-modal')?.hidden) closeYearList(); });
+  }
+  return el;
+}
+function closeYearList() {
+  if (yrDraft?.saving) return;
+  if (yrDraft?.dirty && !confirm('Leave without saving your picks?')) return;
+  yrDraft = null; const m = document.getElementById('yr-modal'); if (m) m.hidden = true; document.body.classList.remove('fc-open');
+}
+async function openYearList() {
+  if (!currentUser) { openAuthModal('signup'); return; }
+  const uid = currentUser.id;
+  yrDraft = { uid, loading: true, cat: 'all', cands: [], picks: [], listId: null, pub: true, q: '', results: [], searching: false, seq: 0, error: '', saving: false, dirty: false };
+  yrEnsureModal().hidden = false; document.body.classList.add('fc-open'); renderYearList();
+  const d = yrDraft;
+  try {
+    const [cands, lists] = await Promise.all([yrCandidates(uid), sb.from('taste_lists').select('id,is_public').eq('user_id', uid).eq('title', YR_TITLE).limit(1)]);
+    if (yrDraft !== d) return;
+    d.cands = cands;
+    const list = lists.data?.[0];
+    if (list) {
+      d.listId = list.id; d.pub = list.is_public === true;
+      const { data: items } = await sb.from('taste_list_items').select('id,category,title,sub,art_url,tmdb_id,caption,sort_order').eq('list_id', list.id).order('sort_order', { ascending: true });
+      for (const it of items || []) {
+        const c = { cat: it.category, title: it.title, sub: it.sub || '', art: it.art_url || '', tmdbId: it.tmdb_id || null, caption: it.caption || '', itemId: it.id };
+        if (!YR_CATS.some(x => x.cat === c.cat)) continue;
+        d.picks.push(c);
+        if (!d.cands.some(x => yrKey(x) === yrKey(c))) d.cands.push({ ...c, date: '' });
+      }
+    }
+  } catch (e) { d.error = 'Couldn’t load this year’s titles. You can still search for them.'; }
+  d.loading = false; if (yrDraft === d) { renderYearList(); yrFillPosters(d); }
+}
+// Posts made before artwork was saved only have a TMDB id: look the posters up once.
+async function yrFillPosters(d) {
+  const need = d.cands.filter(c => !c.art && c.tmdbId && ['movies', 'tv'].includes(c.cat)).slice(0, 40);
+  await Promise.all(need.map(async c => {
+    try { const r = await tmdbFetch(`/${c.cat === 'tv' ? 'tv' : 'movie'}/${c.tmdbId}`); if (!r.ok) return; const j = await r.json(); if (j.poster_path) c.art = TMDB_IMG + j.poster_path; } catch (_) {}
+  }));
+  if (need.length && yrDraft === d) renderYearList();
+}
+function yrCatMeta(cat) { return YR_CATS.find(x => x.cat === cat) || { cat: 'all', label: 'All', color: '#cbb0f4', kinds: ['movie', 'tv', 'book', 'album', 'artist', 'podcast'], sq: false }; }
+const yrVisible = d => d.cat === 'all' ? d.cands : d.cands.filter(c => c.cat === d.cat);
+function yrPicked(c) { return yrDraft.picks.findIndex(p => yrKey(p) === yrKey(c)); }
+function yrToggle(i) {
+  const d = yrDraft; const c = yrVisible(d)[i]; if (!c || d.saving) return;
+  const at = yrPicked(c);
+  if (at >= 0) d.picks.splice(at, 1); else d.picks.push({ ...c, caption: '' });
+  d.dirty = true; renderYearList();
+}
+function yrRemove(key) { const d = yrDraft; if (!d || d.saving) return; d.picks = d.picks.filter(p => yrKey(p) !== key); d.dirty = true; renderYearList(); }
+function yrSetCat(cat) { if (!yrDraft) return; yrDraft.cat = cat; yrDraft.q = ''; yrDraft.results = []; renderYearList(); }
+function yrCaption(key, v) { const p = yrDraft?.picks.find(x => yrKey(x) === key); if (p) { p.caption = v; yrDraft.dirty = true; } }
+let yrSearchTimer = null;
+function yrSearch(v) {
+  const d = yrDraft; if (!d) return; d.q = v; clearTimeout(yrSearchTimer);
+  if (v.trim().length < 2) { d.results = []; d.searching = false; yrRenderResults(); return; }
+  d.searching = true; yrRenderResults();
+  const seq = ++d.seq, cat = yrCatMeta(d.cat);
+  yrSearchTimer = setTimeout(async () => {
+    const lists = await Promise.all(cat.kinds.map(k => onboardingAutocompleteProvider(k, v.trim()).catch(() => [])));
+    if (yrDraft !== d || seq !== d.seq) return;
+    const merged = []; const n = Math.max(...lists.map(l => l.length), 0);
+    for (let i = 0; i < n && merged.length < 8; i++) for (const l of lists) if (l[i] && merged.length < 8) merged.push(l[i]);
+    d.results = merged.map(r => yrFromItem(r, '')).filter(Boolean).map(c => d.cat === 'all' ? c : { ...c, cat: d.cat });
+    d.searching = false; yrRenderResults();
+  }, 300);
+}
+function yrAddResult(i) {
+  const d = yrDraft, c = d?.results[i]; if (!c) return;
+  if (!d.cands.some(x => yrKey(x) === yrKey(c))) d.cands.unshift({ ...c, date: '' });
+  if (yrPicked(c) < 0) d.picks.push({ ...c, caption: '' });
+  d.q = ''; d.results = []; d.dirty = true; renderYearList();
+}
+function yrRenderResults() {
+  const el = document.getElementById('yr-results'); const d = yrDraft; if (!el || !d) return;
+  if (d.q.trim().length < 2) { el.innerHTML = ''; return; }
+  if (d.searching && !d.results.length) { el.innerHTML = '<p class="yr-note">Searching…</p>'; return; }
+  el.innerHTML = d.results.length ? d.results.map((r, i) => `<button type="button" class="yr-result" onclick="yrAddResult(${i})">${r.art ? `<img src="${esc(r.art)}" alt="" loading="lazy" onerror="this.remove()">` : '<span class="yr-result-blank"></span>'}<span><strong>${esc(r.title)}</strong><small>${esc([d.cat === 'all' ? yrCatMeta(r.cat).label.replace(/s$/, '') : '', r.sub].filter(Boolean).join(' · '))}</small></span><span class="yr-result-add">Add</span></button>`).join('')
+    : '<p class="yr-note">No matches. Try another spelling.</p>';
+}
+function renderYearList() {
+  const panel = document.getElementById('yr-panel'), d = yrDraft; if (!panel || !d) return;
+  const cat = yrCatMeta(d.cat), cands = yrVisible(d);
+  // Filters only for kinds this person has (plus whatever they've searched in); "All" is the default.
+  const kinds = YR_CATS.filter(x => d.cands.some(c => c.cat === x.cat));
+  const tabs = kinds.length > 1 ? [{ cat: 'all', label: 'All', color: '#cbb0f4' }, ...kinds].map(x => { const n = x.cat === 'all' ? d.picks.length : d.picks.filter(p => p.cat === x.cat).length;
+    return `<button type="button" class="yr-tab" aria-pressed="${x.cat === d.cat}" style="--c:${x.color}" onclick="yrSetCat('${x.cat}')">${x.label}${n ? `<span>${n}</span>` : ''}</button>`; }).join('') : '';
+  const grid = d.loading ? '<p class="yr-note">Gathering what you watched, read and listened to this year…</p>'
+    : cands.length ? `<div class="yr-grid">${cands.map((c, i) => { const on = yrPicked(c) >= 0, m = yrCatMeta(c.cat);
+        return `<button type="button" class="yr-cand${on ? ' is-on' : ''}${m.sq ? ' is-sq' : ''}" aria-pressed="${on}" onclick="yrToggle(${i})" style="--c:${m.color}"><span class="yr-art">${c.art ? `<img src="${esc(c.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="yr-fallback">${esc(c.title)}</span><span class="yr-check" aria-hidden="true">${on ? '✓' : ''}</span></span><span class="yr-cand-title">${esc(c.title)}</span><span class="yr-cand-sub">${esc([d.cat === 'all' ? m.label.replace(/s$/, '') : '', c.sub].filter(Boolean).join(' · '))}</span></button>`; }).join('')}</div>`
+    : `<p class="yr-note">${d.cat === 'all' ? `TasteList doesn’t have anything from ${YR_YEAR} for you yet.` : `Nothing here from ${YR_YEAR} yet.`} Search below to add what you’d recommend.</p>`;
+  const ordered = YR_CATS.flatMap(x => d.picks.filter(p => p.cat === x.cat));
+  const picks = ordered.length ? `<div class="yr-picks"><h3>Your picks <span>${ordered.length}</span></h3>${ordered.map(p => { const m = yrCatMeta(p.cat);
+      return `<div class="yr-pick"><span class="yr-dot" style="background:${m.color}" title="${esc(m.label)}"></span><div class="yr-pick-main"><strong>${esc(p.title)} <small>${esc(m.label.replace(/s$/, ''))}</small></strong><input type="text" maxlength="140" value="${esc(p.caption || '')}" placeholder="Why you’d recommend it (optional)" aria-label="Why you’d recommend ${esc(p.title)}" oninput="yrCaption('${esc(jsStr(yrKey(p)))}', this.value)"></div><button type="button" class="yr-remove" aria-label="Remove ${esc(p.title)}" onclick="yrRemove('${esc(jsStr(yrKey(p)))}')">×</button></div>`; }).join('')}</div>` : '';
+  const total = d.picks.length, what = d.cat === 'all' ? 'anything' : cat.label.toLowerCase();
+  panel.innerHTML = `<header class="fc-head yr-head"><div class="fc-head-text"><p class="yr-kicker">A TasteList by ${esc(firstNameOnly(currentProfile?.display_name) || currentProfile?.username || 'you')}</p><h2 id="yr-title">${esc(YR_TITLE)}</h2><p>Pick anything you’d recommend from this year: as many or as few as you like, of any kind.</p></div><button type="button" class="fc-close" aria-label="Close" onclick="closeYearList()">×</button></header>
+   ${tabs ? `<div class="yr-tabs" role="group" aria-label="Show">${tabs}</div>` : ''}
+   <div class="fc-body yr-body">
+     ${grid}
+     <div class="yr-search"><label for="yr-query">Something missing? Search ${esc(what)}</label>
+       <div class="fc-search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="yr-query" placeholder="${d.cat === 'all' ? 'Movies, shows, books, music, podcasts…' : `Search ${esc(cat.label.toLowerCase())}…`}" value="${esc(d.q)}" oninput="yrSearch(this.value)" autocomplete="off"></div>
+       <div id="yr-results" aria-live="polite"></div></div>
+     ${picks}
+     <p class="fc-status ci-error" role="alert">${esc(d.error)}</p>
+   </div>
+   <footer class="fc-foot yr-foot"><label class="yr-public"><input type="checkbox" ${d.pub ? 'checked' : ''} onchange="yrDraft.pub=this.checked;yrDraft.dirty=true"> Anyone can see it</label>
+     <button type="button" class="fc-submit" onclick="saveYearList()" ${total && !d.saving ? '' : 'disabled'}>${d.saving ? 'Saving…' : d.listId ? 'Save changes' : `Publish ${total ? '(' + total + ')' : ''}`}</button></footer>`;
+  yrRenderResults();
+}
+async function saveYearList() {
+  const d = yrDraft; if (!d || d.saving || !d.picks.length) return;
+  d.saving = true; d.error = ''; renderYearList();
+  try {
+    if (!(await requireFreshSession()) || currentUser?.id !== d.uid) throw Error(SESSION_EXPIRED_MESSAGE);
+    let listId = d.listId; const wasNew = !listId;
+    if (!listId) {
+      const { data, error } = await sb.from('taste_lists').insert({ user_id: d.uid, title: YR_TITLE, subtitle: YR_SUBTITLE, is_public: false }).select('id').single();
+      if (error) throw error; listId = data.id; d.listId = listId;
+    }
+    { const { error } = await sb.rpc('set_taste_list_visibility', { p_list: listId, p_public: !!d.pub }); if (error) throw error; }
+    // Picks in category order, then the order you chose them.
+    const ordered = YR_CATS.flatMap(x => d.picks.filter(p => p.cat === x.cat));
+    const { data: existing, error: exErr } = await sb.from('taste_list_items').select('id,category,title').eq('list_id', listId);
+    if (exErr) throw exErr;
+    const want = new Set(ordered.map(yrKey));
+    for (const it of existing || []) if (!want.has(it.category + '|' + yrNorm(it.title))) { const r = await sb.from('taste_list_items').delete().eq('id', it.id); if (r.error) throw r.error; }
+    const byKey = new Map((existing || []).map(it => [it.category + '|' + yrNorm(it.title), it.id]));
+    for (const [i, p] of ordered.entries()) {
+      const row = { caption: (p.caption || '').trim() || null, sort_order: i };
+      const id = byKey.get(yrKey(p));
+      if (id) { const r = await sb.from('taste_list_items').update(row).eq('id', id); if (r.error) throw r.error; }
+      else { const r = await sb.from('taste_list_items').insert({ ...row, list_id: listId, added_by: d.uid, category: p.cat, title: p.title, sub: p.sub || null, art_url: p.art || null, tmdb_id: p.tmdbId || null }); if (r.error) throw r.error; }
+    }
+    const first = wasNew;
+    d.dirty = false; d.saving = false; yrDraft = null;
+    document.getElementById('yr-modal').hidden = true; document.body.classList.remove('fc-open');
+    showToast(first ? `${YR_TITLE} is live` : 'Saved');
+    try { await loadAllTasteLists(d.uid); } catch (_) {}
+    try { await openTasteList(listId); } catch (_) {}
+  } catch (e) {
+    if (yrDraft === d) { d.saving = false; d.error = e.message === SESSION_EXPIRED_MESSAGE ? e.message : 'Couldn’t save your list. Please try again.'; renderYearList(); }
+  }
+}
+
 function ciPostSub(items) { return [...new Set(items.map(i => CI_STATUS[i.status]?.label).filter(Boolean))].join(' · '); }
 
 // A title inside someone's post (Currently into tile, attached title): tap it for what it's about,
@@ -21829,7 +22046,7 @@ function ciPostHtml(row, profile = false) {
   const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '';
   return `<article class="feed-text-post ci-post" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>`}${controls}</header>
     <h3 class="ci-post-heading">${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
-    <footer>${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button></footer>
+    <footer>${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button>${postShareBtnHtml(row)}</footer>
     <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
 }
 // Currently into shelves: show the arrows / title count only when the row actually overflows.
@@ -21973,7 +22190,7 @@ function feedTextPostHtml(row,profile=false){
  const panelId=profile?`inline-comments-profile-${row.id}`:`inline-comments-activity_feed-${row.id}`;
  const commentsOpen=(profile?openProfileCommentPanels:openFeedCommentPanels).has(row.id);
  const who=row.profiles?.display_name||row.profiles?.username||'TasteList member',username=row.profiles?.username||'';
- return `<article class="feed-text-post" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?`<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>`:''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id)}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer>${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button></footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
+ return `<article class="feed-text-post" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,40)}<div><button class="feed-author" onclick="goToProfile('${jsStr(username)}')">${esc(who)}</button><small>${formatActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?`<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>`:''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id)}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer>${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
 }
 
 async function loadPublicFeed() {
@@ -22362,7 +22579,7 @@ function favoritesWhatsNextButton(tab, item) {
 }
 async function addToWhatsNext(key, btn) {
   const p = WN_PAYLOADS.get(key); if (!p) return;
-  if (!currentUser || !sb) { openAuthModal('signup'); return; }
+  if (!currentUser || !sb) { (currentUser ? null : promptJoinTasteList('Join TasteList to save this to your list.')); return; }
   const userId=currentUser.id,stateKey=wnSavedKey(p);
   if(wnBusy.has(stateKey))return;wnBusy.add(stateKey);
   const wasSaved=wnSaved.has(stateKey);
@@ -22479,6 +22696,7 @@ function publicActivityCardHtml(row,profile=false) {
         <span style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer;" role="button" tabindex="0" aria-label="Comments" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${row.id}')">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${commentCount}</span>
         </span>
+        ${postShareBtnHtml(row)}
         <span class="activity-wn-slot">${hasArt ? '' : wnHtml}</span>
       </div>
     </div>
@@ -22630,6 +22848,91 @@ async function openActivitySummary(globalIndex) {
 
 // Opens someone's post itself (their note, tags, reactions and comments) in the summary modal.
 // The title inside it still opens the title's own summary.
+
+// ── Sharing a post with someone who isn't on TasteList ──
+// Link: tastelist.app/?u=<author>&post=<id>. Signed out, it opens the author's (public) profile with
+// the post on top and a Join prompt; liking or commenting asks them to join. After signing up and
+// onboarding, they come back to the post, already following the person who shared it.
+const POST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function postShareUrl(row) {
+  const u = row?.profiles?.username || (viewedProfile?.id === row?.user_id ? viewedProfile?.username : '') || (currentUser?.id === row?.user_id ? currentProfile?.username : '');
+  const url = new URL('https://tastelist.app/');
+  if (u) url.searchParams.set('u', u);
+  url.searchParams.set('post', row.id);
+  return url.toString();
+}
+function postShareBtnHtml(row) {
+  if (!row?.id || row.is_private || !POST_ID_RE.test(String(row.id))) return '';
+  return `<button type="button" class="post-share-btn" aria-label="Share this post" title="Share" onclick="event.stopPropagation();sharePost('${jsStr(String(row.id))}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>`;
+}
+function postShareRow(id) {
+  return summaryFeedRows.get(String(id)) || (feedRows || []).find(r => String(r.id) === String(id))
+    || (typeof ACTIVITY_FEED_ITEMS !== 'undefined' && ACTIVITY_FEED_ITEMS.find(i => String(i.id) === String(id))?._row) || null;
+}
+async function sharePost(id) {
+  let row = postShareRow(id);
+  if (!row) { try { const { data } = await sb.from('activity_feed').select('id,user_id,label,note,catalog_item,is_private,profiles(username,display_name)').eq('id', id).maybeSingle(); row = data; } catch (_) {} }
+  if (!row) { showToast('Couldn’t get a link for this post.'); return; }
+  const url = postShareUrl(row);
+  const who = currentUser?.id === row.user_id ? 'my' : `${firstNameOnly(row.profiles?.display_name) || row.profiles?.username || 'a friend'}’s`;
+  const what = row.catalog_item?.attachment?.title || (row.catalog_item?.kind === 'currently_into' ? 'what I’m into right now' : row.label) || '';
+  const text = what ? `Check out ${who} post on TasteList about ${what}` : `Check out ${who} post on TasteList`;
+  try {
+    if (navigator.share && matchMedia('(hover:none),(pointer:coarse)').matches) { await navigator.share({ title: 'TasteList', text, url }); return; }
+    await navigator.clipboard.writeText(url); showToast('Link copied. Anyone with it can read this post.');
+  } catch (e) {
+    if (e?.name === 'AbortError') return;
+    try { await navigator.clipboard.writeText(url); showToast('Link copied.'); } catch (_) { prompt('Copy this link:', url); }
+  }
+}
+function linkedPostId() { const id = new URLSearchParams(location.search).get('post'); return POST_ID_RE.test(id || '') ? id : null; }
+let linkedPostOpened = null;
+async function openLinkedPostFromUrl() {
+  const id = linkedPostId(); if (!id || !sb || linkedPostOpened === id) return;
+  linkedPostOpened = id;
+  const { data: row } = await sb.from('activity_feed').select('*, profiles(username, display_name, avatar_url, is_public)').eq('id', id).maybeSingle();
+  if (!row) {
+    const name = firstNameOnly(viewedProfile?.display_name) || viewedProfile?.username || 'this person';
+    if (!currentUser) showLinkedPostLocked(name);
+    else { showToast(`This post isn’t available. It may be private or deleted.`); clearLinkedPostParam(); }
+    return;
+  }
+  openPostView(row, { fromNotification: false });
+}
+function showLinkedPostLocked(name) {
+  const modal = document.getElementById('activity-summary-modal'), content = document.getElementById('activity-summary-content'); if (!modal || !content) return;
+  delete modal.dataset.sharedRequest; modal.style.display = 'flex';
+  content.innerHTML = `<div class="post-view"><div class="pjoin pjoin-locked"><p class="pjoin-kicker">✦ TasteList</p><h2>This post is from a private profile</h2><p>Join TasteList to ask ${esc(name)} to follow, and make a TasteList of your own.</p><div class="pjoin-actions"><button type="button" class="pjoin-cta" onclick="promptJoinTasteList()">Join TasteList</button><button type="button" class="pjoin-link" onclick="openAuthModal('signin')">Sign in</button></div></div></div>`;
+}
+function clearLinkedPostParam() {
+  if (!linkedPostId()) return;
+  const u = new URL(location.href); u.searchParams.delete('post'); history.replaceState(history.state, '', u);
+}
+// The prompt shown at the top of a shared post for people who aren't signed in.
+function postJoinBannerHtml(row) {
+  if (currentUser || !linkedPostId() || String(row?.id) !== linkedPostId()) return '';
+  const name = firstNameOnly(row.profiles?.display_name) || row.profiles?.username || 'Your friend';
+  return `<div class="pjoin"><p class="pjoin-kicker">✦ Shared from TasteList</p><p class="pjoin-line"><strong>${esc(name)}</strong> is on TasteList. See everything ${esc(name)} loves, and make your own.</p><div class="pjoin-actions"><button type="button" class="pjoin-cta" onclick="promptJoinTasteList()">Join TasteList</button><button type="button" class="pjoin-link" onclick="openAuthModal('signin')">Sign in</button></div></div>`;
+}
+// Signing up from a shared post: remember it, so after onboarding we bring them back and follow the author.
+function promptJoinTasteList(reason) {
+  const id = linkedPostId(), u = new URLSearchParams(location.search).get('u');
+  try { if (id) localStorage.setItem('tl_post_return', JSON.stringify({ post: id, u: u || '', at: Date.now() })); } catch (_) {}
+  if (reason) { try { sessionStorage.setItem('tl_join_reason', reason); } catch (_) {} }
+  if (u) startInviteSignup(); else openAuthModal('signup');
+  const note = document.getElementById('auth-join-reason'); if (note) { note.textContent = reason || ''; note.hidden = !reason; }
+}
+async function resumeSharedPostAfterSignup() {
+  if (!currentUser || !sb) return;
+  let pending = null; try { pending = JSON.parse(localStorage.getItem('tl_post_return') || 'null'); } catch (_) {}
+  if (!pending?.post || !POST_ID_RE.test(pending.post) || Date.now() - (pending.at || 0) > 7 * 864e5) { try { localStorage.removeItem('tl_post_return'); } catch (_) {} return; }
+  try { localStorage.removeItem('tl_post_return'); } catch (_) {}
+  const { data: row } = await sb.from('activity_feed').select('*, profiles(username, display_name, avatar_url, is_public)').eq('id', pending.post).maybeSingle();
+  if (!row) return;
+  if (row.user_id !== currentUser.id) { try { await insertFollow(row.user_id); } catch (_) {} }
+  openPostView(row);
+}
+
 async function openPostView(row, { focusComment = false, fromNotification = false, onBack = null } = {}) {
   window.__postViewBack = onBack;
   const modal = document.getElementById('activity-summary-modal');
@@ -22651,7 +22954,7 @@ async function openPostView(row, { focusComment = false, fromNotification = fals
       .split(`toggleFeedComments('${id}')`).join(`document.getElementById('pv-input-${id}')?.focus()`);
     content.innerHTML = `<div class="post-view">
       <div class="post-view-head">${onBack ? `<button type="button" class="post-view-back" onclick="window.__postViewBack&&window.__postViewBack()">‹ All posts</button>` : `<span>${fromNotification ? "Comments on this post" : "Post"}</span>`}<button type="button" class="post-view-close" aria-label="Close" onclick="closeActivitySummary()">×</button></div>
-      ${card}</div>`;
+      ${postJoinBannerHtml(row)}${card}</div>`;
     const panel = document.getElementById(`pv-comments-${id}`);
     if (panel) { panel.style.display = 'block'; panel.innerHTML = scope(commentsSectionHtml('activity_feed', id)); }
     const input = document.getElementById(`pv-input-${id}`);
@@ -22702,6 +23005,7 @@ function closeActivitySummary() {
   const sharedModal=document.getElementById('activity-summary-modal');if(sharedModal)delete sharedModal.dataset.sharedRequest;
   const modal = document.getElementById('activity-summary-modal');
   if (modal) modal.style.display = 'none';
+  clearLinkedPostParam();
 }
 
 // A hardcoded/previously-fetched art URL turned out to be broken — retry with a fresh fetch
@@ -25665,11 +25969,102 @@ a.cmx-name:hover{text-decoration:underline}
 .taste-share-format button[aria-pressed="true"]{background:#cbb0f4;color:#1a1226}
 .taste-card-loading.is-story{aspect-ratio:9/16;width:min(100%,300px)}
 #taste-share-preview img{max-height:64dvh;width:auto!important;max-width:min(100%,440px)}
+
+/* ── My TasteList 2026 ── */
+.yr-cta-btn{display:inline-flex;align-items:center;gap:6px;margin-right:8px;padding:8px 14px;border:0;border-radius:999px;background:#cbb0f4;color:#1a1226;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.yr-cta-btn:hover{filter:brightness(1.06)}
+.yr-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;box-sizing:border-box;margin:0 0 20px;padding:22px 24px;border:1px solid rgba(203,176,244,.28);border-radius:18px;text-align:left;cursor:pointer;color:var(--text);font:inherit;
+  background:radial-gradient(80% 140% at 100% 0%,rgba(155,120,255,.28),rgba(0,0,0,0) 60%),linear-gradient(135deg,#1b1430,#121117)}
+.yr-card:hover{border-color:rgba(203,176,244,.5)}
+.yr-card-kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#cbb0f4}
+.yr-card strong{font-family:var(--ob-serif,ui-serif,Georgia,serif);font-weight:500;font-size:clamp(26px,4vw,36px);letter-spacing:-.02em;line-height:1.1}
+.yr-card small{font-size:14px;line-height:1.5;color:rgba(244,239,230,.72);max-width:520px}
+.yr-card-go{margin-top:6px;font-size:13.5px;font-weight:600;color:#cbb0f4}
+.yr-edit-btn{background:#cbb0f4!important;border-color:#cbb0f4!important;color:#1a1226!important}
+.yr-panel{width:min(760px,calc(100% - 24px))!important;max-width:760px!important}
+.yr-head{background:radial-gradient(70% 120% at 100% 0%,rgba(155,120,255,.22),rgba(0,0,0,0) 65%);border-top-left-radius:inherit;border-top-right-radius:inherit}
+.yr-kicker{margin:0 0 2px!important;font-family:var(--ob-serif,ui-serif,Georgia,serif);font-style:italic;font-size:16px;color:#cbb0f4!important}
+#yr-panel #yr-title{font-family:ui-serif,"Newsreader",Georgia,serif!important;font-weight:500!important;font-size:30px!important;letter-spacing:-.02em;line-height:1.1}
+.yr-tabs{display:flex;gap:6px;padding:4px 20px 12px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border)}
+.yr-tabs::-webkit-scrollbar{display:none}
+.yr-tab{flex:none;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border:1px solid var(--border2);border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.yr-tab span{font-weight:500;font-size:12px;color:var(--faint)}
+.yr-tab[aria-pressed="true"]{color:var(--text);border-color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+.yr-tab[aria-pressed="true"] span{color:color-mix(in srgb,var(--c) 70%,#fff)}
+.yr-cand.is-sq .yr-art{aspect-ratio:1/1}
+.yr-grid{align-items:start}
+.yr-dot{flex:none;width:10px;height:10px;border-radius:50%}
+.yr-pick-main strong small{font-weight:500;font-size:12px;color:var(--faint);margin-left:4px}
+.yr-body{display:flex;flex-direction:column;gap:18px}
+.yr-note{margin:4px 0;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.yr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px}
+.yr-grid.is-sq{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+.yr-cand{display:flex;flex-direction:column;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.yr-art{position:relative;display:block;aspect-ratio:2/3;border-radius:7px;overflow:hidden;background:linear-gradient(160deg,color-mix(in srgb,var(--c) 30%,#26262a),#1a1a1f);box-shadow:0 6px 18px rgba(0,0,0,.35);transition:transform .15s ease,box-shadow .15s ease,opacity .15s}
+.yr-grid.is-sq .yr-art{aspect-ratio:1/1}
+.yr-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.yr-fallback{position:absolute;inset:0;display:flex;align-items:flex-end;padding:8px;font-family:var(--ob-serif,ui-serif,Georgia,serif);font-size:12.5px;line-height:1.2;color:#f4efe6;overflow-wrap:anywhere}
+.yr-check{position:absolute;z-index:2;top:6px;right:6px;width:24px;height:24px;border-radius:50%;border:1.5px solid rgba(255,255,255,.7);background:rgba(10,10,12,.45);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.yr-cand.is-on .yr-check{background:var(--c);border-color:var(--c)}
+.yr-cand.is-on .yr-art{box-shadow:0 0 0 2px var(--c),0 8px 22px rgba(0,0,0,.45)}
+.yr-cand:hover .yr-art{transform:translateY(-2px)}
+.yr-cand:focus-visible{outline:none}.yr-cand:focus-visible .yr-art{outline:2px solid #cbb0f4;outline-offset:2px}
+.yr-cand-title{margin-top:7px;font-size:12.5px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.yr-cand-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.yr-search label{display:block;margin:0 0 8px;font-size:13px;font-weight:600;color:var(--muted)}
+#yr-results{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.yr-result{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.yr-result:hover{background:rgba(255,255,255,.05)}
+.yr-result img,.yr-result-blank{width:34px;height:48px;flex:none;border-radius:4px;object-fit:cover;background:var(--surface2)}
+.yr-result > span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column}
+.yr-result strong{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.yr-result small{font-size:12px;color:var(--muted)}
+.yr-result-add{font-size:12.5px;font-weight:600;color:#cbb0f4}
+.yr-picks{padding-top:14px;border-top:1px solid var(--border)}
+.yr-picks h3{margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.yr-picks h3 span{font-weight:500;letter-spacing:0;color:var(--faint)}
+.yr-pick{display:flex;align-items:center;gap:10px;padding:6px 0}
+.yr-num{flex:none;width:22px;height:22px;border-radius:50%;color:#fff;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.yr-pick-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.yr-pick-main strong{font-size:14px;font-weight:600}
+.yr-pick-main input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border2);border-radius:9px;background:var(--surface2);color:var(--text);font:inherit;font-size:13.5px;outline:none}
+.yr-pick-main input:focus{border-color:#9b78ff}
+.yr-remove{flex:none;width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.yr-remove:hover{color:var(--text);background:rgba(255,255,255,.06)}
+.yr-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.yr-public{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer}
+.yr-public input{accent-color:#9b78ff;width:16px;height:16px}
+@media(max-width:600px){
+  .yr-tabs{padding:4px 16px 12px}
+  .yr-grid,.yr-grid.is-sq{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .yr-pick-main input{font-size:16px}
+  #yr-panel #yr-title{font-size:26px!important}
+  .yr-cta-btn{padding:8px 12px}
+}
+
+/* Sharing posts */
+.post-share-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer;position:relative}
+.post-share-btn:hover{color:var(--text);background:rgba(255,255,255,.06)}
+.post-share-btn::after{content:'';position:absolute;inset:-6px}
+.post-share-btn:focus-visible{outline:2px solid #cbb0f4;outline-offset:1px}
+.pjoin{margin:0 0 14px;padding:16px 18px;border-radius:14px;border:1px solid rgba(203,176,244,.28);background:radial-gradient(90% 140% at 100% 0%,rgba(155,120,255,.24),rgba(0,0,0,0) 60%),#17141f}
+.pjoin-kicker{margin:0 0 4px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#cbb0f4}
+.pjoin-line{margin:0 0 12px;font-size:14.5px;line-height:1.5;color:var(--text)}
+.pjoin h2{margin:0 0 6px;font-family:ui-serif,'Newsreader',Georgia,serif;font-weight:500;font-size:24px}
+.pjoin-locked p:not(.pjoin-kicker){margin:0 0 14px;font-size:14px;line-height:1.5;color:var(--muted)}
+.pjoin-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pjoin-cta{height:40px;padding:0 18px;border:0;border-radius:999px;background:#cbb0f4;color:#1a1226;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.pjoin-cta:hover{filter:brightness(1.06)}
+.pjoin-link{height:40px;padding:0 12px;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.pjoin-link:hover{color:var(--text)}
+.pjoin-inline{padding:0;border:0;background:none;color:#cbb0f4;font:inherit;font-weight:600;cursor:pointer}
+.auth-join-reason{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:rgba(155,120,255,.14);color:#d9c6fa;font-size:13px;font-weight:600}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
   <div class="tl-modal-shell" style="max-width:360px;">
     <button class="tl-modal-close" onclick="closeAuthModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="4" y1="4" x2="20" y2="20"/><line x1="20" y1="4" x2="4" y2="20"/></svg></button>
+    <p id="auth-join-reason" class="auth-join-reason" hidden></p>
     <div id="auth-modal-title" class="tl-modal-title" style="margin-bottom:4px;">Sign in</div>
     <div id="auth-modal-sub" style="font-size:13px;color:var(--muted);margin-bottom:18px;">Welcome back.</div>
     <div id="auth-modal-error" class="tl-modal-error" style="display:none;"></div>
