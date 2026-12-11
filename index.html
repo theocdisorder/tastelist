@@ -4904,7 +4904,6 @@ async function landingArtistArtFallback(imgEl, artistName) {
           <button id="edit-location-btn" onclick="editBio()" style="display:none;box-sizing:border-box;width:20px;height:20px;padding:0;align-items:center;justify-content:center;border-radius:50%;background:var(--surface2);border:1px solid var(--border);color:var(--muted);font-size:10px;line-height:1;cursor:pointer;flex-shrink:0;">✎</button>
         </div>
         <div class="profile-meta-row"><div id="profile-follow-stats" class="profile-follow-stats" aria-live="polite"></div><span id="taste-match-chip" class="tmh-chip-slot"></span></div>
-        <p class="profile-tagline">The arts and culture that shaped me</p>
       </div>
       <div id="profile-link-banner" class="profile-header-actions"></div>
     </div>
@@ -4945,13 +4944,13 @@ async function landingArtistArtFallback(imgEl, artistName) {
     <!-- What's Happening: a compact What's Next strip, then the What's New feed at a readable width. -->
     <div class="whatsnew-rec-grid happening">
       <div class="ed-panel happening-now" id="happening-now" hidden>
-        <div class="ed-head"><h2 class="ed-title">Currently into <span class="ed-sub" id="happening-now-sub">What I’m consuming right now</span></h2><div id="happening-now-controls"></div></div>
+        <div class="ed-head"><h2 class="ed-title">Currently into <span class="ed-sub" id="happening-now-sub" hidden></span></h2><div id="happening-now-controls"></div></div>
         <div id="currently-into"></div>
       </div>
 
       <div class="ed-panel happening-new" id="happening-new">
         <div class="ed-head">
-          <h2 class="ed-title">What’s New <span class="ed-sub" id="happening-new-sub">What I’ve watched, read, or listened to lately</span></h2>
+          <h2 class="ed-title">What’s New <span class="ed-sub" id="happening-new-sub" hidden></span></h2>
           <div id="activity-feed-controls"></div>
         </div>
         <div id="activity-feed-utility" class="happening-utility"></div>
@@ -9480,8 +9479,8 @@ function updateProfileHeaderAndBanner() {
   const locationEl = document.getElementById('profile-card-location');
   if (locationEl && viewedProfile) {
     if (viewedProfile.bio) locationEl.textContent = viewedProfile.bio;
-    else if (isOwnProfile) locationEl.textContent = 'Add your location';
-    else locationEl.textContent = '';
+    else locationEl.textContent = '';   // nothing written: show nothing (it can be added in Edit profile)
+    locationEl.hidden = !viewedProfile.bio;
   }
   const locationBtn = document.getElementById('edit-location-btn');
   if (locationBtn) locationBtn.style.display = isOwnProfile ? 'inline-flex' : 'none';
@@ -9495,10 +9494,12 @@ function updateProfileHeaderAndBanner() {
     const link = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(viewedProfile.username)}`;
     const isPublic = viewedProfile.is_public !== false;
     // Edit is the main action, Share secondary, and visibility a quiet toggle beside them.
-    banner.innerHTML = `<div class="profile-actions">
-      <button type="button" class="profile-control is-primary" onclick="openProfileEditor()">Edit profile</button>
-      <button type="button" class="profile-control" onclick="copyProfileLink(this, this.dataset.link)" data-link="${esc(link)}">Share</button>
-      <button type="button" class="profile-privacy" onclick="toggleProfilePrivacy()" aria-label="${isPublic ? 'Public profile. Make private' : 'Private profile. Make public'}" title="${isPublic ? 'Anyone can see your profile — click to make it private' : 'Only approved followers can see your profile — click to make it public'}"><span aria-hidden="true">${isPublic ? '🌐' : '🔒'}</span>${isPublic ? 'Public' : 'Private'}</button>
+    // Management controls stay quiet: outlined Edit, a share icon, and visibility tucked into ⋯.
+    const lockSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${isPublic ? '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' : '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'}</svg>`;
+    banner.innerHTML = `<div class="profile-actions pa-quiet">
+      <button type="button" class="pa-edit" onclick="openProfileEditor()">Edit profile</button>
+      <button type="button" class="pa-icon" onclick="copyProfileLink(this, this.dataset.link)" data-link="${esc(link)}" aria-label="Share profile" title="Share profile"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4.5 20 11l-7 6.5V14c-5 0-8 1.5-10 5 .5-5.5 3.5-9.5 10-10.5z"/></svg></button>
+      ${fpMoreHtml(`<p class="pa-vis-note">${isPublic ? 'Public profile: anyone can see it' : 'Private profile: only approved followers can see it'}</p><button type="button" class="list-icon-control" onclick="toggleProfilePrivacy()" aria-label="${isPublic ? 'Make profile private' : 'Make profile public'}">${lockSvg}</button>`)}
     </div>`;
   } else if (!isOwnProfile && viewedProfile) {
     // Someone else's profile: the header already says whose it is, so the only action is Follow.
@@ -9769,6 +9770,7 @@ async function editDisplayName() {
 
 function copyProfileLink(btn, link) {
   navigator.clipboard.writeText(link).then(() => {
+    if (btn.classList.contains('pa-icon')) { showToast('Profile link copied'); return; }   // icon button: keep its icon
     const original = btn.textContent;
     btn.textContent = 'Copied!';
     setTimeout(() => { btn.textContent = original; }, 1500);
@@ -15482,6 +15484,7 @@ function setTopView(view) {
   if (view === currentTopView) return;
   currentTopView = view;
   document.body.classList.toggle('feed-view', view === 'feed');
+  document.body.classList.toggle('profile-view', view === 'profile');
   const onboardingEl = document.getElementById('view-onboarding-container');
   if (onboardingEl) onboardingEl.style.display = view === 'onboarding' ? '' : 'none';
   document.body.classList.toggle('ob-active', view === 'onboarding');
@@ -19419,10 +19422,10 @@ async function initActivityEngagement() {
     (commentRows || []).forEach(row => { counts[row.target_id] = (counts[row.target_id] || 0) + 1; });
     ids.forEach(id => {
       const key = engagementKey('activity_feed', id);
-      // Only stash the count; the full comment list loads lazily when the modal opens.
       if (!COMMENT_CACHE[key]) COMMENT_CACHE[key] = { count: counts[id] || 0, items: undefined };
     });
     refreshActivityFeeds();
+    setTimeout(() => prefetchPostComments(ids), 400);   // comments ready before anyone taps
   } catch (e) { console.error('Failed to load likes/comments:', e); }
 }
 
@@ -19660,8 +19663,15 @@ function commentRowToItem(row) {
   };
 }
 let commentsHaveEditedAt = null;   // null until the first load tells us whether comments.edited_at exists
-async function loadComments(targetType, targetId) {
-  if (!sb || !targetId) return [];
+const COMMENT_LOADS = new Map();   // thread → its in-flight load, so taps and prefetches share one request
+function loadComments(targetType, targetId) {
+  if (!sb || !targetId) return Promise.resolve([]);
+  const key = engagementKey(targetType, targetId);
+  if (COMMENT_LOADS.has(key)) return COMMENT_LOADS.get(key);
+  const p = loadCommentsNow(targetType, targetId).finally(() => COMMENT_LOADS.delete(key));
+  COMMENT_LOADS.set(key, p); return p;
+}
+async function loadCommentsNow(targetType, targetId) {
   try {
     const q = cols => sb.from('comments').select(cols).eq('target_type', targetType).eq('target_id', targetId).order('created_at', { ascending: true });
     const base = 'id, user_id, body, attachment, created_at, profiles(username, display_name, avatar_url)';
@@ -19670,8 +19680,9 @@ async function loadComments(targetType, targetId) {
     else if (!error) commentsHaveEditedAt = true;
     if (error || !data) return [];
     const items = data.map(commentRowToItem);
-    await loadCommentReactions(items.map(c => c.id));
     COMMENT_CACHE[engagementKey(targetType, targetId)] = { count: items.length, items };
+    // Show the comments now; their reactions fill in a moment later.
+    loadCommentReactions(items.map(c => c.id)).then(() => refreshCommentReactionBadges(items));
     return items;
   } catch (e) {
     console.error('Failed to load comments:', e);
@@ -19679,6 +19690,51 @@ async function loadComments(targetType, targetId) {
   }
 }
 
+
+function refreshCommentReactionBadges(items) {
+  (items || []).forEach(c => { const el = document.getElementById(`comment-react-${c.id}`); if (el) el.innerHTML = reactionBadgeHtml('comment', c.id); });
+}
+// Load the comments of posts on screen ahead of time, in one request, so opening them is instant.
+// Posts the server says have no comments open straight to "No comments yet".
+async function prefetchPostComments(ids) {
+  if (!sb || !ids?.length) return;
+  const want = [], zero = [];
+  ids.forEach(id => { const c = COMMENT_CACHE[engagementKey('activity_feed', id)]; if (!c || c.items !== undefined) return; (c.count > 0 ? want : zero).push(id); });
+  zero.forEach(id => { COMMENT_CACHE[engagementKey('activity_feed', id)].items = []; });
+  const batch = want.slice(0, 40); if (!batch.length) return;
+  try {
+    const base = 'id, user_id, body, attachment, created_at, target_id, profiles(username, display_name, avatar_url)';
+    let { data, error } = await sb.from('comments').select(commentsHaveEditedAt !== false ? base + ', edited_at' : base).eq('target_type', 'activity_feed').in('target_id', batch).order('created_at', { ascending: true });
+    if (error && /edited_at/.test(error.message || '')) { commentsHaveEditedAt = false; ({ data, error } = await sb.from('comments').select(base).eq('target_type', 'activity_feed').in('target_id', batch).order('created_at', { ascending: true })); }
+    if (error || !data) return;
+    const by = {}; data.forEach(r => { (by[r.target_id] = by[r.target_id] || []).push(commentRowToItem(r)); });
+    const all = [];
+    batch.forEach(id => { const key = engagementKey('activity_feed', id); if (COMMENT_CACHE[key]?.items !== undefined) return; const items = by[id] || []; COMMENT_CACHE[key] = { count: items.length, items }; all.push(...items); });
+    if (all.length) loadCommentReactions(all.map(c => c.id)).then(() => refreshCommentReactionBadges(all));
+  } catch (_) {}
+}
+// Open a comments panel: cached comments show at once; a fresh copy loads quietly and only replaces the
+// list if something changed (never while you're typing a comment).
+function showCommentsPanel(el, targetType, targetId, stillOpen) {
+  const key = engagementKey(targetType, targetId);
+  el.innerHTML = commentsSectionHtml(targetType, targetId);
+  const before = (COMMENT_CACHE[key]?.items || []).map(c => c.id + ':' + (c.editedAt || c.edited_at || '')).join(',');
+  const hadItems = COMMENT_CACHE[key]?.items !== undefined;
+  loadComments(targetType, targetId).then(items => {
+    if (!stillOpen()) return;
+    const after = (items || []).map(c => c.id + ':' + (c.editedAt || c.edited_at || '')).join(',');
+    if (hadItems && after === before) return;
+    const box = el.querySelector('textarea, input[type="text"]');
+    if (box && (document.activeElement === box || box.value)) return;
+    el.innerHTML = commentsSectionHtml(targetType, targetId);
+  });
+}
+// Start loading as soon as a finger touches the Comments button, before the tap completes.
+document.addEventListener('pointerdown', e => {
+  const btn = e.target.closest?.('.feed-comment-btn'); if (!btn) return;
+  const id = btn.closest('[data-post-id]')?.dataset.postId;
+  if (id && COMMENT_CACHE[engagementKey('activity_feed', id)]?.items === undefined) loadComments('activity_feed', id);
+}, { passive: true });
 function resizeCommentInput(el) {
  if (!el) return;
  el.style.height = 'auto';
@@ -20238,13 +20294,11 @@ async function toggleInlineComments(targetType, targetId) {
   if (!el) return;
   if (el.style.display === 'block') { el.style.display = 'none'; return; }
   el.style.display = 'block';
-  el.innerHTML = commentsSectionHtml(targetType, targetId);
-  if (!COMMENT_CACHE[engagementKey(targetType, targetId)]?.items) {
-    await loadComments(targetType, targetId);
-    el.innerHTML = commentsSectionHtml(targetType, targetId);
+  showCommentsPanel(el, targetType, targetId, () => el.style.display === 'block');
+  loadComments(targetType, targetId).then(() => {
     const badgeEl = document.getElementById(`inline-engage-${targetType}-${targetId}`);
     if (badgeEl) badgeEl.innerHTML = inlineEngagementBadgeHtml(targetType, targetId);
-  }
+  });
 }
 
 // Single place every like/comment action refreshes through, regardless of which surface it
@@ -20284,12 +20338,7 @@ function toggleProfileCardComments(itemId) {
   }
   openProfileCommentPanels.add(itemId);
   el.style.display = 'block';
-  el.innerHTML = commentsSectionHtml('activity_feed', itemId);
-  if (!COMMENT_CACHE[engagementKey('activity_feed', itemId)]?.items) {
-    loadComments('activity_feed', itemId).then(() => {
-      if (openProfileCommentPanels.has(itemId)) el.innerHTML = commentsSectionHtml('activity_feed', itemId);
-    });
-  }
+  showCommentsPanel(el, 'activity_feed', itemId, () => openProfileCommentPanels.has(itemId));
 }
 
 function activityCardHtml(item, globalIndex) {
@@ -21582,7 +21631,7 @@ function ciArtHtml(it, cls = '') {
 }
 function ciLabelHtml(status, upper = false) {
   const st = CI_STATUS[status]; if (!st) return '';
-  return `<span class="ci-label" style="--sc:${st.color}">${badgeIcon(st.icon, 11)}${upper ? st.upper : st.label}</span>`;
+  return `<span class="ci-label ci-label--${status}" style="--sc:${st.color}">${badgeIcon(st.icon, 11)}${upper ? st.upper : st.label}</span>`;
 }
 
 // ── Live list (profile) ──
@@ -22466,6 +22515,7 @@ async function initFeedEngagement(rows) {
       if (!COMMENT_CACHE[key]) COMMENT_CACHE[key] = { count: counts[id] || 0, items: undefined };
     });
     renderPublicFeed(feedRows, feedMode, feedHasMore);
+    setTimeout(() => prefetchPostComments(ids), 400);   // comments ready before anyone taps
   } catch (e) { console.error('Failed to load feed engagement:', e); }
 }
 
@@ -22777,11 +22827,12 @@ function publicActivityCardHtml(row,profile=false) {
   const editableLegacy=!row._editableStatus&&row.type!=='list'&&!row._mosaicArt&&!!row.id;
   const ownerControls=(row._editableStatus||editableLegacy)&&row.user_id===currentUser?.id&&(!profile||activityEditMode)?`<div class="status-card-controls" onclick="event.stopPropagation()"><button type="button" class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="${row._editableStatus?'editFeedTextPost':'editActivityPost'}('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button type="button" class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>`:'';
   const wnHtml = activityWhatsNextHtml(row);
-  const feedOwner = !profile && ownerControls ? fpMoreHtml(ownerControls.replace(/^<div class="status-card-controls"[^>]*>/, '').replace(/<\/div>$/, '')) : '';
+  const ownerMenu = ownerControls ? fpMoreHtml(ownerControls.replace(/^<div class="status-card-controls"[^>]*>/, '').replace(/<\/div>$/, '')) : '';
+  const feedOwner = !profile ? ownerMenu : '';
   return `<div class="activity-card${hasArt ? '' : ' no-art'}${profile || row.type === 'list' ? '' : ' fp'}" data-post-id="${esc(String(row.id||''))}" style="position:relative;background:var(--surface2);border:1px solid var(--border);">
     ${hasArt ? activityArtWrap(ART_SRC, art + wnCorner(wnHtml)) : ''}
     <div class="activity-card-body">
-      ${profile ? ownerControls : ''}
+      ${profile && ownerMenu ? `<div class="pc-more">${ownerMenu}</div>` : ''}
       ${profile ? `<h3 class="activity-title"${ownerControls?' style="padding-right:84px;"':''}><button type="button" class="activity-summary-title" onclick="event.stopPropagation();openFeedItemSummary('${jsStr(String(row.id))}')">${esc(row.label)}</button></h3>
       <div class="activity-meta">${row.sub ? `<span style="color:${meta.color}">${row._editableStatus ? esc(row.sub) : postSubHtml(row, row.sub)}</span>` : ''}${row.sub && row.activity_date ? '<span aria-hidden="true">·</span>' : ''}${row.activity_date ? `<span>${shortActivityDate(postedDateOf(row))}</span>` : ''}${consumedOnHtml(row) ? `<span aria-hidden="true">·</span>${consumedOnHtml(row)}` : ''}${privateBadgeHtml(row)}</div>` : `
       <div class="activity-byline fp-head">${profileAvatarHtml({...row.profiles,id:row.profiles?.id||row.user_id},38)}<div class="fp-who">
@@ -22822,12 +22873,7 @@ function toggleFeedComments(targetId) {
   }
   openFeedCommentPanels.add(targetId);
   el.style.display = 'block';
-  el.innerHTML = commentsSectionHtml('activity_feed', targetId);
-  if (!COMMENT_CACHE[engagementKey('activity_feed', targetId)]?.items) {
-    loadComments('activity_feed', targetId).then(() => {
-      if (openFeedCommentPanels.has(targetId)) el.innerHTML = commentsSectionHtml('activity_feed', targetId);
-    });
-  }
+  showCommentsPanel(el, 'activity_feed', targetId, () => openFeedCommentPanels.has(targetId));
 }
 
 function renderPublicFeed(rows, mode, hasMore) {
@@ -26501,6 +26547,86 @@ body.feed-view .fp .fp-sub a { color:inherit; }
 body.feed-view .fp header > .fp-more, body.feed-view .fp .fp-head > .fp-more { display:block !important; margin:0 0 0 auto !important; flex:0 0 auto !important; width:auto !important; align-self:center !important; }
 body.feed-view .feed-heading-row { padding-top:16px !important; }
 @media (max-width:768px) { body.feed-view .feed-heading-row { padding-top:10px !important; margin-bottom:8px !important; } body.feed-view .fc-unified { padding:6px 12px 2px; margin-bottom:12px; } body.feed-view .fc-unified .fc-actions-row { margin-top:2px; } }
+
+/* ═══ Profile: a curated personal homepage (profile view only) ═══ */
+body.profile-view { --bg:#101012; --text:#F5EBDD; --muted:#A6A3AA; background:#101012; }
+/* Header: photo centered beside name, bio (if written), then counts */
+body.profile-view .profile-identity { align-items:center !important; }
+body.profile-view #profile-card-name { font-size:24px !important; font-weight:600 !important; letter-spacing:-.01em; color:#F5EBDD !important; overflow-wrap:anywhere; }
+body.profile-view #profile-card-location { font-size:14px !important; line-height:1.45; color:#A6A3AA !important; overflow-wrap:anywhere; }
+body.profile-view #profile-card-location[hidden] { display:none !important; }
+body.profile-view #profile-card-location:empty { display:none !important; }
+body.profile-view #edit-name-btn, body.profile-view #edit-location-btn { display:none !important; }
+body.profile-view .profile-meta-row { margin-top:4px; }
+body.profile-view .profile-follow-stats { font-size:13px !important; color:#A6A3AA !important; gap:4px 6px; min-height:0; }
+body.profile-view .profile-follow-stats strong, body.profile-view .profile-follow-stats b { color:#F5EBDD; font-weight:600; }
+/* Owner actions: quiet and grouped */
+.profile-actions.pa-quiet { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; }
+.pa-edit { height:34px; padding:0 14px; border-radius:999px; border:1px solid rgba(245,235,221,.22); background:none; color:#F5EBDD; font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.pa-edit:hover { border-color:rgba(245,235,221,.4); background:rgba(255,255,255,.04); }
+.pa-icon { position:relative; display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; padding:0; border-radius:50%; border:1px solid rgba(245,235,221,.22); background:none; color:#F5EBDD; cursor:pointer; }
+.pa-icon::after { content:""; position:absolute; inset:-5px; }
+.pa-icon:hover { border-color:rgba(245,235,221,.4); background:rgba(255,255,255,.04); }
+.pa-edit:focus-visible, .pa-icon:focus-visible { outline:2px solid #C4A5FA; outline-offset:2px; }
+.pa-quiet .fp-more { margin:0 !important; }
+.pa-quiet .fp-more-btn { margin:0; width:34px; height:34px; border:1px solid rgba(245,235,221,.22); }
+.pa-quiet .fp-more-menu { min-width:240px; }
+.pa-vis-note { margin:4px 10px 6px; font-size:12.5px; line-height:1.4; color:#A6A3AA; }
+/* Tabs */
+body.profile-view #tab-nav { border-bottom:1px solid #2B2B30; }
+body.profile-view #tab-nav .tab-btn { letter-spacing:0 !important; text-transform:none !important; font-weight:500; color:#A6A3AA; }
+body.profile-view #tab-nav .tab-btn:hover { color:#F5EBDD; }
+body.profile-view #tab-nav .tab-btn.active { color:#F5EBDD !important; font-weight:600; border-bottom-color:#C4A5FA !important; }
+body.profile-view #profile-header + .tab-nav { margin-top:12px !important; }
+/* Sections: serif heading, compact lavender action, no explanatory subtitles */
+body.profile-view #tab-profile > div { padding-top:24px !important; }
+body.profile-view #tab-profile .ed-sub { display:none !important; }
+body.profile-view #tab-profile .ed-panel { margin-bottom:0 !important; }
+body.profile-view #tab-profile .whatsnew-rec-grid.happening { gap:32px !important; }
+body.profile-view #tab-profile .ed-head { display:flex !important; align-items:center !important; justify-content:space-between; gap:12px; margin-bottom:12px !important; }
+body.profile-view #tab-profile .ed-head .ed-title { margin:0 !important; }
+body.profile-view #tab-profile .ed-head .ed-primary { min-height:36px !important; height:auto !important; padding:6px 2px 6px 8px !important; border:0 !important; border-radius:8px !important; background:none !important; box-shadow:none !important;
+  color:#C4A5FA !important; font-size:14px !important; font-weight:600 !important; gap:5px !important; }
+body.profile-view #tab-profile .ed-head .ed-primary:hover { color:#d8c4fc !important; background:rgba(196,165,250,.08) !important; }
+body.profile-view #tab-profile .ed-head .ed-primary svg { width:14px; height:14px; }
+/* Currently into: artwork first, natural shapes, one height */
+body.profile-view #happening-now .ci-gallery-row { gap:14px; }
+body.profile-view #happening-now .ci-g-art { border-radius:7px; }
+body.profile-view #happening-now .ci-g-item strong { font-weight:500; font-size:13.5px; color:#F5EBDD; }
+body.profile-view #happening-now .ci-g-item small { font-size:12px; color:#A6A3AA; }
+body.profile-view #happening-now .ci-g-item .ci-label { font-size:10px; letter-spacing:.07em; }
+body.profile-view #happening-now .ci-label--watching { --sc:#D9938B !important; }
+body.profile-view #happening-now .ci-label--reading { --sc:#83BA9B !important; }
+body.profile-view #happening-now .ci-label--listening { --sc:#B99AEC !important; }
+@media (min-width:769px) {
+  body.profile-view #happening-now .ci-g-item { flex-basis:120px; width:120px; }
+  body.profile-view #happening-now .ci-g-item.is-square { flex-basis:180px; width:180px; }
+  body.profile-view #happening-now .ci-g-art { height:180px; }
+}
+@media (min-width:1024px) {
+  body.profile-view #happening-now .ci-g-item { flex-basis:148px; width:148px; }
+  body.profile-view #happening-now .ci-g-item.is-square { flex-basis:222px; width:222px; }
+  body.profile-view #happening-now .ci-g-art { height:222px; }
+}
+/* What's New keeps its cards; edit and delete live in ⋯ */
+body.profile-view #profile-feed .activity-card-body { position:relative; }
+body.profile-view #profile-feed .pc-more { position:absolute; top:10px; right:10px; z-index:4; }
+body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgba(16,16,18,.55); }
+/* Phones */
+@media (max-width:768px) {
+  body.profile-view #tab-profile > div { padding:20px 16px 3rem !important; }
+  body.profile-view #profile-header { padding-left:16px !important; padding-right:16px !important; }
+  body.profile-view #tab-nav { padding-left:16px !important; padding-right:16px !important; }
+  body.profile-view #profile-card-name { font-size:22px !important; }
+  body.profile-view #tab-profile .whatsnew-rec-grid.happening { gap:28px !important; }
+}
+/* Owner actions sit with the name, not off at the far edge */
+@media (min-width:769px) { body.profile-view .profile-header:not(.is-visitor) .profile-header-actions { grid-column:2 !important; grid-row:2 !important; justify-self:start; align-self:start; margin-top:-2px; } }
+/* Tile edit/remove controls: smaller and quieter on touch screens */
+@media (hover:none),(pointer:coarse) { body.profile-view #happening-now .ci-g-actions { opacity:.85; top:5px; right:5px; gap:4px; }
+  body.profile-view #happening-now .ci-g-actions button { width:20px !important; height:20px !important; min-width:20px !important; min-height:20px !important; background:rgba(16,16,18,.55) !important; position:relative; }
+  body.profile-view #happening-now .ci-g-actions button::after { content:""; position:absolute; inset:-6px; }
+  body.profile-view #happening-now .ci-g-actions button svg { width:10px !important; height:10px !important; } }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
