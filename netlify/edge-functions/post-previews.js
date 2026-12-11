@@ -103,9 +103,10 @@ function previewFor(row, url) {
   }
   // Like X: the post's own words go in the title, since iMessage and Facebook show only the title.
   const subject = ci.kind === 'currently_into' ? 'Currently into' : about;
-  const title = note
-    ? `${who} on TasteList: “${clip(note, 180)}”`
-    : subject ? `${who} on TasteList: ${subject}` : `${who} on TasteList`;
+  // "Aditi's take on The Rehearsal: “her words…”" (iMessage and Facebook show only the title).
+  const subjectTitle = ci.kind === 'currently_into' ? '' : String(subject || '').replace(/:\s*Season\s+\d+.*$/i, '');
+  const lead = ci.kind === 'currently_into' ? `What ${who}’s into right now` : subjectTitle ? `${who}’s take on ${subjectTitle}` : `${who} on TasteList`;
+  const title = note ? `${lead}: “${clip(note, 160)}”` : lead;
   // Her full words go in the description too: apps with room (Facebook, WhatsApp, Slack) show more of them.
   const description = note ? clip(hideSpoilers(row.note), 300) : clip(fallback, 220);
   return {
