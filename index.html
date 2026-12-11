@@ -6807,11 +6807,12 @@ function mediaPreviewParts(p,url){
   return {title:usableLinkTitle(title),creator,site,image:/^https:\/\//.test(p.image||'')?p.image:''};
 }
 async function enhanceMediaLinks(root=document){
-  const links=[...root.querySelectorAll('.activity-note a.text-link:not([data-mp]), .activity-note-inline a.text-link:not([data-mp]), .feed-post-body a.text-link:not([data-mp]), .tl-comment-body a.text-link:not([data-mp])')];
+  const links=[...root.querySelectorAll('.activity-note a.text-link:not([data-mp]), .activity-note-inline a.text-link:not([data-mp]), .feed-post-body a.text-link:not([data-mp]), .tl-comment-body a.text-link:not([data-mp]), .cmx-body a.text-link:not([data-mp])')];
   for(const a of links){
     a.dataset.mp='1';
+    if(a.closest('.spoiler'))continue;   // never preview a link inside a spoiler: the card would give it away
     const url=a.dataset.url||a.href,host=mediaLinkHost(url);if(!host)continue;
-    const body=a.closest('.activity-note, .activity-note-inline, .feed-post-body, .tl-comment-body');if(!body)continue;
+    const body=a.closest('.activity-note, .activity-note-inline, .feed-post-body, .tl-comment-body, .cmx-body');if(!body)continue;
     if(body.parentElement?.querySelectorAll(':scope > .media-preview').length>=2)continue;   // two previews per post at most
     fetchLinkPreview(url).then(p=>{
       if(!p||!a.isConnected)return;
@@ -26360,6 +26361,7 @@ html body .post-foot.post-foot.post-foot .reaction-others+.reaction-badge-btn{ma
 .yr-wall-tile .yr-ctile-name{font-size:17px}
 @media (max-width:640px){.yr-wall{--gap:8px;max-width:calc(var(--cm) * 160px + (var(--cm) - 1) * var(--gap))}.yr-wall-tile{flex-basis:calc((100% - (var(--cm) - 1) * var(--gap)) / var(--cm));border-radius:10px}.yr-wall-tile .yr-ctile-name{font-size:13px}}
 @media (prefers-reduced-motion:reduce){.yr-wall-tile{transition:none}}
+.cmx-body + .media-preview{margin-top:8px;margin-bottom:2px}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
