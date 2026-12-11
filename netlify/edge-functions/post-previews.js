@@ -84,18 +84,16 @@ function previewFor(row, url) {
   return {
     title: clip(title, 200),
     description,
-    ...smallImage(/^https:\/\//.test(image) ? image : (row.profiles?.avatar_url || '')),
+    ...sharpImage(/^https:\/\//.test(image) ? image : (row.profiles?.avatar_url || '')),
     url: url.toString(),
   };
 }
 
-// A small picture makes apps use their compact layout: a thumbnail beside more lines of text,
-// instead of a big picture with one line of text under it.
-function smallImage(src) {
+// Sharp artwork: ask TMDB and Deezer for a large size (iMessage shows the picture full width).
+function sharpImage(src) {
   if (!src) return { image: DEFAULT_IMAGE, size: null };
-  if (/image\.tmdb\.org\/t\/p\/[a-z0-9]+\//.test(src)) return { image: src.replace(/\/t\/p\/[a-z0-9]+\//, '/t/p/w185/'), size: [185, 278] };
-  if (/dzcdn\.net\/.*\/\d+x\d+/.test(src)) return { image: src.replace(/\/\d+x\d+(-[^/]*)?(\.\w+)$/, '/250x250$1$2'), size: [250, 250] };
-  if (/books\.google|googleusercontent\.com\/books/.test(src)) return { image: src.replace(/zoom=\d/, 'zoom=1'), size: null };
+  if (/image\.tmdb\.org\/t\/p\/[a-z0-9]+\//.test(src)) return { image: src.replace(/\/t\/p\/[a-z0-9]+\//, '/t/p/w780/'), size: null };
+  if (/dzcdn\.net\/.*\/\d+x\d+/.test(src)) return { image: src.replace(/\/\d+x\d+(-[^/]*)?(\.\w+)$/, '/1000x1000$1$2'), size: [1000, 1000] };
   return { image: src, size: null };
 }
 
@@ -115,11 +113,11 @@ function withPreviewTags(html, p) {
   set('property', 'og:url', p.url);
   set('property', 'og:image', p.image);
   set('property', 'og:image:alt', p.title);
-  set('name', 'twitter:card', 'summary');
+  set('name', 'twitter:card', 'summary_large_image');
   set('name', 'twitter:title', p.title);
   set('name', 'twitter:description', p.description);
   set('name', 'twitter:image', p.image);
-  // The default image's size doesn't apply to post artwork; give the small size when we know it.
+  // The default image's size doesn't apply to post artwork; give the real size when we know it.
   html = html.replace(/<meta\s+property="og:image:(width|height)"\s+content="[^"]*"\s*\/?>\n?/gi, '');
   if (p.size) { set('property', 'og:image:width', String(p.size[0])); set('property', 'og:image:height', String(p.size[1])); }
   return html;
