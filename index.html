@@ -22140,8 +22140,9 @@ function ciSumComments() {
   const box = document.getElementById('activity-summary-content'), t = ciSumTarget;
   if (!box || !t || box.querySelector('.ci-sum-comments')) return;
   const wrap = document.createElement('div'); wrap.className = 'ci-sum-comments';
+  // The heart sits with the title's links, above the comments (same inset as the rest of the window).
   const like = document.createElement('div'); like.className = 'ci-sum-like'; like.dataset.fsReact = t.id;
-  like.innerHTML = reactionBadgeHtml('currently_into', t.id); wrap.appendChild(like);
+  like.innerHTML = reactionBadgeHtml('currently_into', t.id); if (box.querySelector('.stream-links')) like.style.marginTop = '0'; box.appendChild(like);
   const panel = document.createElement('div'); panel.id = `inline-comments-currently_into-${t.id}`; panel.style.display = 'block';
   wrap.appendChild(panel); box.appendChild(wrap);
   showCommentsPanel(panel, 'currently_into', t.id, () => ciSumTarget?.id === t.id && panel.isConnected);
@@ -27496,7 +27497,9 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-g-cbadge[hidden] { display:none; }
 .ci-g-cbadge svg { width:12px; height:12px; }
 .ci-g-cbadge b + svg { margin-left:4px; }
-.ci-sum-like { display:flex; align-items:center; margin:0 0 10px; color:var(--muted); }
+.ci-sum-like { display:flex; align-items:center; padding:0 20px 16px; margin-top:-18px; color:var(--muted); }
+.ci-sum-like .reaction-badge-btn, .ci-sum-like .reaction-summary-btn { min-width:0 !important; min-height:0 !important; padding:4px 2px !important; position:relative; }
+.ci-sum-like .reaction-badge-btn::after, .ci-sum-like .reaction-summary-btn::after { content:""; position:absolute; inset:-10px -6px; }
 .ci-g-cbadge b { font-weight:600; }
  #friend-invite-dialog, #invite-existing-dialog { width:min(480px,calc(100% - 24px)); max-height:92dvh; overflow:auto; background:#16161a; color:#F5EBDD; border:1px solid rgba(255,255,255,.08); border-radius:20px; padding:22px; }
 #friend-invite-dialog::backdrop, #invite-existing-dialog::backdrop { background:rgba(0,0,0,.65); }
@@ -27587,7 +27590,7 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
   .il-cta { width:100%; }
 }
 .landing-invite-card .tl-avatar, .landing-invite-card img { flex-shrink:0; }
-.ci-sum-comments { margin-top:18px; padding-top:14px; border-top:1px solid var(--border); text-align:left; }
+.ci-sum-comments { margin-top:0; padding-top:0; text-align:left; }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
