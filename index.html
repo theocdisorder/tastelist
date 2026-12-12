@@ -22798,7 +22798,7 @@ async function loadFeedStatuses(followedIds, newestPostTime, oldestPostTime, isF
     const { data, error } = await q;
     if (error) return;
     feedStatusFloor = lower || feedStatusFloor;
-    let rows = (data || []).filter(r => r.item?.title && r.started_at);
+    let rows = (data || []).filter(r => r.item?.title && r.started_at && !r.item.feed_hidden);
     // Skip titles already announced in a "Currently into" post the person wrote around the same time.
     const posted = feedRows.filter(p => p.catalog_item?.kind === 'currently_into');
     rows = rows.filter(r => !posted.some(p => p.user_id === r.user_id && Math.abs(new Date(p.created_at) - new Date(r.started_at)) < 24 * 3600e3 &&
@@ -22848,8 +22848,42 @@ function feedStatusHtml(g) {
   const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="Currently into" onscroll="cipSync(this)">${tiles}</div>${nav(-1)}${nav(1)}</div></div>`;
   const r0 = rows[0];
   const foot = single ? `<footer class="post-foot"><span class="fs-act" data-fs-react="${esc(String(r0.id))}">${reactionBadgeHtml('currently_into', r0.id)}</span>${fsCountHtml(r0.id)}</footer>` : '';
-  return `<article class="feed-text-post ci-post fp feed-status-card${single ? ' is-single' : ''}"${single ? ` data-ci-id="${esc(String(r0.id))}"` : ''}><header>${profileAvatarHtml(p, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(p.username || '')}')">${esc(name)}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml({ created_at: new Date(g.t).toISOString() })}</div></header>
+  // Your own updates: hide them from the Feed (they stay in Currently into), or take the title off the list.
+  const ids = rows.map(r => jsStr(String(r.id))).join(',');
+  const eyeOff = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3.2 4.3M6.6 6.6C4.4 8 2.8 10.2 2 12c1 2.5 5 7 10 7 1.6 0 3.1-.4 4.4-1.1"/></svg>';
+  const more = g.user_id === currentUser?.id ? fpMoreHtml(`<button type="button" class="list-icon-control" aria-label="Hide from the Feed" onclick="fsHideFromFeed('${ids}')">${eyeOff}</button>${single ? `<button type="button" class="list-icon-control" aria-label="Delete from Currently into" onclick="fsRemoveFromCi('${jsStr(String(r0.id))}')">${listActionIcon('trash')}</button>` : ''}`) : '';
+  return `<article class="feed-text-post ci-post fp feed-status-card${single ? ' is-single' : ''}"${single ? ` data-ci-id="${esc(String(r0.id))}"` : ''}><header>${profileAvatarHtml(p, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(p.username || '')}')">${esc(name)}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml({ created_at: new Date(g.t).toISOString() })}</div>${more}</header>
     <h3 class="ci-post-heading">Currently into</h3>${gallery}${foot}</article>`;
+}
+function fsDropFromFeed(idList) {
+  const drop = new Set(idList.map(String));
+  feedStatusGroups = feedStatusGroups.map(g => ({ ...g, rows: g.rows.filter(r => !drop.has(String(r.id))) })).filter(g => g.rows.length);
+  renderPublicFeed(feedRows, feedMode, feedHasMore);
+}
+async function fsHideFromFeed(idsCsv) {
+  const ids = String(idsCsv).split(',').filter(Boolean); if (!ids.length || !sb || !currentUser) return;
+  try {
+    for (const id of ids) {
+      const r = FEED_CI_ROWS.get(id); if (!r) continue;
+      const item = { ...(r.item || {}), feed_hidden: true };
+      const { error } = await sb.from('currently_into').update({ item }).eq('id', id).eq('user_id', currentUser.id);
+      if (error) throw error;
+      r.item = item;
+    }
+    fsDropFromFeed(ids);
+    showToast('Hidden from the Feed. It’s still in your Currently into.');
+  } catch (_) { showToast('Couldn’t hide it. Please try again.'); }
+}
+async function fsRemoveFromCi(id) {
+  const r = FEED_CI_ROWS.get(String(id)); if (!r || !sb || !currentUser) return;
+  if (!confirm(`Delete “${r.item?.title || 'this title'}” from your Currently into? It won’t be marked as finished.`)) return;
+  try {
+    const { error } = await sb.from('currently_into').update({ state: 'removed', ended_at: new Date().toISOString() }).eq('id', id).eq('user_id', currentUser.id);
+    if (error) throw error;
+    fsDropFromFeed([id]);
+    if (viewedProfile?.id === currentUser.id && typeof ciRefreshViews === 'function') ciRefreshViews(currentUser.id);
+    showToast('Deleted from Currently into');
+  } catch (_) { showToast('Couldn’t delete it. Please try again.'); }
 }
 function fsRefresh(id) {
   const q = CSS.escape(String(id));
