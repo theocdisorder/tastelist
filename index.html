@@ -22628,20 +22628,7 @@ function ciPostHtml(row, profile = false) {
   // Feed: the automatic heading reads "Currently into"; a heading the person wrote stays as written.
   const ciHeading = String(row.catalog_item?.heading || '').trim();
   const feedControls = !profile && controls ? fpMoreHtml(controls.replace(/^<div class="feed-post-owner">/, '').replace(/<\/div>$/, '')) : '';
-  const footInner = `${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button>${postShareBtnHtml(row)}`;
-  const panelHtml = `<div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div>`;
-  // One title: a status sentence ("Sreya is watching Pluribus.") beside the artwork.
-  if (items.length === 1) {
-    const it = items[0], sk = titleSummaryKey('cip:' + row.id + ':0', it, owner), name = firstNameOnly(who) || who;
-    const header = profile ? `<div class="sx-who"><span class="sx-time">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</span></div>${controls}`
-      : `${profileAvatarHtml(row.profiles, 34)}<div class="sx-who"><button type="button" class="sx-author" onclick="goToProfile('${jsStr(username)}')">${esc(name)}</button><span class="sx-time">${feedTimeHtml(row)}${privateBadgeHtml(row)}</span></div>${feedControls}`;
-    return sxSingleHtml({ cls: 'feed-text-post ci-post' + (profile ? '' : ' fp'), attrs: `data-post-id="${esc(String(row.id || ''))}"`, item: it, status: it.status, name,
-      open: `openFeedItemSummary('${jsStr(sk)}')`, headerHtml: header, coverExtra: wnCorner(ciSaveHtml(it, owner)),
-      noteHtml: row.note ? `<div class="sx-note">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '',
-      engageHtml: `<footer class="post-foot">${footInner}</footer>`,
-      afterHtml: taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null) + panelHtml });
-  }
-  return `<article class="feed-text-post ci-post status-flat sx-multi-post${profile ? '' : ' fp'}" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${privateBadgeHtml(row)}</div>`}${profile ? controls : feedControls}</header>
+  return `<article class="feed-text-post ci-post${profile ? '' : ' fp'}${!profile && items.length === 1 ? ' is-single' : ''}" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${privateBadgeHtml(row)}</div>`}${profile ? controls : feedControls}</header>
     <h3 class="ci-post-heading">${esc(profile ? (ciHeading || CI_DEFAULT_HEADING) : (ciHeading && ciHeading !== CI_DEFAULT_HEADING ? ciHeading : 'Currently into'))}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
     <footer class="post-foot">${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button>${postShareBtnHtml(row)}</footer>
     <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
@@ -22836,38 +22823,6 @@ async function loadFeedStatuses(followedIds, newestPostTime, oldestPostTime, isF
     if (!likes.error) { rowIds.forEach(id => { LIKE_CACHE[engagementKey('currently_into', id)] = emptyLikeState(); }); absorbLikeRows('currently_into', likes.data || []); }
   } catch (_) {}
 }
-// ── Status updates: "Sreya is watching Pluribus." ──
-const SX_COLORS = { watching: '#D9938B', reading: '#83BA9B', listening: '#B99AEC' };
-function sxActivity(it, status) {
-  const k = it?.kind || '';
-  const st = status || (['movie', 'tv'].includes(k) ? 'watching' : ['book', 'author'].includes(k) ? 'reading' : ['song', 'album', 'artist', 'podcast', 'episode'].includes(k) ? 'listening' : '');
-  const phrase = st === 'watching' ? 'is watching' : st === 'reading' ? 'is reading' : st === 'listening' ? 'is listening to' : 'is into';
-  return { st, phrase, color: SX_COLORS[st] || '#C4A5FA' };
-}
-function sxHeadlineHtml(name, it, status, titleOnclick) {
-  const a = sxActivity(it, status), title = String(it?.title || '').trim();
-  const end = /[.!?…]$/.test(title) ? '' : '.';
-  return `<p class="sx-head"><span class="sx-name">${esc(name)}</span> <em class="sx-verb" style="color:${a.color}">${a.phrase}</em> <button type="button" class="sx-title" onclick="event.stopPropagation();${esc(titleOnclick)}">${esc(title)}</button>${end}</p>`;
-}
-function sxCoverHtml(it, onclick, extra = '') {
-  const sq = CI_SQUARE.includes(it?.kind);
-  return `<span class="sx-cover${sq ? ' is-square' : ''}${it?.art ? '' : ' no-art'}" role="button" tabindex="-1" onclick="event.stopPropagation();${esc(onclick)}">${it?.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('no-art');this.remove()">` : ''}<span class="sx-fallback" aria-hidden="true">${esc(it?.title || '')}</span>${extra}</span>`;
-}
-// One-title status update (auto status or a Currently into post): header, artwork beside the
-// conversational headline, optional commentary, quiet metadata, then likes / comments.
-function sxSingleHtml(o) {
-  const it = o.item || {}, meta = [tvPartLabel(it), it.artist || it.author, it.kind === 'tv' || it.kind === 'movie' ? it.year : ''].filter(Boolean).join(' · ');
-  return `<article class="status-flat sx-single${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''}>
-    <header class="sx-top">${o.headerHtml}</header>
-    <div class="sx-main">${sxCoverHtml(it, o.open, o.coverExtra || '')}
-      <div class="sx-text">${sxHeadlineHtml(o.name, it, o.status, o.open)}${o.noteHtml || ''}${meta ? `<p class="sx-meta">${esc(meta)}</p>` : ''}
-        <div class="sx-acts" onclick="event.stopPropagation()">${o.engageHtml}</div></div></div>${o.afterHtml || ''}
-  </article>`;
-}
-function sxFeedHeader(p, name, timeHtml, moreHtml) {
-  return `${profileAvatarHtml(p || {}, 34)}<div class="sx-who"><button type="button" class="sx-author" onclick="event.stopPropagation();goToProfile('${jsStr(p?.username || '')}')">${esc(name)}</button><span class="sx-time">${timeHtml}</span></div>${moreHtml || ''}`;
-}
-
 function fsCoverHtml(r, cls) {
   const it = r.item || {}, sq = CI_SQUARE.includes(it.kind);
   return `<span class="${cls}${sq ? ' is-square' : ''}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="fs-fallback">${esc(it.title || '')}</span></span>`;
@@ -22876,32 +22831,30 @@ function fsCountHtml(id) {
   const n = ciItemCommentCount(id);
   return `<button type="button" class="fs-act fs-comments" aria-label="Comments${n ? `, ${n}` : ''}" onclick="event.stopPropagation();ciOpenItem('${jsStr(String(id))}')">${SL_ICON_COMMENT}<span class="fs-ccount">${n || ''}</span></button>`;
 }
+// Automatic Currently into updates use the same post layout as Currently into posts: post header,
+// "Currently into", and the same artwork tiles (one title sits beside its cover). Each title keeps
+// its own likes and comments (target 'currently_into').
 function feedStatusHtml(g) {
-  const p = g.profile || {}, name = firstNameOnly(p.display_name) || p.username || 'Someone', when = feedTimeLabel({ created_at: new Date(g.t).toISOString() });
-  const who = `<button type="button" class="fs-who" onclick="event.stopPropagation();goToProfile('${jsStr(p.username || '')}')">${profileAvatarHtml(p, 20)}<span>${esc(name)}</span></button><span class="fs-time">${esc(when)}</span>`;
-  if (g.rows.length === 1) {
-    const r = g.rows[0], id = jsStr(String(r.id));
-    return sxSingleHtml({ cls: 'feed-status', attrs: `data-ci-id="${esc(String(r.id))}"`, item: r.item, status: r.status, name,
-      open: `ciOpenItem('${id}')`, headerHtml: sxFeedHeader(p, name, esc(when)),
-      engageHtml: `<span class="fs-act" data-fs-react="${esc(String(r.id))}">${reactionBadgeHtml('currently_into', r.id)}</span>${fsCountHtml(r.id)}` });
-  }
-  const all = g.rows.slice().sort((a, b) => new Date(b.started_at) - new Date(a.started_at)), shown = all.slice(0, 6);
-  const tile = r => { const it = r.item || {}, a = sxActivity(it, r.status), id = jsStr(String(r.id));
-    return `<div class="sx-gitem" data-ci-id="${esc(String(r.id))}">${sxCoverHtml(it, `ciOpenItem('${id}')`)}
-      <span class="sx-glabel" style="color:${a.color}">${esc(CI_STATUS[r.status]?.label || '')}</span>
-      <button type="button" class="sx-gtitle" onclick="ciOpenItem('${id}')">${esc(it.title || '')}</button>
-      <div class="sx-acts sx-gacts"><span class="fs-act" data-fs-react="${esc(String(r.id))}">${reactionBadgeHtml('currently_into', r.id)}</span>${fsCountHtml(r.id)}</div></div>`; };
-  const more = all.length - shown.length;
-  return `<article class="status-flat feed-status sx-multi"><header class="sx-top">${sxFeedHeader(p, name, esc(when))}</header>
-    <h3 class="sx-heading">Currently into</h3>
-    <div class="sx-gallery">${shown.map(tile).join('')}</div>
-    ${more > 0 ? `<button type="button" class="fs-more" onclick="goToProfile('${jsStr(p.username || '')}')">+ ${more} more in ${esc(name)}’s Currently into</button>` : ''}
-  </article>`;
+  const p = g.profile || {}, name = firstNameOnly(p.display_name) || p.username || 'Someone';
+  const owner = { id: g.user_id, name };
+  const rows = g.rows.slice().sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+  const single = rows.length === 1;
+  const tiles = rows.map(r => {
+    const it = r.item || {}, st = CI_STATUS[r.status], col = st?.color || '#8b8b93', meta = ciMeta(it), id = jsStr(String(r.id));
+    const engage = single ? '' : `<div class="cip-engage" onclick="event.stopPropagation()"><span class="fs-act" data-fs-react="${esc(String(r.id))}">${reactionBadgeHtml('currently_into', r.id)}</span>${fsCountHtml(r.id)}</div>`;
+    return `<div class="cip-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem" data-ci-id="${esc(String(r.id))}"><button type="button" class="cip-open" aria-label="About ${esc(it.title || '')}" onclick="ciOpenItem('${id}')"></button><span class="cip-art" style="--sc:${col}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cip-fallback" aria-hidden="true">${esc(it.title || '')}</span>${wnCorner(ciSaveHtml(it, owner))}</span>${st ? `<span class="cip-label" style="--sc:${col}">${badgeIcon(st.icon, 10)}${st.label}</span>` : ''}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small title="${esc(meta)}">${esc(meta)}</small>` : ''}${engage}</div>`;
+  }).join('');
+  const nav = d => `<button type="button" class="cip-nav cip-${d < 0 ? 'prev' : 'next'}" aria-label="Scroll titles ${d < 0 ? 'left' : 'right'}" tabindex="-1" onclick="cipStep(this,${d})"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d < 0 ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}"/></svg></button>`;
+  const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="Currently into" onscroll="cipSync(this)">${tiles}</div>${nav(-1)}${nav(1)}</div></div>`;
+  const r0 = rows[0];
+  const foot = single ? `<footer class="post-foot"><span class="fs-act" data-fs-react="${esc(String(r0.id))}">${reactionBadgeHtml('currently_into', r0.id)}</span>${fsCountHtml(r0.id)}</footer>` : '';
+  return `<article class="feed-text-post ci-post fp feed-status-card${single ? ' is-single' : ''}"${single ? ` data-ci-id="${esc(String(r0.id))}"` : ''}><header>${profileAvatarHtml(p, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(p.username || '')}')">${esc(name)}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml({ created_at: new Date(g.t).toISOString() })}</div></header>
+    <h3 class="ci-post-heading">Currently into</h3>${gallery}${foot}</article>`;
 }
 function fsRefresh(id) {
-  document.querySelectorAll(`.feed-status [data-fs-react="${CSS.escape(String(id))}"]`).forEach(el => { el.innerHTML = reactionBadgeHtml('currently_into', id); });
-  document.querySelectorAll(`.feed-status[data-ci-id="${CSS.escape(String(id))}"] .fs-comments, .sx-gitem[data-ci-id="${CSS.escape(String(id))}"] .fs-comments`).forEach(el => { el.outerHTML = fsCountHtml(id); });
-  document.querySelectorAll(`.fs-gitem[data-ci-id="${CSS.escape(String(id))}"] .fs-gbadge`).forEach(b => { const n = ciItemCommentCount(id); b.hidden = !n; const x = b.querySelector('b'); if (x) x.textContent = n || ''; });
+  const q = CSS.escape(String(id));
+  document.querySelectorAll(`.feed-status-card [data-fs-react="${q}"]`).forEach(el => { el.innerHTML = reactionBadgeHtml('currently_into', id); });
+  document.querySelectorAll(`.feed-status-card[data-ci-id="${q}"] .fs-comments, .feed-status-card .cip-item[data-ci-id="${q}"] .fs-comments`).forEach(el => { el.outerHTML = fsCountHtml(id); });
 }
 
 async function loadPublicFeed() {
@@ -27346,57 +27299,21 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-foot { flex-wrap:wrap; }
 .ci-share-note { width:100%; margin:0 0 8px; font-size:12.5px; color:#A6A3AA; }
 .ci-share-note strong { color:#F5EBDD; font-weight:500; }
- /* Status updates: borderless, on the feed background, separated by hairlines */
-#view-feed-container > div { max-width:780px !important; }
-html body .status-flat.status-flat { background:transparent !important; border:0 !important; border-top:1px solid rgba(255,255,255,.08) !important; border-bottom:1px solid rgba(255,255,255,.08) !important; border-radius:0 !important; box-shadow:none !important; padding:18px 0 !important; margin:0 !important; overflow:visible; }
-html body .status-flat + .status-flat { border-top:0 !important; margin-top:-16px !important; }
-#profile-feed .status-flat + .status-flat, #profile-feed .status-flat { margin-top:0 !important; }
-.status-flat .sx-top { display:flex; align-items:center; gap:10px; margin:0 0 14px; padding:0; }
-.status-flat .sx-top .fp-more, .status-flat .sx-top .feed-post-owner { margin-left:auto; }
-html body .status-flat .sx-top .sx-who { display:flex !important; flex-direction:row !important; align-items:baseline !important; gap:8px; min-width:0; flex:1; }
-html body .status-flat .sx-top .sx-who > * { margin:0 !important; }
-.sx-author { background:none; border:0; padding:0; color:#F5EBDD; font:inherit; font-size:15px; font-weight:600; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.sx-author:hover { text-decoration:underline; text-underline-offset:3px; }
-.sx-time, .sx-time .fp-time { font-size:13px; color:#A6A3AA; }
-.sx-main { display:flex; align-items:flex-start; gap:18px; }
-.sx-cover { position:relative; flex-shrink:0; width:110px; border-radius:7px; overflow:hidden; background:#202024; cursor:pointer; line-height:0; }
-.sx-cover img { display:block; width:100%; height:auto; }
-.sx-cover.no-art { aspect-ratio:2/3; }
-.sx-cover.is-square.no-art { aspect-ratio:1; }
-.sx-fallback { display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:8px; font-size:12px; line-height:1.3; text-align:center; color:#A6A3AA; }
-.sx-cover.no-art .sx-fallback { display:flex; }
-.sx-text { flex:1; min-width:0; padding-top:2px; }
-.sx-head { margin:0; font-family:'Newsreader', Georgia, serif; font-size:23px; line-height:1.28; color:#F5EBDD; font-weight:400; overflow-wrap:anywhere; }
-.sx-name { color:#F5EBDD; }
-.sx-verb { font-style:italic; }
-.sx-title { display:inline; background:none; border:0; padding:0; color:#F5EBDD; font:inherit; font-weight:600; cursor:pointer; text-align:left; }
-.sx-title:hover { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:4px; }
-.sx-note { margin:8px 0 0; font-size:15px; line-height:1.55; color:#E9E2D7; }
-.sx-note p { margin:0; }
-.sx-meta { margin:6px 0 0; font-size:13px; color:#A6A3AA; }
-.sx-acts { display:flex; align-items:center; gap:18px; margin-top:12px; }
-.sx-acts .post-foot { display:flex; align-items:center; gap:18px !important; margin:0 !important; padding:0 !important; border:0 !important; }
-.sx-acts .fs-act, .sx-acts .feed-comment-btn, .sx-acts .reaction-badge-btn { color:#A6A3AA; min-height:32px; }
-.sx-acts .is-mine, .sx-acts [aria-pressed="true"] { color:#C4A5FA !important; }
-.sx-single .tagged-line, .sx-single [id^="inline-comments-"] { margin-top:12px; }
-html body .sx-multi-post .ci-post-heading { font-family:'Newsreader', Georgia, serif !important; font-weight:500 !important; font-size:21px !important; color:#F5EBDD; margin:0 0 10px !important; }
-.sx-heading { margin:0 0 12px; font-family:'Newsreader', Georgia, serif; font-weight:500; font-size:21px; color:#F5EBDD; }
-.sx-gallery { display:flex; gap:14px; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
-.sx-gallery::-webkit-scrollbar { display:none; }
-.sx-gitem { flex:0 0 110px; width:110px; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; }
-.sx-gitem .sx-cover { width:110px; }
-.sx-glabel { margin-top:8px; font-size:10px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
-.sx-gtitle { background:none; border:0; padding:0; text-align:left; color:#F5EBDD; font:inherit; font-size:13.5px; font-weight:500; line-height:1.3; cursor:pointer; overflow-wrap:anywhere; }
-.sx-gacts { margin-top:6px; gap:12px; }
-@media (max-width:600px) {
-  .sx-main { gap:14px; }
-  .sx-cover, .sx-gitem .sx-cover { width:88px; }
-  .sx-gitem { flex-basis:88px; width:88px; }
-  .sx-head { font-size:19px; }
-  .sx-note { font-size:14.5px; }
-  html body .status-flat.status-flat { padding:16px 0 !important; }
-}
-.feed-status:not(.status-flat) { display:flex; align-items:center; gap:14px; padding:12px 14px; margin:0; background:#18171c; border:1px solid rgba(255,255,255,.07); border-radius:14px; cursor:pointer; text-align:left; color:#F5EBDD; }
+.feed-status-card .post-foot .fs-act { padding:0; color:var(--muted); font-size:13px; gap:6px; }
+.feed-status-card .post-foot .fs-act svg { width:15px; height:15px; }
+.feed-status-card .post-foot .fs-ccount:empty { display:none; }
+.cip-engage { position:relative; z-index:4; display:flex; align-items:center; gap:12px; margin-top:6px; }
+.cip-engage .fs-act { padding:0; gap:4px; color:var(--muted); font-size:12px; }
+.cip-engage .fs-act svg { width:14px; height:14px; }
+.cip-engage .fs-ccount:empty { display:none; }
+.ci-post.is-single .cip-wrap, .ci-post.is-single .cip-row { overflow:visible !important; }
+.ci-post.is-single .cip-nav { display:none !important; }
+.ci-post.is-single .cip-item { position:relative; display:flex !important; flex-direction:column; justify-content:center; gap:2px; min-height:96px; padding-left:80px; width:auto !important; max-width:none !important; flex:1 1 auto !important; }
+.ci-post.is-single .cip-item.is-square { min-height:64px; }
+.ci-post.is-single .cip-art { position:absolute !important; left:0; top:0; width:64px !important; height:96px !important; margin:0 !important; }
+.ci-post.is-single .cip-item.is-square .cip-art { height:64px !important; }
+.ci-post.is-single .cip-item > strong { font-size:16px; }
+.feed-status { display:flex; align-items:center; gap:14px; padding:12px 14px; margin:0; background:#18171c; border:1px solid rgba(255,255,255,.07); border-radius:14px; cursor:pointer; text-align:left; color:#F5EBDD; }
 .feed-status:hover { border-color:rgba(255,255,255,.14); }
 .feed-status:focus-visible { outline:2px solid #C4A5FA; outline-offset:2px; }
 .fs-cover { position:relative; flex-shrink:0; width:48px; height:72px; border-radius:6px; overflow:hidden; background:#26262a; }
