@@ -4726,6 +4726,7 @@ async function landingArtistArtFallback(imgEl, artistName) {
   <div class="ob-landing">
     <nav class="ob-landing-nav" aria-label="Account"><img class="tl-logo tl-logo-landing" alt="TasteList"><script>document.currentScript.previousElementSibling.src=TL_LOGO_SRC</script><div class="ob-login"><span>Already have an account?</span><button onclick="openAuthModal('signin')">Sign in</button></div></nav>
     <div id="landing-list-invite" class="landing-invite" hidden aria-live="polite"></div>
+    <div id="invite-landing" hidden></div>
     <div class="ob-landing-hero"><div class="ob-landing-copy"><h1>You are what<br>you love.</h1><p>Your favorite books, movies, shows and music. Share what you love, discover what your friends love and find something new.</p><button onclick="openAuthModal('signup')">Create your TasteList <span aria-hidden="true">→</span></button></div><div class="ob-hero-collage" id="landing-artwork" aria-label="Music, movies, books, and television to discover"></div></div>
     <div class="welcome-cards" style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;text-align:left;align-items:stretch;">
       <div class="ob-feature-card ob-feature-taste">
@@ -8533,28 +8534,223 @@ function startInviteSignup(method) {
 }
 // After an invited friend finishes signing up: offer (once) to follow whoever invited them.
 let signupFollowBusy=false;
+const INVITE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The invite is remembered on this device too, so it survives sign-up and Google sign-in redirects.
 function friendInviteToken(){
  const t=new URLSearchParams(location.search).get('invite');
- return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t||'')?t:null;
+ if(INVITE_UUID.test(t||'')){try{localStorage.setItem('tl_friend_invite',JSON.stringify({token:t,at:Date.now()}));}catch(_){}return t;}
+ try{const saved=JSON.parse(localStorage.getItem('tl_friend_invite')||'null');if(saved&&INVITE_UUID.test(saved.token||'')&&Date.now()-saved.at<30*864e5)return saved.token;}catch(_){}
+ return null;
 }
+function friendInviteFromUrl(){const t=new URLSearchParams(location.search).get('invite');return INVITE_UUID.test(t||'')?t:null;}
+function clearSavedFriendInvite(){try{localStorage.removeItem('tl_friend_invite');}catch(_){}}
+// ── INVITE FRIENDS ──
+// One reusable link per person (tastelist.app/invite/<token>, from create_friend_invite). Its preview
+// reads "Join <first name> on TasteList" with a card the app draws from their public favorites and
+// stores at avatars/<uid>/invite-card.png (only while the profile is public; the preview script checks).
+let friendInviteState=null; // { uid, token, url, info }
+async function friendInviteLink(){
+ if(friendInviteState&&friendInviteState.uid===currentUser?.id)return friendInviteState.url;
+ const uid=currentUser?.id;
+ const {data,error}=await sb.rpc('create_friend_invite');if(error||!data)throw error||Error('Could not create invitation.');
+ friendInviteState={uid,token:data,url:'https://tastelist.app/invite/'+data};
+ return friendInviteState.url;
+}
+function logInviteEvent(token,event,detail){if(sb&&token)sb.rpc('log_invite_event',{p_token:token,p_event:event,p_detail:detail||null}).then(()=>{},()=>{});}
+async function loadInviteInfo(token){
+ if(!sb||!token)return null;
+ try{const {data,error}=await sb.rpc('invite_landing',{p_token:token});if(error)return null;return data||null;}catch(_){return null;}
+}
+// Artwork for invite picks: movies and shows are stored by TMDB id, so look their posters up.
+async function invitePickArt(p){
+ if(p.art)return p.art;
+ if(!p.tmdb_id)return '';
+ try{const r=await tmdbFetch(`/${p.kind==='tv'?'tv':'movie'}/${p.tmdb_id}`);const d=await r.json();return d.poster_path?TMDB_IMG+d.poster_path:'';}catch(_){return '';}
+}
+async function invitePicksWithArt(info,max){
+ const picks=(info?.picks||[]).slice(0,max+4);
+ const arts=await Promise.all(picks.map(invitePickArt));
+ return picks.map((p,i)=>({...p,art:arts[i]})).filter(p=>p.art).slice(0,max);
+}
+function friendInviteMessage(){return 'I’ve been sharing my favorite books, shows, movies and music on TasteList. Come see mine and show me yours?';}
 async function inviteFriendToTasteList(){
  if(!currentUser)return;
+ const dlg=document.getElementById('friend-invite-dialog');if(!dlg)return;
+ const name=firstNameOnly(currentProfile?.display_name)||currentProfile?.username||'';
+ document.getElementById('fi-preview-title').textContent=name?`Join ${name} on TasteList`:'Join me on TasteList';
+ document.getElementById('fi-preview-img').src='https://tastelist.app/og-invite.png';
+ document.getElementById('fi-message').value=friendInviteMessage();
+ document.getElementById('fi-status').textContent='';
+ document.getElementById('fi-link').value='Creating your link…';
+ const native=!!navigator.share&&matchMedia('(pointer: coarse)').matches;
+ document.getElementById('fi-primary').textContent=native?'Share invite':'Copy invite';
+ dlg.showModal();
  try{
-  const {data,error}=await sb.rpc('create_friend_invite');if(error||!data)throw error||Error('Could not create invitation.');
-  const url='https://tastelist.app/?invite='+encodeURIComponent(data);
-  if(navigator.share)await navigator.share({title:'Join me on TasteList',text:'Make your TasteList and discover what your friends love. Join me!',url});
-  else{await navigator.clipboard.writeText(url);showToast('Invitation link copied. Send it to a friend.');}
- }catch(e){if(e.name!=='AbortError')showToast(e.message||'Could not create invitation. Please try again.');}
+  const url=await friendInviteLink();document.getElementById('fi-link').value=url;
+  refreshInviteCard().catch(()=>{});
+ }catch(e){document.getElementById('fi-link').value='';document.getElementById('fi-status').textContent=e.message||'Could not create an invitation. Please try again.';}
+}
+async function friendInvitePrimary(){
+ const url=document.getElementById('fi-link').value,msg=(document.getElementById('fi-message').value||'').trim();
+ if(!/^https:/.test(url))return;
+ if(navigator.share&&matchMedia('(pointer: coarse)').matches){
+  try{await navigator.share({text:msg,url});logInviteEvent(friendInviteState?.token,'share','native');}catch(e){if(e.name!=='AbortError')friendInviteCopy(true);}
+  return;
+ }
+ friendInviteCopy(true);
+}
+async function friendInviteCopy(withMessage){
+ const url=document.getElementById('fi-link').value,msg=(document.getElementById('fi-message').value||'').trim();
+ if(!/^https:/.test(url))return;
+ try{await navigator.clipboard.writeText(withMessage&&msg?`${msg} ${url}`:url);
+  document.getElementById('fi-status').textContent=withMessage?'Invite copied. Paste it into a message.':'Link copied.';
+  logInviteEvent(friendInviteState?.token,'share',withMessage?'copy_message':'copy_link');}
+ catch(_){const i=document.getElementById('fi-link');i.focus();i.select();document.getElementById('fi-status').textContent='Select the link and copy it.';}
+}
+// The personal preview card: logo, "Good taste is better shared.", "Join <name> on TasteList" and
+// artwork from their public favorites. Private profiles (or too few covers) use the branded image.
+async function refreshInviteCard(){
+ const st=friendInviteState;if(!st||!sb||!currentUser)return;
+ const info=await loadInviteInfo(st.token);st.info=info;
+ const path=`${currentUser.id}/invite-card.png`;
+ if(!info?.is_public){Promise.resolve().then(()=>sb.storage.from('avatars').remove([path])).catch(()=>{});return;}
+ const picks=await invitePicksWithArt(info,4);
+ if(picks.length<3)return;
+ const canvas=await drawInviteCard(info.first_name||'',picks);if(!canvas)return;
+ const img=document.getElementById('fi-preview-img');
+ try{img.src=canvas.toDataURL('image/png');}catch(_){return;}   // a cover that couldn't be read leaves the branded image
+ canvas.toBlob(blob=>{if(blob)Promise.resolve().then(()=>sb.storage.from('avatars').upload(path,blob,{upsert:true,contentType:'image/png',cacheControl:'300'})).catch(()=>{});},'image/png');
+}
+function inviteRoundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+async function drawInviteCard(name,picks){
+ const W=1200,H=630,c=document.createElement('canvas');c.width=W;c.height=H;const ctx=c.getContext('2d');
+ try{await Promise.all([document.fonts.load('500 60px Newsreader'),document.fonts.load('600 30px Inter'),document.fonts.load('400 24px Inter')]);}catch(_){}
+ ctx.fillStyle='#101012';ctx.fillRect(0,0,W,H);
+ const g=ctx.createRadialGradient(W*.85,H*1.1,40,W*.85,H*1.1,W*.7);g.addColorStop(0,'rgba(124,77,255,.32)');g.addColorStop(1,'rgba(16,16,18,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ const imgs=await Promise.all(picks.map(p=>loadShareImage(p.art).catch(()=>null)));
+ const shown=picks.map((p,i)=>({p,img:imgs[i]})).filter(x=>x.img);
+ if(shown.length<3)return null;
+ // Covers fanned on the right, the way the app shows a row of picks.
+ const n=Math.min(4,shown.length),cw=200,ch=300,rot=n===4?[-9,-3,3,9]:[-7,0,7];
+ shown.slice(0,n).forEach(({p,img},i)=>{
+  const off=i-(n-1)/2;
+  ctx.save();ctx.translate(845+off*128,320+Math.abs(off)*14);ctx.rotate(rot[i]*Math.PI/180);
+  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=40;ctx.shadowOffsetY=18;
+  inviteRoundRect(ctx,-cw/2,-ch/2,cw,ch,16);ctx.fillStyle='#1c1b20';ctx.fill();ctx.shadowColor='transparent';
+  inviteRoundRect(ctx,-cw/2,-ch/2,cw,ch,16);ctx.clip();
+  const square=['album','artist'].includes(p.kind);
+  if(square){ctx.filter='blur(18px) brightness(.6)';ctx.drawImage(img,-cw/2-30,-ch/2-30,cw+60,ch+60);ctx.filter='none';const s=cw;ctx.drawImage(img,-s/2,-s/2,s,s);}
+  else{const r=Math.max(cw/img.width,ch/img.height),w=img.width*r,h=img.height*r;ctx.drawImage(img,-w/2,-h/2,w,h);}
+  ctx.restore();
+ });
+ const logo=await new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=TL_LOGO_SRC;});
+ if(logo){const h=52,w=logo.width*(h/logo.height);ctx.drawImage(logo,72,128,w,h);}
+ ctx.fillStyle='#F5EBDD';ctx.font='500 64px Newsreader, Georgia, serif';ctx.textBaseline='alphabetic';
+ ctx.fillText('Good taste is',72,268);ctx.fillText('better shared.',72,338);
+ ctx.fillStyle='#C4A5FA';ctx.font='600 30px Inter, sans-serif';
+ const join=name?`Join ${name} on TasteList`:'Join me on TasteList';ctx.fillText(join.length>30?join.slice(0,29)+'…':join,72,418);
+ ctx.fillStyle='#A6A3AA';ctx.font='400 24px Inter, sans-serif';ctx.fillText('tastelist.app',72,470);
+ return c;
+}
+
+// ── The invite landing page (signed out, ?invite=<token>) ──
+let inviteLandingDone=null;
+async function maybeRenderInviteLanding(){
+ const token=friendInviteToken();if(!token||currentUser||listInviteToken())return;
+ if(inviteLandingDone===token)return;inviteLandingDone=token;
+ const page=document.getElementById('landing-page'),box=document.getElementById('invite-landing');if(!page||!box)return;
+ page.classList.add('is-invite');box.hidden=false;
+ box.innerHTML=`<p class="il-status">Loading your invitation…</p>`;
+ const info=await loadInviteInfo(token);
+ if(currentUser)return;
+ const ok=!!info?.valid,name=ok?(info.first_name||''):'';
+ if(!ok)clearSavedFriendInvite();   // an expired or unknown link shouldn't follow this device around
+ try{if(!sessionStorage.getItem('tl_inv_visit:'+token)){sessionStorage.setItem('tl_inv_visit:'+token,'1');logInviteEvent(token,'visit');}}catch(_){}
+ const joinLabel=name?`Join ${esc(name)} on TasteList`:'Create your TasteList';
+ const who=ok?`<div class="il-who">${profileAvatarHtml({display_name:info.first_name,username:info.username,avatar_url:info.avatar_url},44)}<span>${esc(name)} invited you.</span></div>`
+  :`<p class="il-note">${info?.reason==='expired'?'This invite link has expired, but you can still join.':'This invite link isn’t valid anymore, but you can still join.'}</p>`;
+ box.innerHTML=`<section class="il-hero">${who}<h1>Good taste is better shared.</h1><p class="il-copy">Your favorite books, movies, shows and music. All in one place, with friends.</p>
+  <button type="button" class="il-cta" onclick="openAuthModal('signup')">${joinLabel}</button>
+  ${ok?`<p class="il-fine">You’ll follow ${esc(name)} when you join.</p>`:''}</section>
+  <section class="il-glimpse" id="il-glimpse" hidden></section>
+  <section class="il-benefits" id="il-benefits"></section>
+  <section class="il-final"><button type="button" class="il-cta" onclick="openAuthModal('signup')">${joinLabel}</button><div class="il-signin">Already on TasteList? <button type="button" onclick="openAuthModal('signin')">Sign in</button></div></section>`;
+ renderInviteBenefits();
+ if(ok&&info.is_public&&(info.picks||[]).length){
+  const picks=await invitePicksWithArt(info,8),el=document.getElementById('il-glimpse');
+  if(el&&picks.length>=2){
+   el.innerHTML=`<h2>A glimpse into ${esc(name)}’s taste</h2><div class="il-row">${picks.map(p=>`<div class="il-pick${['album','artist'].includes(p.kind)?' is-square':''}" title="${esc(p.title)}"><span class="il-art"><img src="${esc(p.art)}" alt="" loading="lazy" onerror="this.parentElement.parentElement.remove()"></span><small>${esc(p.title)}</small></div>`).join('')}</div>`;
+   el.hidden=false;
+  }
+ }
+}
+// Four benefits, each with the landing page's own small product previews (moved here, not copied,
+// so their artwork keeps loading), plus a swap-picks preview.
+function renderInviteBenefits(){
+ const el=document.getElementById('il-benefits');if(!el)return;
+ const canvas=cls=>document.querySelector(`#landing-page .${cls} .ob-canvas`);
+ const items=[
+  ['ob-feature-taste','Everything you love','Build a living profile of your favorite media.'],
+  ['ob-feature-recs','Never forget a recommendation','Save recommendations and remember who suggested them.'],
+  [null,'Find your next obsession','Discover friends’ favorites and swap picks.'],
+  ['ob-feature-lists','Make lists together','Create shared lists for book clubs, movie nights and more.']];
+ el.innerHTML=items.map((x,i)=>`<div class="il-benefit"><div class="il-prev" data-i="${i}"></div><h3>${x[1]}</h3><p>${x[2]}</p></div>`).join('');
+ items.forEach((x,i)=>{
+  const slot=el.querySelector(`.il-prev[data-i="${i}"]`);
+  if(x[0]){const c=canvas(x[0]);if(c)slot.appendChild(c);}
+  else slot.innerHTML=`<div class="ob-canvas il-swap-canvas"><div class="lp-mock il-swap" aria-hidden="true"><div class="lp-pane-head"><span class="lp-pane-title">You and Aditi both love</span></div>
+   <div class="il-swap-row">${[['15259341','Exit Party'],['15254324','London Falling'],['15234864','Intermezzo']].map(([id,t])=>`<div class="il-swap-tile"><img src="https://covers.openlibrary.org/b/id/${id}-M.jpg?default=false" alt="" loading="lazy" onerror="this.remove()"><span>${t}</span></div>`).join('')}</div>
+   <div class="il-swap-btns"><span>Ask for a pick</span><span>Send a pick</span></div></div></div>`;
+ });
+}
+
+// ── Someone who already has an account opens an invite: offer to follow, no new account needed ──
+async function handleInviteForExistingUser(token){
+ if(!currentUser||!token)return;
+ clearSavedFriendInvite();
+ { const u=new URL(location.href);if(u.searchParams.has('invite')){u.searchParams.delete('invite');history.replaceState(history.state,'',u);} }
+ const info=await loadInviteInfo(token);if(!info?.user_id)return;
+ if(info.user_id===currentUser.id){showToast('This is your own invite link. Send it to a friend!');return;}
+ let status=null;
+ try{const {data}=await sb.from('follows').select('status').eq('follower_id',currentUser.id).eq('followed_id',info.user_id).maybeSingle();status=data?.status||null;}catch(_){}
+ const name=info.first_name||info.username||'Your friend';
+ const dlg=document.getElementById('invite-existing-dialog');if(!dlg)return;
+ document.getElementById('ie-avatar').innerHTML=profileAvatarHtml({display_name:info.first_name,username:info.username,avatar_url:info.avatar_url},56);
+ document.getElementById('ie-title').textContent=`${name} invited you to TasteList`;
+ const btn=document.getElementById('ie-follow'),note=document.getElementById('ie-note');
+ btn.disabled=false;
+ if(status==='accepted'){note.textContent=`You already follow ${name}.`;btn.textContent=`See ${name}’s profile`;btn.onclick=()=>{dlg.close();goToProfile(info.username);};}
+ else if(status==='pending'){note.textContent=`Your follow request to ${name} is waiting for approval.`;btn.textContent=`See ${name}’s profile`;btn.onclick=()=>{dlg.close();goToProfile(info.username);};}
+ else{
+  note.textContent=info.is_public?`You’re already on TasteList. Follow ${name} to see what they love.`:`You’re already on TasteList. ${name}’s profile is private, so this sends a follow request.`;
+  btn.textContent=info.is_public?`Follow ${name}`:'Request to follow';
+  btn.onclick=async()=>{btn.disabled=true;
+   try{const st=await insertFollow(info.user_id);logInviteEvent(token,'follow_existing',st);
+    note.textContent=st==='accepted'?`You’re following ${name}.`:`Request sent to ${name}.`;
+    btn.textContent=`See ${name}’s profile`;btn.disabled=false;btn.onclick=()=>{dlg.close();goToProfile(info.username);};}
+   catch(e){btn.disabled=false;note.textContent='Couldn’t follow right now. Please try again.';}};
+ }
+ dlg.showModal();
 }
 async function maybeOfferInviterFollow(){
  if(!currentUser||!sb||signupFollowBusy)return;
- const userId=currentUser.id;signupFollowBusy=true;
+ const userId=currentUser.id;
+ // Brand-new accounts follow whoever invited them (they were told before signing up). Anyone who
+ // already had an account is asked instead.
+ const isNew=!currentUser.created_at||Date.now()-new Date(currentUser.created_at).getTime()<2*864e5;
+ const friendToken=friendInviteToken();
+ if(friendToken&&!isNew){if(friendInviteFromUrl())handleInviteForExistingUser(friendToken);else clearSavedFriendInvite();}
+ signupFollowBusy=true;
  try{
-  const {error}=await sb.rpc('apply_signup_follows',{friend_token:friendInviteToken(),list_token:listInviteUuid()});
+  const {error}=await sb.rpc('apply_signup_follows',{friend_token:isNew?friendToken:null,list_token:listInviteUuid()});
   if(error){console.error('Could not apply signup follows:',error);return;}
   if(currentUser?.id!==userId)return;
   // Remove referral credentials after the server records them; list invitations stay until joined.
-  if(friendInviteToken()){const u=new URL(location.href);u.searchParams.delete('invite');history.replaceState(null,'',u);}
+  if(isNew&&friendToken){
+   try{if(!localStorage.getItem('tl_inv_signup:'+userId)){localStorage.setItem('tl_inv_signup:'+userId,'1');logInviteEvent(friendToken,'signup');}}catch(_){}
+   clearSavedFriendInvite();
+   const u=new URL(location.href);u.searchParams.delete('invite');history.replaceState(null,'',u);
+  }
  }catch(e){console.error('Could not apply signup follows:',e);}
  finally{signupFollowBusy=false;}
 }
@@ -9968,6 +10164,7 @@ function updateAuthGate() {
   if (showLanding) {
     loadLandingArtwork();
     loadLandingArtistTiles();
+    maybeRenderInviteLanding();
   }
   shell.style.display = showLanding ? 'none' : '';
   renderInviteBar();
@@ -22734,10 +22931,9 @@ async function copyFriendsPanelInvite(button){
  button.disabled=true;output.textContent='Creating your invitation…';
  try{
   if(!friendsPanelState.inviteUrl){
-   const {data,error}=await sb.rpc('create_friend_invite');
-   if(error||!data)throw error||Error('Invitation unavailable');
+   const url=await friendInviteLink();
    if(currentUser?.id!==userId)return;
-   friendsPanelState.inviteUrl='https://tastelist.app/?invite='+encodeURIComponent(data);
+   friendsPanelState.inviteUrl=url;
   }
   const url=friendsPanelState.inviteUrl;
   try{await navigator.clipboard.writeText(url);output.textContent='Link copied. Send it to a friend.';}
@@ -26998,6 +27194,83 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-g-cbadge[hidden] { display:none; }
 .ci-g-cbadge svg { width:12px; height:12px; }
 .ci-g-cbadge b { font-weight:600; }
+ #friend-invite-dialog, #invite-existing-dialog { width:min(480px,calc(100% - 24px)); max-height:92dvh; overflow:auto; background:#16161a; color:#F5EBDD; border:1px solid rgba(255,255,255,.08); border-radius:20px; padding:22px; }
+#friend-invite-dialog::backdrop, #invite-existing-dialog::backdrop { background:rgba(0,0,0,.65); }
+.fi-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.fi-head h2 { margin:0; font-family:'Newsreader',Georgia,serif; font-weight:500; font-size:26px; letter-spacing:-.01em; }
+.fi-x { background:none; border:0; color:#A6A3AA; font-size:16px; width:36px; height:36px; border-radius:50%; cursor:pointer; }
+.fi-x:hover { background:rgba(255,255,255,.06); color:#F5EBDD; }
+.fi-x:focus { outline:none; } .fi-x:focus-visible { outline:2px solid #C4A5FA; }
+.fi-preview { border-radius:14px; overflow:hidden; background:#202024; margin-bottom:16px; }
+.fi-preview img { display:block; width:100%; aspect-ratio:1200/630; object-fit:cover; background:#101012; }
+.fi-preview.no-img img { display:none; }
+.fi-preview-text { display:flex; flex-direction:column; gap:3px; padding:10px 14px 12px; }
+.fi-preview-text strong { font-size:14px; }
+.fi-preview-text span { font-size:12px; color:#A6A3AA; line-height:1.4; }
+.fi-label { display:block; font-size:12px; color:#A6A3AA; margin:0 0 6px; }
+#fi-message { width:100%; resize:vertical; min-height:104px; background:#202024; color:#F5EBDD; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:10px 12px; font:inherit; font-size:14px; line-height:1.45; margin-bottom:10px; }
+.fi-linkrow { display:flex; align-items:center; gap:6px; background:#202024; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:4px 4px 4px 12px; margin-bottom:14px; }
+.fi-linkrow input { flex:1; min-width:0; background:none; border:0; color:#A6A3AA; font:inherit; font-size:13px; outline:none; }
+.fi-copy { background:none; border:1px solid rgba(196,165,250,.45); color:#C4A5FA; border-radius:9px; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.fi-copy:hover { background:rgba(196,165,250,.1); }
+.fi-primary { display:block; width:100%; background:#F5EBDD; color:#101012; border:0; border-radius:999px; padding:13px 18px; font:inherit; font-size:15px; font-weight:600; cursor:pointer; }
+.fi-primary:hover { background:#fff; }
+.fi-primary:disabled { opacity:.6; }
+.fi-fine { margin:10px 0 0; text-align:center; font-size:12px; color:#A6A3AA; }
+#fi-status { margin:6px 0 0; text-align:center; font-size:13px; color:#C4A5FA; min-height:1.2em; }
+#invite-existing-dialog { text-align:center; padding:28px 24px 20px; }
+#ie-avatar { display:flex; justify-content:center; margin-bottom:12px; }
+#ie-title { margin:0 0 8px; font-family:'Newsreader',Georgia,serif; font-weight:500; font-size:24px; }
+#ie-note { margin:0 0 18px; color:#A6A3AA; font-size:14px; line-height:1.5; }
+.fi-later { margin-top:8px; background:none; border:0; color:#A6A3AA; font:inherit; font-size:14px; padding:8px; cursor:pointer; }
+/* Invite landing page */
+#landing-page.is-invite .ob-landing-hero, #landing-page.is-invite .welcome-cards, #landing-page.is-invite .ob-final-cta, #landing-page.is-invite #landing-list-invite { display:none !important; }
+#invite-landing { max-width:980px; margin:0 auto; padding:8px var(--gutter,20px) 56px; color:#F5EBDD; }
+#invite-landing .il-status { color:#A6A3AA; padding:60px 0; text-align:center; }
+.il-hero { max-width:620px; padding:28px 0 8px; }
+.il-who { display:flex; align-items:center; gap:12px; font-size:16px; color:#F5EBDD; margin-bottom:22px; }
+.il-note { color:#C4A5FA; font-size:14px; margin:0 0 18px; }
+.il-hero h1 { font-family:'Newsreader',Georgia,serif; font-weight:500; font-size:clamp(42px,8vw,68px); line-height:1.02; letter-spacing:-.02em; margin:0 0 16px; }
+.il-copy { font-size:17px; line-height:1.55; color:#A6A3AA; margin:0 0 26px; max-width:460px; }
+.il-cta { display:inline-flex; align-items:center; justify-content:center; background:#F5EBDD; color:#101012; border:0; border-radius:999px; padding:15px 26px; font:inherit; font-size:16px; font-weight:600; cursor:pointer; }
+.il-cta:hover { background:#fff; }
+.il-fine { margin:12px 0 0; font-size:13px; color:#A6A3AA; }
+.il-glimpse { margin:44px 0 8px; }
+.il-glimpse h2, .il-benefits-title { font-family:'Newsreader',Georgia,serif; font-weight:500; font-size:24px; margin:0 0 14px; }
+.il-row { display:flex; gap:12px; overflow-x:auto; padding-bottom:6px; scrollbar-width:none; }
+.il-row::-webkit-scrollbar { display:none; }
+.il-pick { flex:0 0 104px; width:104px; }
+.il-pick.is-square { flex-basis:156px; width:156px; }
+.il-art { display:block; height:156px; border-radius:8px; overflow:hidden; background:#202024; }
+.il-art img { width:100%; height:100%; object-fit:cover; display:block; }
+.il-pick small { display:block; margin-top:6px; font-size:12px; color:#A6A3AA; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.il-benefits { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px 28px; margin:48px 0 0; }
+.il-benefit h3 { font-family:'Newsreader',Georgia,serif; font-weight:500; font-size:22px; margin:16px 0 4px; }
+.il-benefit p { margin:0; color:#A6A3AA; font-size:14.5px; line-height:1.5; }
+.il-prev { height:320px; overflow:hidden; border-radius:18px; }
+.il-prev .ob-canvas { margin:0; border-radius:18px; padding:22px; height:100%; box-sizing:border-box; overflow:hidden; }
+.il-prev .il-swap-canvas { display:flex; flex-direction:column; justify-content:center; }
+@media (max-width:700px) { .il-prev { height:290px; } }
+.il-prev[data-i="0"] .ob-canvas { background:#292334; }
+.il-prev[data-i="1"] .ob-canvas { background:#222A35; }
+.il-prev[data-i="3"] .ob-canvas { background:#23302B; }
+.il-swap-canvas { background:#2A2533; border-radius:18px; padding:22px; }
+.il-swap .lp-pane-head { margin-bottom:12px; }
+.il-swap-row { display:flex; gap:10px; }
+.il-swap-tile { flex:1; min-width:0; }
+.il-swap-tile img { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:6px; background:#3a3346; }
+.il-swap-tile span { display:block; margin-top:5px; font-size:11px; color:#A6A3AA; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.il-swap-btns { display:flex; gap:8px; margin-top:14px; }
+.il-swap-btns span { border:1px solid rgba(196,165,250,.45); color:#C4A5FA; border-radius:999px; padding:6px 12px; font-size:12px; font-weight:600; }
+.il-final { margin:56px 0 0; text-align:center; }
+.il-signin { margin-top:14px; font-size:14px; color:#A6A3AA; }
+.il-signin button { background:none; border:0; color:#C4A5FA; font:inherit; font-weight:600; cursor:pointer; padding:0; }
+@media (max-width:700px) {
+  .il-benefits { grid-template-columns:1fr; gap:30px; }
+  .il-hero { padding-top:16px; }
+  .il-cta { width:100%; }
+}
+.landing-invite-card .tl-avatar, .landing-invite-card img { flex-shrink:0; }
 .ci-sum-comments { margin-top:18px; padding-top:14px; border-top:1px solid var(--border); text-align:left; }
 </style>
 
@@ -27034,6 +27307,14 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 </div>
 
 <dialog id="creator-picks-dialog" style="width:min(640px,calc(100% - 32px));max-height:85vh;overflow:auto;border:1px solid var(--border);border-radius:20px;padding:28px;background:var(--surface);color:var(--text)" oncancel="event.preventDefault();closeCreatorPicks()"><div style="display:flex;align-items:center;justify-content:space-between"><h2 id="creator-picks-title"></h2><button aria-label="Close" onclick="closeCreatorPicks()">×</button></div><p id="creator-picks-lede" style="color:var(--muted)">Search, select your favorites, and put them in your order.</p><div id="creator-picks-selected"></div><form onsubmit="event.preventDefault();searchCreatorPicks()" style="display:flex;gap:8px;margin:20px 0"><input id="creator-picks-query" aria-label="Search titles" placeholder="Search titles…" style="flex:1;min-width:0;padding:12px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px"><button type="submit" class="ob-button ob-secondary">Search</button></form><div id="creator-picks-results"></div><p id="creator-picks-error" role="alert" style="color:#f2a69a"></p><div class="creator-picks-footer"><button id="creator-picks-save" class="ob-button ob-primary" onclick="saveCreatorPicks()">Save favorites</button></div></dialog>
+<dialog id="friend-invite-dialog" autofocus aria-labelledby="fi-title" oncancel="event.preventDefault();this.close()"><div class="fi-head"><h2 id="fi-title">Invite friends</h2><button type="button" class="fi-x" aria-label="Close" onclick="document.getElementById('friend-invite-dialog').close()">✕</button></div>
+<div class="fi-preview" aria-hidden="true"><img id="fi-preview-img" alt="" onload="this.parentElement.classList.remove('no-img')" onerror="this.parentElement.classList.add('no-img')"><div class="fi-preview-text"><strong id="fi-preview-title"></strong><span>Share what you love, discover what your friends are loving and never forget a recommendation.</span></div></div>
+<label class="fi-label" for="fi-message">Message</label><textarea id="fi-message" rows="3"></textarea>
+<div class="fi-linkrow"><input id="fi-link" readonly aria-label="Your invite link" onclick="this.select()"><button type="button" class="fi-copy" onclick="friendInviteCopy(false)">Copy link</button></div>
+<button type="button" id="fi-primary" class="fi-primary" onclick="friendInvitePrimary()">Share invite</button>
+<p class="fi-fine">Friends who join with your link follow you automatically.</p>
+<p id="fi-status" role="status"></p></dialog>
+<dialog id="invite-existing-dialog" autofocus aria-labelledby="ie-title" oncancel="event.preventDefault();this.close()"><div id="ie-avatar"></div><h2 id="ie-title"></h2><p id="ie-note"></p><button type="button" id="ie-follow" class="fi-primary"></button><button type="button" class="fi-later" onclick="document.getElementById('invite-existing-dialog').close()">Not now</button></dialog>
 <dialog id="taste-share-dialog" aria-labelledby="taste-share-title" oncancel="event.preventDefault();closeTasteShare()" style="width:min(680px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:24px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px"><h2 id="taste-share-title">Share your TasteList</h2><button aria-label="Close sharing" onclick="closeTasteShare()" class="ob-text-link">✕</button></div><div id="taste-share-format" class="taste-share-format" role="group" aria-label="Image size"><button type="button" data-fmt="post" aria-pressed="true" onclick="setTasteShareFormat('post')">Post <small>4:5</small></button><button type="button" data-fmt="story" aria-pressed="false" onclick="setTasteShareFormat('story')">Story <small>9:16</small></button></div>
 <div id="taste-share-preview"></div><div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="taste-share-native" class="ob-button ob-primary" style="min-width:160px" onclick="nativeTasteShare()">Share</button><button id="taste-share-download" class="ob-button ob-secondary" onclick="downloadTasteShareImage()">Save image</button></div><div style="text-align:center;margin-top:12px"><button id="taste-share-copy-link" class="ob-text-link" onclick="copyTasteShareLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div><p id="taste-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p></dialog>
 <script>
