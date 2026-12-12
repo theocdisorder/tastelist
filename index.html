@@ -19270,15 +19270,14 @@ async function olRating(title, author, workId) {
   if (OL_RATING_CACHE.has(key)) return OL_RATING_CACHE.get(key);
   const job = (async () => {
     try {
-      let work = /^\/?works\/OL\d+W$/i.test(String(workId || '')) ? '/' + String(workId).replace(/^\//, '') : '';
-      if (!work) {
-        const d = await onboardingSearchJSON(`https://openlibrary.org/search.json?title=${encodeURIComponent(title)}${author ? `&author=${encodeURIComponent(author)}` : ''}&fields=key,ratings_average,ratings_count&limit=1`);
-        const doc = d?.docs?.[0]; if (!doc?.key) return null;
-        if (doc.ratings_count != null) return { avg: doc.ratings_average, count: doc.ratings_count, url: 'https://openlibrary.org' + doc.key };
-        work = doc.key;
-      }
-      const r = await onboardingSearchJSON(`https://openlibrary.org${work}/ratings.json`);
-      return { avg: r?.summary?.average, count: r?.summary?.count || 0, url: 'https://openlibrary.org' + work };
+      // Always the search API (it allows requests from other sites; /ratings.json does not), matched to
+      // the book's own Open Library work when we know it.
+      const work = /^\/?works\/OL\d+W$/i.test(String(workId || '')) ? '/' + String(workId).replace(/^\//, '') : '';
+      const d = await onboardingSearchJSON(`https://openlibrary.org/search.json?title=${encodeURIComponent(title)}${author ? `&author=${encodeURIComponent(author)}` : ''}&fields=key,ratings_average,ratings_count&limit=10`);
+      const docs = d?.docs || [];
+      const doc = (work && docs.find(x => x.key === work)) || docs.find(x => x.ratings_count) || docs[0];
+      if (!doc?.key) return null;
+      return { avg: doc.ratings_average, count: doc.ratings_count || 0, url: 'https://openlibrary.org' + doc.key };
     } catch (_) { return null; }
   })();
   OL_RATING_CACHE.set(key, job);
