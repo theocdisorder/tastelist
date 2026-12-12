@@ -4720,8 +4720,8 @@ async function landingArtistArtFallback(imgEl, artistName) {
     <div id="landing-list-invite" class="landing-invite" hidden aria-live="polite"></div>
     <div class="ob-landing-hero"><div class="ob-landing-copy"><h1>You are what<br>you love.</h1><p>Your favorite books, movies, shows and music. Share what you love, discover what your friends love and find something new.</p><button onclick="openAuthModal('signup')">Create your TasteList <span aria-hidden="true">→</span></button></div><div class="ob-hero-collage" id="landing-artwork" aria-label="Music, movies, books, and television to discover"></div></div>
     <div class="welcome-cards" style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;text-align:left;align-items:stretch;">
-      <div class="ob-feature-card ob-feature-taste" style="background:#161618;border:1px solid rgba(255,255,255,0.07);border-radius:12px;padding:18px;display:flex;flex-direction:column;">
-        <div class="ob-feature-art lp-mock" aria-hidden="true">
+      <div class="ob-feature-card ob-feature-taste">
+        <div class="ob-canvas"><div class="ob-feature-art lp-mock" aria-hidden="true">
           <div class="lp-pane-head"><span class="lp-pane-title">Sreya’s Defining Picks</span></div>
           <div class="lp-taste-card" style="--c:#7C4DFF">
             <div class="lp-taste-cat"><span>♪</span>Music</div>
@@ -4732,13 +4732,13 @@ async function landingArtistArtFallback(imgEl, artistName) {
             <div class="lp-taste-cap"><strong>The Strokes</strong><span>ABBA · Pink Floyd · Nirvana</span></div>
           </div>
         </div>
-        <div class="ob-card-caption">Sreya’s actual top 4 artists</div>
-        <div class="ob-eyebrow ob-card-label" style="color:#22C55E;">Your taste</div>
+        </div>
+                <div class="ob-eyebrow ob-card-label" style="color:#22C55E;">Your taste</div>
         <div class="ob-card-title">Everything you love.</div>
         <div class="ob-card-body">Books, movies, TV and music that define your taste, all in one living profile.</div>
       </div>
-      <div class="ob-feature-card ob-feature-recs" style="background:#161618;border:1px solid rgba(255,255,255,0.07);border-radius:12px;padding:18px;display:flex;flex-direction:column;">
-        <div class="ob-feature-art lp-mock" aria-hidden="true">
+      <div class="ob-feature-card ob-feature-recs">
+        <div class="ob-canvas"><div class="ob-feature-art lp-mock" aria-hidden="true">
           <div class="lp-pane-head"><span class="lp-pane-title">What’s Next</span><span class="lp-pane-sub">Things I want to check out</span></div>
           <div class="lp-recs">
             <div class="lp-rec"><div class="lp-rec-art" id="landing-tile-maurice"></div><div class="lp-rec-text"><strong>Maurice</strong><small>Movie · 1987</small><span class="lp-recby"><span class="lp-av" style="background:#F97360">S</span>Rec’d by Subha</span></div></div>
@@ -4747,13 +4747,13 @@ async function landingArtistArtFallback(imgEl, artistName) {
             <div class="lp-rec"><div class="lp-rec-art" id="landing-tile-sonia"></div><div class="lp-rec-text"><strong>Freedom</strong><small>Book · Jonathan Franzen</small><span class="lp-recby"><span class="lp-av" style="background:#F59E0B">M</span>Rec’d by Monty</span></div></div>
           </div>
         </div>
-        <div class="ob-card-caption">Real recs, from real friends</div>
-        <div class="ob-eyebrow ob-card-label" style="color:#F97360;">Friend recs</div>
+        </div>
+                <div class="ob-eyebrow ob-card-label" style="color:#F97360;">Friend recs</div>
         <div class="ob-card-title">Never forget a recommendation.</div>
         <div class="ob-card-body">Save what friends tell you to watch, read, or listen to—and remember who recommended what.</div>
       </div>
-      <div class="ob-feature-card ob-feature-lists" style="background:#161618;border:1px solid rgba(255,255,255,0.07);border-radius:12px;padding:18px;display:flex;flex-direction:column;">
-        <div class="ob-feature-art lp-mock lp-bookclub" aria-hidden="true">
+      <div class="ob-feature-card ob-feature-lists">
+        <div class="ob-canvas"><div class="ob-feature-art lp-mock lp-bookclub" aria-hidden="true">
           <div class="lp-pane-head"><span class="lp-pane-title">Meme Club Book Club</span><span class="lp-list-by"><span class="lp-avs"><span class="lp-av" style="background:#7C4DFF">S</span><span class="lp-av" style="background:#22C55E">R</span><span class="lp-av" style="background:#F59E0B">A</span></span>Sreya &amp; friends · 5 picks</span></div>
           <div class="lp-bc-now">
             <div class="lp-tile lp-bc-cover"><img src="https://covers.openlibrary.org/b/id/15259341-L.jpg?default=false" alt="" loading="lazy" onerror="this.remove()"><span class="lp-bc-fallback">Exit Party</span></div>
@@ -4770,8 +4770,8 @@ async function landingArtistArtFallback(imgEl, artistName) {
           </div>
           <div class="lp-add"><span>+</span> Suggest the next pick</div>
         </div>
-        <div class="ob-card-caption">A real shared list</div>
-        <div class="ob-eyebrow ob-card-label" style="color:#7C4DFF;">Shared lists</div>
+        </div>
+                <div class="ob-eyebrow ob-card-label" style="color:#7C4DFF;">Shared lists</div>
         <div class="ob-card-title">Make lists together.</div>
         <div class="ob-card-body">Book clubs, movie nights, trip playlists. Keep everyone’s picks together in shared lists with friends.</div>
       </div>
@@ -9651,10 +9651,14 @@ function computeTasteSentenceCandidate(groups = profileTasteFavorites()) {
   if (picks.length === 2) return `A taste for ${picks[0]} and ${picks[1]}.`;
   return `A taste for ${picks[0]}, ${picks[1]}, and ${picks[2]}.`;
 }
+// "Taste in a sentence" is retired: the Defining Picks and favorites say it better. The section stays
+// hidden; saved sentences are kept in the database, untouched.
+const TASTE_SENTENCE_ENABLED = false;
 function renderLiveTasteSentence() {
   const section = document.getElementById('profile-sentence-section');
   const text = document.getElementById('profile-sentence');
   if (!section || !text) return;
+  if (!TASTE_SENTENCE_ENABLED) { section.hidden = true; text.textContent = ''; return; }
   // Best available: the profile's saved sentence (written or AI-generated), then one from the Taste
   // Insights analysis (follows favorites), and only then the simple "A taste for X, Y and Z" template.
   const ready = profileFavoritesLoaded && viewedProfile?.id && !isLockedProfile();
@@ -26723,6 +26727,27 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 #yr-undo-toast { position:fixed; left:50%; bottom:28px; transform:translate(-50%, 20px); z-index:10000; display:flex; align-items:center; gap:14px; padding:10px 12px 10px 18px; border-radius:30px; background:#fff; color:#111; font-size:13px; font-weight:600; box-shadow:0 4px 24px rgba(0,0,0,.4); opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; white-space:nowrap; }
 #yr-undo-toast.is-on { opacity:1; transform:translate(-50%, 0); pointer-events:auto; }
 #yr-undo-toast button { border:0; background:none; color:#6d4fd8; font:inherit; font-weight:700; padding:4px 8px; border-radius:8px; cursor:pointer; }
+#profile-sentence-section { display:none !important; }
+
+/* Landing features: previews on tinted presentation canvases, copy on the page */
+.ob-landing .welcome-cards { gap:28px !important; }
+.ob-landing .ob-feature-card { background:none !important; border:0 !important; border-radius:0 !important; padding:0 !important; box-shadow:none !important; }
+@supports (grid-template-rows: subgrid) { .ob-landing .ob-feature-card { grid-row:span 4; } }
+.ob-canvas { display:flex; flex-direction:column; border-radius:18px; padding:22px; margin-bottom:24px; min-width:0; }
+.ob-feature-taste .ob-canvas { background:#292334; }
+.ob-feature-recs .ob-canvas { background:#222A35; }
+.ob-feature-lists .ob-canvas { background:#23302B; }
+.ob-canvas > .lp-mock { flex:1; margin:0 !important; border-color:rgba(255,255,255,.05); box-shadow:0 16px 36px rgba(0,0,0,.4), 0 2px 6px rgba(0,0,0,.25); }
+.ob-landing .ob-feature-card .ob-card-label { margin-bottom:10px; }
+.ob-landing .ob-feature-card .ob-card-body { flex:none; }
+@media (max-width:768px) {
+  .ob-landing .welcome-cards { gap:44px !important; }
+  .ob-landing .ob-feature-card { border-top:0 !important; padding:0 !important; }
+  .ob-landing .ob-feature-card .ob-canvas { order:0; padding:16px; border-radius:16px; margin-bottom:22px; }
+  .ob-landing .ob-feature-card .ob-card-label { order:1; }
+  .ob-landing .ob-feature-card .ob-card-title { order:2; }
+  .ob-landing .ob-feature-card .ob-card-body { order:3; margin-bottom:0; }
+}
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
