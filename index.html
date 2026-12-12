@@ -2395,6 +2395,9 @@ html.opening-list #list-route-loader { display: flex; position: fixed; inset: 0;
 .rec-detail-note-label { font-style: normal; color: var(--faint); }
 .rt-slot:empty { display: none; }
 .rt-slot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.book-links { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 16px; }
+.book-links .libby-set { background:none; border:0; padding:0; font:inherit; font-size:12.5px; cursor:pointer; color:var(--faint, #7a7876); }
+.book-links .libby-set:hover { color:var(--muted); text-decoration:underline; text-underline-offset:3px; }
 .rt-score { color: var(--text); font-weight: 700; margin-right: 1px; }
 .tmdb-dot { width: 8px; height: 8px; border-radius: 2px; background: linear-gradient(135deg, #90cea1, #01b4e4); flex-shrink: 0; }
 
@@ -5378,7 +5381,7 @@ async function fillRecDetailSummary(idx) {
   if (!el) return;
   el.classList.remove('is-loading');
   el.innerHTML = sum
-    ? `<p>${esc(shortSummary(sum.text))}</p><div class="rec-detail-links">${sum.url ? `<a href="${esc(sum.url)}" target="_blank" rel="noopener">From ${esc(sum.source)} ↗</a>` : `<span>From ${esc(sum.source)}</span>`}${['film', 'tv'].includes(r.type) ? rtSlotHtml(r.type === 'tv' ? 'tv' : 'movie', r.tmdbId || r._tmdbId, r.title, sum.source !== 'TMDB') : ''}</div>`
+    ? `<p>${esc(shortSummary(sum.text))}</p><div class="rec-detail-links">${sum.url ? `<a href="${esc(sum.url)}" target="_blank" rel="noopener">From ${esc(sum.source)} ↗</a>` : `<span>From ${esc(sum.source)}</span>`}${['film', 'tv'].includes(r.type) ? rtSlotHtml(r.type === 'tv' ? 'tv' : 'movie', r.tmdbId || r._tmdbId, r.title, sum.source !== 'TMDB') : ''}${r.type === 'book' ? bookLinksHtml(r.title, r.author || r.creator || '') : ''}</div>`
     : `<p class="rec-detail-empty">No summary found for this one.</p>`;
 }
 
@@ -19236,6 +19239,32 @@ function rtLink(kind, tmdbId) { return rtInfo(kind, tmdbId).then(r => r.url); }
 // Rotten Tomatoes search for the title (newer releases often aren't mapped yet).
 // The slot also carries a TMDB link (exact page by id, or a TMDB search by title), unless the spot
 // already shows one (pass withTmdb = false).
+// Books: borrow from the library in Libby, and Goodreads (the book equivalent of RT / IMDb).
+// Libby search needs your library; once you've told TasteList which one (any Libby link from your
+// library, or its short name), the link opens that library's search. Until then it opens OverDrive's
+// catalog, which leads to Libby.
+function libbyLibrary() { try { return localStorage.getItem('tl_libby_library') || ''; } catch (_) { return ''; } }
+function libbyUrl(title, author) {
+  const q = [title, author].filter(Boolean).join(' ').trim(); if (!q) return '';
+  const lib = libbyLibrary();
+  return lib ? `https://libbyapp.com/search/${encodeURIComponent(lib)}/search/query-${encodeURIComponent(q)}/page-1` : `https://www.overdrive.com/search?q=${encodeURIComponent(q)}`;
+}
+function setLibbyLibrary(btn) {
+  const cur = libbyLibrary();
+  const v = prompt('Which library do you use in Libby?\n\nPaste any Libby link from your library (it contains /library/…), or type its short name, like lapl or nypl.', cur);
+  if (v === null) return;
+  const m = String(v).match(/libbyapp\.com\/(?:library|search)\/([a-z0-9-]+)/i) || String(v).trim().match(/^([a-z0-9-]{2,40})$/i);
+  try { if (m) localStorage.setItem('tl_libby_library', m[1].toLowerCase()); else if (!String(v).trim()) localStorage.removeItem('tl_libby_library'); } catch (_) {}
+  if (!m && String(v).trim()) { showToast('That doesn’t look like a Libby library link.'); return; }
+  const slot = btn?.closest('.book-links'); if (slot) slot.outerHTML = bookLinksHtml(slot.dataset.title, slot.dataset.author);
+  showToast(m ? 'Libby links will open your library' : 'Libby links reset');
+}
+function bookLinksHtml(title, author) {
+  const t = String(title || '').trim(); if (!t) return '';
+  const a = String(author || '').trim(), lib = libbyLibrary();
+  const gr = `https://www.goodreads.com/search?q=${encodeURIComponent([t, a].filter(Boolean).join(' '))}`;
+  return `<span class="book-links" data-title="${esc(t)}" data-author="${esc(a)}"><a class="rt-link libby-link" href="${esc(libbyUrl(t, a))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Libby ↗</a><a class="rt-link goodreads-link" href="${esc(gr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Goodreads ↗</a><button type="button" class="rt-link libby-set" onclick="event.stopPropagation();setLibbyLibrary(this)">${lib ? 'Library: ' + esc(lib) : 'Set your library'}</button></span>`;
+}
 function rtSlotHtml(kind, tmdbId, title, withTmdb = true) {
   return (tmdbId || title) ? `<span class="rt-slot" data-rt-kind="${kind === 'tv' ? 'tv' : 'movie'}" data-rt-id="${esc(String(tmdbId || ''))}" data-rt-title="${esc(String(title || ''))}"${withTmdb ? '' : ' data-no-tmdb="1"'}></span>` : '';
 }
@@ -19661,6 +19690,7 @@ function tripPlaylistSummaryHtml(item, summary, loading) {
       </div>
       ${item.summarySource && /^https?:\/\//.test(item.summarySource) ? `<a href="${esc(item.summarySource)}" target="_blank" rel="noopener" style="display:block;padding:0 20px 16px;color:var(--muted);font-size:12px;">Read more about this title ↗</a>` : ''}
       ${['movie','tv'].includes(summaryIdentity(item).kind) && !loading ? `<div style="padding:0 20px 16px;">${rtSlotHtml(summaryIdentity(item).kind, item.tmdbId || item.tmdbTvId || item._tmdbId, summaryIdentity(item).title)}</div>` : ''}
+      ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title, summaryIdentity(item).creator)}</div>` : ''}
       ${!loading && item._summaryMissing ? `<div style="padding:0 20px 16px;font-size:13px;">${item.link && /^https?:\/\//i.test(item.link) ? `<a href="${esc(item.link)}" target="_blank" rel="noopener">Open original item ↗</a> · ` : ''}<button type="button" class="activity-summary-title" onclick="openTripPlaylistSummary(tripPlaylistFlatItems.findIndex(item=>String(item.id)==='${jsStr(String(item.id))}'))">Retry summary</button></div>` : ''}
       ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && (item.appleMusicUrl || item.spotifyUrl) ? `
       <div class="stream-links listen-wide" style="padding:0 20px 20px;display:flex;gap:8px;" data-kind="${esc(summaryIdentity(item).kind)}" data-q="${esc(summaryIdentity(item).kind==='artist'?(item.title||''):[summaryIdentity(item).title,summaryIdentity(item).creator].filter(Boolean).join(' ')||((item.title||'') + ' ' + (item.sub||'')))}">
@@ -23519,6 +23549,7 @@ function activitySummaryHtml(item, summary, loading) {
         ${loading ? `<span style="color:var(--faint);">Loading summary…</span>` : (summary ? esc(summary) : `<span style="color:var(--faint);">No summary available.</span>`)}
       </div>
       ${['movie','tv','special'].includes(summaryIdentity(item).kind) && !loading ? `<div style="padding:0 20px 16px;">${rtSlotHtml(summaryIdentity(item).kind === 'tv' ? 'tv' : 'movie', item.tmdbId || item.tmdbTvId || item._tmdbId, summaryIdentity(item).title || item.label)}</div>` : ''}
+      ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title || item.label, summaryIdentity(item).creator)}</div>` : ''}
       ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && (item.appleMusicUrl || item.spotifyUrl) ? `
       <div class="stream-links listen-wide" style="padding:0 20px 14px;display:flex;gap:8px;" data-kind="${esc(summaryIdentity(item).kind)}" data-q="${esc(summaryIdentity(item).kind==='artist'?(item.label||item.title||''):(item.artQuery || ((item.label||'') + ' ' + (item.sub||''))))}">
         ${item.appleMusicUrl ? `<a class="stream-link apple" href="${item.appleMusicUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎵 Apple Music</a>` : ''}
