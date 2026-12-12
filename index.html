@@ -8361,6 +8361,7 @@ async function focusThreadFromUrl() {
   const raw = new URLSearchParams(location.search).get('thread'); if (!raw) return;
   { const clean = new URL(location.href); clean.searchParams.delete('thread'); history.replaceState(null, '', clean.toString()); }
   const [type, id] = raw.split(':'); if (!type || !id || currentTopView !== 'profile') return;
+  if (type === 'currently_into') return ciOpenFromUrl(id);
   try { if (document.getElementById('tab-favorites')) switchTab('favorites'); } catch (_) {}
   let el = null;
   for (let i = 0; i < 60 && !el; i++) { el = document.getElementById(`inline-comments-${type}-${id}`); if (!el) await new Promise(r => setTimeout(r, 150)); }
@@ -9182,7 +9183,7 @@ async function loadNotifications() {
   }
 }
 
-const NOTIF_TARGET_NOUN = { comment: 'comment', activity_feed: 'post', artist: 'artist', album: 'album', book: 'book', movie: 'movie', tv: 'show', director: 'director', list: 'list', taste_list: 'shared list', taste_list_item: 'pick' };
+const NOTIF_TARGET_NOUN = { comment: 'comment', activity_feed: 'post', artist: 'artist', album: 'album', book: 'book', movie: 'movie', tv: 'show', director: 'director', list: 'list', taste_list: 'shared list', taste_list_item: 'pick', currently_into: 'pick' };
 const NOTIF_ROWS = new Map();
 // Comment notification → open the commented item on your own profile (or shared list), open its
 // comments, scroll there and put the cursor in the reply box.
@@ -9275,13 +9276,13 @@ async function openNotificationTarget(notifId) {
       showToast('That post is no longer available.'); return;
     }
     if (n.target_type === 'taste_list' && n.target_id) { location.assign(sharedListUrl(n.target_id)); return; }
-    const ownerTable = { list: 'profile_lists', artist: 'favorite_artists', album: 'favorite_albums', book: 'favorite_books', movie: 'favorite_media_lists', tv: 'favorite_media_lists', director: 'favorite_directors' }[n.target_type];
+    const ownerTable = { currently_into: 'currently_into', list: 'profile_lists', artist: 'favorite_artists', album: 'favorite_albums', book: 'favorite_books', movie: 'favorite_media_lists', tv: 'favorite_media_lists', director: 'favorite_directors' }[n.target_type];
     if (ownerTable && n.target_id && sb) {
       const { data: t } = await sb.from(ownerTable).select('user_id').eq('id', n.target_id).maybeSingle();
       const ownerId = t?.user_id || (n.type === 'comment' ? currentUser?.id : null);
       let ownerName = ownerId === currentUser?.id ? currentProfile?.username : null;
       if (ownerId && !ownerName) { const { data: op } = await sb.from('profiles').select('username').eq('id', ownerId).maybeSingle(); ownerName = op?.username; }
-      if (ownerName) { location.assign(`${location.origin}${location.pathname}?u=${encodeURIComponent(ownerName)}&tab=favorites&thread=${encodeURIComponent(n.target_type + ':' + n.target_id)}`); return; }
+      if (ownerName) { location.assign(`${location.origin}${location.pathname}?u=${encodeURIComponent(ownerName)}${n.target_type === 'currently_into' ? '' : '&tab=favorites'}&thread=${encodeURIComponent(n.target_type + ':' + n.target_id)}`); return; }
     }
     if (n.target_type === 'taste_list_item' && n.target_id && sb) {
       const { data } = await sb.from('taste_list_items').select('list_id').eq('id', n.target_id).maybeSingle();
@@ -21745,25 +21746,90 @@ async function ciLatestPostId(profileId) {
     return id;
   } catch (_) { return null; }
 }
-function ciEngageHtml() {
+// Same like/comment row as the lists on a profile: heart + count, comment icon + count.
+function ciEngageButtonsHtml() {
   const id = ciState.postId; if (!id) return '';
-  const key = engagementKey('activity_feed', id), n = COMMENT_CACHE[key]?.count || 0;
-  return `<div class="ci-engage post-foot" onclick="event.stopPropagation()">${reactionBadgeHtml('activity_feed', id)}<button type="button" class="feed-comment-btn ci-comment-btn" aria-expanded="false" aria-controls="ci-comments-panel" onclick="toggleCiComments(this)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 20l1.1-4.1A8.4 8.4 0 1 1 21 11.5z"/></svg><span>${n ? n : ''}</span><span class="ci-comment-label">${n ? (n === 1 ? 'comment' : 'comments') : 'Comment'}</span></button></div><div id="ci-comments-panel" class="ci-comments-panel" hidden></div><div class="ci-hide-row" hidden><button type="button" class="ci-hide-btn" onclick="toggleCiComments()">Hide comments <span aria-hidden="true">↑</span></button></div>`;
+  const like = LIKE_CACHE[engagementKey('activity_feed', id)] || emptyLikeState();
+  const c = COMMENT_CACHE[engagementKey('activity_feed', id)], n = c?.items ? c.items.length : (c?.count || 0);
+  return `<button type="button" class="sl-engage-btn${like.mine ? ' is-liked' : ''}" aria-pressed="${like.mine}" title="${like.mine ? 'Unlike' : 'Like'}" aria-label="${like.mine ? 'Unlike' : 'Like'}${like.total ? `, ${like.total} like${like.total === 1 ? '' : 's'}` : ''}" onclick="toggleLike('activity_feed','${jsStr(id)}', ciRefreshCommentBtn)">${like.mine ? SL_ICON_HEART_FILLED : SL_ICON_HEART}<span>${like.total || ''}</span></button>`
+    + `<button type="button" class="sl-engage-btn ci-comment-btn${ciCommentsOpen ? ' is-open' : ''}" aria-expanded="${ciCommentsOpen}" aria-controls="ci-comments-panel" title="${ciCommentsOpen ? 'Hide comments' : 'Comments'}" aria-label="Comments${n ? `, ${n}` : ''}" onclick="toggleCiComments(this)">${SL_ICON_COMMENT}<span>${n || ''}</span></button>`;
+}
+function ciEngageHtml() {
+  if (!ciState.postId) return '';
+  return `<div class="list-engage ci-engage" onclick="event.stopPropagation()"><div class="sl-engage-wrap"><div id="ci-engage-row" class="sl-engage">${ciEngageButtonsHtml()}</div></div></div><div id="ci-comments-panel" class="ci-comments-panel" hidden></div><div class="ci-hide-row" hidden><button type="button" class="ci-hide-btn" onclick="toggleCiComments()">Hide comments <span aria-hidden="true">↑</span></button></div>`;
 }
 let ciCommentsOpen = false;
+// ── Comments on one Currently into title (target_type 'currently_into', target_id = its row id) ──
+function ciItemCommentCount(id) {
+  const c = COMMENT_CACHE[engagementKey('currently_into', id)];
+  return c ? (c.items ? c.items.length : (c.count || 0)) : 0;
+}
+async function ciLoadItemCounts(ids) {
+  if (!sb || !ids?.length) return;
+  try {
+    const { data, error } = await sb.from('comments').select('target_id').eq('target_type', 'currently_into').in('target_id', ids);
+    if (error) return;
+    const by = {}; (data || []).forEach(r => { by[r.target_id] = (by[r.target_id] || 0) + 1; });
+    ids.forEach(id => { const k = engagementKey('currently_into', id); if (!COMMENT_CACHE[k]?.items) COMMENT_CACHE[k] = { ...(COMMENT_CACHE[k] || {}), count: by[id] || 0 }; });
+  } catch (_) {}
+}
+function ciUpdateTileBadge(id) {
+  const tile = [...document.querySelectorAll('#currently-into .ci-g-item')].find(t => t.dataset.ciId === String(id)); if (!tile) return;
+  const b = tile.querySelector('.ci-g-cbadge'), n = ciItemCommentCount(id); if (!b) return;
+  b.hidden = !n; const num = b.querySelector('b'); if (num) num.textContent = n || '';
+}
+let ciSumTarget = null;
+function ciOpenItem(id, ev) {
+  if (ev && ev.target.closest('button, a')) return;   // edit/remove/save buttons on the cover do their own thing
+  const r = ciState.items.find(x => String(x.id) === String(id)); if (!r) return;
+  const it = r.item || {}, kind = it.kind || 'other';
+  const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
+  yrSumTarget = null;
+  ciSumTarget = { id: String(r.id), title: it.title || '' };
+  ciWatchSummary();
+  openActivitySummary({ _ciKeep: true, _inPost: true, label: it.title || '', title: it.title || '', sub: meta, art: it.art || '', art_url: it.art || '', icon: kind,
+    tmdb_id: it.tmdbId || it.tmdb_id || (['movie', 'tv'].includes(kind) ? it.id : null) || null, catalog_item: it,
+    tab: ({ movie: 'movies', tv: 'tv', book: 'books', album: 'albums', song: 'music', podcast: 'podcasts' })[kind] || 'profile' });
+  setTimeout(ciSumComments, 0);
+}
+// The details window redraws as it loads, so keep the thread at its foot while the title is open.
+function ciSumComments() {
+  const box = document.getElementById('activity-summary-content'), t = ciSumTarget;
+  if (!box || !t || box.querySelector('.ci-sum-comments')) return;
+  const wrap = document.createElement('div'); wrap.className = 'ci-sum-comments';
+  const panel = document.createElement('div'); panel.id = `inline-comments-currently_into-${t.id}`; panel.style.display = 'block';
+  wrap.appendChild(panel); box.appendChild(wrap);
+  showCommentsPanel(panel, 'currently_into', t.id, () => ciSumTarget?.id === t.id && panel.isConnected);
+  new MutationObserver(() => ciUpdateTileBadge(t.id)).observe(panel, { childList: true, subtree: true });
+}
+function ciWatchSummary() {
+  const box = document.getElementById('activity-summary-content'); if (!box || box._ciWatch) return;
+  box._ciWatch = new MutationObserver(() => { if (ciSumTarget) ciSumComments(); });
+  box._ciWatch.observe(box, { childList: true });
+}
+// ?thread=currently_into:<id> (from a notification): open that title's window once the section loads.
+async function ciOpenFromUrl(id) {
+  try { if (document.getElementById('tab-profile')) switchTab('profile'); } catch (_) {}
+  for (let i = 0; i < 60; i++) {
+    if (ciState.loaded && ciState.profileId === viewedProfile?.id) break;
+    await new Promise(r => setTimeout(r, 150));
+  }
+  if (ciState.items.some(x => String(x.id) === String(id))) {
+    document.getElementById('happening-now')?.scrollIntoView({ block: 'start' });
+    ciOpenItem(id);
+    setTimeout(() => { const input = document.getElementById(`comment-input-currently_into-${id}`); if (input && currentUser) input.focus({ preventScroll: true }); }, 700);
+  } else showToast('That title isn’t in Currently into anymore.');
+}
 function ciRefreshCommentBtn() {
-  const btn = document.querySelector('#currently-into .ci-comment-btn'), id = ciState.postId; if (!btn || !id) return;
-  const c = COMMENT_CACHE[engagementKey('activity_feed', id)], n = c?.items ? c.items.length : (c?.count || 0);
-  const [num, label] = btn.querySelectorAll('span');
-  if (num) num.textContent = n ? String(n) : '';
-  if (label) label.textContent = n ? (n === 1 ? 'comment' : 'comments') : 'Comment';
+  const row = document.getElementById('ci-engage-row'); if (!row || !ciState.postId) return;
+  const html = ciEngageButtonsHtml(); if (row.innerHTML !== html) row.innerHTML = html;
 }
 function toggleCiComments(btn) {
   const panel = document.getElementById('ci-comments-panel'), id = ciState.postId; if (!panel || !id) return;
   btn = btn || document.querySelector('#currently-into .ci-comment-btn');
   ciCommentsOpen = panel.hidden || getComputedStyle(panel).display === 'none';
   panel.hidden = !ciCommentsOpen; btn?.setAttribute('aria-expanded', String(ciCommentsOpen));
-  btn?.classList.toggle('is-open', ciCommentsOpen);
+  ciRefreshCommentBtn(); btn = document.querySelector('#currently-into .ci-comment-btn');
   const hideRow = panel.nextElementSibling?.classList.contains('ci-hide-row') ? panel.nextElementSibling : null;
   if (hideRow) hideRow.hidden = !ciCommentsOpen;
   if (!ciCommentsOpen) { const eng = btn?.closest('.ci-engage'); if (eng && eng.getBoundingClientRect().top < 0) eng.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -21782,6 +21848,7 @@ async function loadCurrentlyInto(profileId, force = false) {
     if (rev !== ciState.rev) return;
     ciState.items = error ? [] : (data || []);
     ciState.postId = await ciLatestPostId(profileId);
+    await ciLoadItemCounts(ciState.items.map(r => r.id));
   } catch (_) { if (rev === ciState.rev) ciState.items = []; }
   if (rev !== ciState.rev) return;
   ciState.loading = false; ciState.loaded = true;
@@ -21807,8 +21874,9 @@ function renderCurrentlyInto() {
   el.innerHTML = `<div class="ci-gallery-row" role="list">${items.map(r => {
     const it = r.item || {}, st = CI_STATUS[r.status], verb = st?.verb || 'done';
     const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
-    return `<div class="ci-g-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem">
-      <span class="ci-g-art">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ci-g-fallback" aria-hidden="true">${esc(it.title || '')}</span>
+    const nC = ciItemCommentCount(r.id);
+    return `<div class="ci-g-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem" data-ci-id="${esc(r.id)}" tabindex="0" aria-label="${esc(it.title || '')}: details and comments" onclick="ciOpenItem('${jsStr(r.id)}', event)" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();ciOpenItem('${jsStr(r.id)}')}">
+      <span class="ci-g-art"><span class="ci-g-cbadge"${nC ? '' : ' hidden'} aria-hidden="true">${SL_ICON_COMMENT}<b>${nC || ''}</b></span>${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ci-g-fallback" aria-hidden="true">${esc(it.title || '')}</span>
         ${own ? `<span class="ci-g-actions"><button type="button" onclick="openCiComposer()" aria-label="Edit Currently into" title="Edit">${listActionIcon('edit')}</button><button type="button" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>` : wnCorner(ciSaveHtml(it, owner))}
       </span>
       ${ciLabelHtml(r.status, true)}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}
@@ -23097,6 +23165,7 @@ async function openAnnouncedSharedList(item) {
 
 async function openActivitySummary(globalIndex) {
   if (!(globalIndex && typeof globalIndex === 'object' && globalIndex._yrKeep)) yrSumTarget = null;
+  if (!(globalIndex && typeof globalIndex === 'object' && globalIndex._ciKeep)) ciSumTarget = null;
   const sharedModal=document.getElementById('activity-summary-modal');if(sharedModal)delete sharedModal.dataset.sharedRequest;
   const item = typeof globalIndex==='object'?globalIndex:ACTIVITY_FEED_ITEMS[globalIndex];
   if (!item) return;
@@ -23515,7 +23584,7 @@ async function notificationFeedRow(n) {
 }
 
 function closeActivitySummary() {
-  yrSumTarget = null;
+  yrSumTarget = null; ciSumTarget = null;
   window.__refreshModalEngagement=null;
   const sharedModal=document.getElementById('activity-summary-modal');if(sharedModal)delete sharedModal.dataset.sharedRequest;
   const modal = document.getElementById('activity-summary-modal');
@@ -26840,7 +26909,7 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 }
 
 /* Currently into on profiles: likes and comments for the list (shared with the latest Currently into post) */
-.ci-engage { display:flex; align-items:center; gap:20px; margin-top:14px; }
+#currently-into .list-engage.ci-engage { margin:12px 0 0 !important; padding:0 !important; max-width:none; }
 .ci-engage .ci-comment-btn { display:inline-flex; align-items:center; gap:6px; background:none; border:0; padding:6px 0; color:var(--muted); font:inherit; font-size:13.5px; cursor:pointer; }
 .ci-engage .ci-comment-btn:hover { color:var(--text); }
 .ci-engage .ci-comment-btn span:empty { display:none; }
@@ -26853,6 +26922,13 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-comment-btn.is-open { color:#C4A5FA !important; }
 .sl-comments .ci-hide-row { max-width:none; }
 .sl-engage-btn.is-open { color:#C4A5FA !important; }
+#currently-into .ci-g-item { cursor:pointer; }
+#currently-into .ci-g-item:focus-visible { outline:2px solid #C4A5FA; outline-offset:4px; border-radius:8px; }
+.ci-g-cbadge { position:absolute; left:6px; bottom:6px; z-index:2; display:inline-flex; align-items:center; gap:4px; padding:3px 7px 3px 6px; border-radius:999px; background:rgba(16,16,18,.82); color:#F5EBDD; font-size:11.5px; font-weight:600; line-height:1; pointer-events:none; backdrop-filter:blur(4px); }
+.ci-g-cbadge[hidden] { display:none; }
+.ci-g-cbadge svg { width:12px; height:12px; }
+.ci-g-cbadge b { font-weight:600; }
+.ci-sum-comments { margin-top:18px; padding-top:14px; border-top:1px solid var(--border); text-align:left; }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
