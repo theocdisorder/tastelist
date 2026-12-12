@@ -10679,7 +10679,7 @@ async function togglePickerResult(i,row){
  if(flexibleMusic.added.has(i)){
   const ref=flexibleMusic.addedRefs[i];if(!ref)return;
   flexibleMusic.saving=true;if(mark)mark.textContent='…';
-  try{await removeAddedFavorite(ref);flexibleMusic.added.delete(i);delete flexibleMusic.addedRefs[i];
+  try{await removeAddedFavorite(ref);flexibleMusic.added.delete(i);delete flexibleMusic.addedRefs[i];flexibleMusic.addedKeys?.delete(onboardingSelectionKey(p));
    status.className='';status.textContent='Removed '+p.title+'.';
    if(mark){mark.textContent='+';mark.classList.remove('is-on');}row?.setAttribute('aria-pressed','false');}
   catch(e){status.className='is-error';status.textContent=e.message||'Could not remove. Please try again.';if(mark)mark.textContent='✓';}
@@ -10688,7 +10688,7 @@ async function togglePickerResult(i,row){
  }
  if(mark)mark.textContent='…';
  const ref=await saveFlexibleMusic(i,null);
- if(ref){flexibleMusic.added.add(i);if(typeof ref==='object')flexibleMusic.addedRefs[i]=ref;
+ if(ref){flexibleMusic.added.add(i);if(typeof ref==='object')flexibleMusic.addedRefs[i]=ref;(flexibleMusic.addedKeys=flexibleMusic.addedKeys||new Map()).set(onboardingSelectionKey(p),ref);
   if(mark){mark.textContent='✓';mark.classList.add('is-on');}row?.setAttribute('aria-pressed','true');
   if(status.textContent&&!status.classList.contains('is-error')&&typeof ref==='object')status.textContent=status.textContent.replace(/\.$/,'')+' · tap again to undo.';}
  else if(mark)mark.textContent='+';
@@ -10750,7 +10750,7 @@ async function addSelectedPickerResult(){
  const p=flexibleMusic.results[i];
  if(!ok){if(btn){btn.disabled=false;btn.textContent='Add to '+pickerDestinationLabel(p);}return;}
  // Saved: say so, and offer to keep going from the same search.
- flexibleMusic.added=flexibleMusic.added||new Set();flexibleMusic.added.add(i);
+ flexibleMusic.added=flexibleMusic.added||new Set();flexibleMusic.added.add(i);if(p)(flexibleMusic.addedKeys=flexibleMusic.addedKeys||new Map()).set(onboardingSelectionKey(p),true);
  const box=document.getElementById('music-picker-selected');
  box.querySelector('.fc-change')?.remove();
  if(btn)btn.outerHTML=`<div class="pk-done"><span class="pk-done-text">✓ ${esc(document.getElementById('music-picker-status').textContent.replace(/^✓\s*/,''))}</span><button type="button" class="fc-link" onclick="clearPickerSelection();renderPickerResults()">Add another</button><button type="button" class="fc-link" onclick="document.getElementById('music-picker').close();flexibleMusic.request++">Done</button></div>`;
@@ -10767,7 +10767,7 @@ function openUnifiedPicker(tab,category=null,opts={}){
  const context=opts.context||(category?'existing_list':'favorite');
  // Never make anyone name a list before adding: default to their main list of this type.
  if(!category)category=pickerDefaultList(tab);
- flexibleMusic.request++;clearTimeout(flexibleMusic.timer);flexibleMusic.results=[];flexibleMusic.added=new Set();flexibleMusic.searched=false;flexibleMusic.tab=tab;document.getElementById('music-picker-results').hidden=false;flexibleMusic.kindFilter=opts.kind||null;resetPickerFriendTags();
+ flexibleMusic.request++;clearTimeout(flexibleMusic.timer);flexibleMusic.results=[];flexibleMusic.added=new Set();flexibleMusic.addedRefs={};flexibleMusic.addedKeys=new Map();flexibleMusic.searched=false;flexibleMusic.tab=tab;document.getElementById('music-picker-results').hidden=false;flexibleMusic.kindFilter=opts.kind||null;resetPickerFriendTags();
  const tabs=tab==='music'?['music','albums']: [tab];
  const names=[...new Set([...tabs.flatMap(t=>Object.keys(CUSTOM_LISTS[t]||{})),...extraLists.filter(l=>l.category===tab).map(l=>l.title)])];
  const select=document.getElementById('music-picker-list');select.innerHTML='<option value="">+ Start a new list</option>'+names.map(n=>`<option value="${esc(n)}">${esc(customListLabel(tab,n))}</option>`).join('');
@@ -10792,7 +10792,7 @@ function pickerDestinationChanged(){
 // "Add something you love": one search across every type; each pick goes to that type's favorites
 // list unless a specific list is chosen.
 function openAllPicker(){
- flexibleMusic.request++;clearTimeout(flexibleMusic.timer);flexibleMusic.results=[];flexibleMusic.added=new Set();document.getElementById('music-picker-results').hidden=false;flexibleMusic.searched=false;flexibleMusic.tab='all';flexibleMusic.kindFilter=null;resetPickerFriendTags();
+ flexibleMusic.request++;clearTimeout(flexibleMusic.timer);flexibleMusic.results=[];flexibleMusic.added=new Set();flexibleMusic.addedRefs={};flexibleMusic.addedKeys=new Map();document.getElementById('music-picker-results').hidden=false;flexibleMusic.searched=false;flexibleMusic.tab='all';flexibleMusic.kindFilter=null;resetPickerFriendTags();
  const group=(label,pairs)=>pairs.length?`<optgroup label="${label}">${pairs.map(([t,n])=>`<option value="${esc(t+'::'+n)}">${esc(customListLabel(t,n))}</option>`).join('')}</optgroup>`:'';
  const extra=c=>extraLists.filter(l=>l.category===c).map(l=>[c,l.title]);
  const own=t=>Object.keys(CUSTOM_LISTS[t]||{}).map(n=>[t,n]);
@@ -10820,7 +10820,7 @@ function showPickerDestination(){
  document.getElementById('music-picker-list').focus();
 }
 function queueFlexibleMusic(q){
- clearTimeout(flexibleMusic.timer);const request=++flexibleMusic.request;flexibleMusic.results=[];
+ clearTimeout(flexibleMusic.timer);const request=++flexibleMusic.request;flexibleMusic.results=[];flexibleMusic.added=new Set();flexibleMusic.addedRefs={};
  flexibleMusic.searched=false;document.getElementById('music-picker-results').innerHTML='';if(q.trim().length<2)return;
  flexibleMusic.timer=setTimeout(()=>searchFlexibleMusic(q.trim(),request),250);
 }
@@ -10838,7 +10838,9 @@ async function searchFlexibleMusic(q,request){
  const kinds=({all:['movie','tv','book','author','song','album','artist','podcast'],music:['song','album','artist'],albums:['album'],movies:['movie','tv'],tv:['tv','movie'],books:['book','author'],podcasts:['podcast','episode'],comedy:['comedian','special']})[flexibleMusic.tab]||[];
  const results=await Promise.allSettled(kinds.map(kind=>onboardingAutocompleteProvider(kind,q)));
  if(request!==flexibleMusic.request||userId!==currentUser?.id)return;
- flexibleMusic.results=results.flatMap(r=>r.status==='fulfilled'?r.value:[]).sort(catalogCompare(q)).slice(0,flexibleMusic.tab==='all'?42:30);
+ flexibleMusic.results=tidyCatalogResults(results.flatMap(r=>r.status==='fulfilled'?r.value:[]).sort(catalogCompare(q))).slice(0,flexibleMusic.tab==='all'?42:30);
+ flexibleMusic.added=new Set();flexibleMusic.addedRefs={};
+ if(flexibleMusic.addedKeys)flexibleMusic.results.forEach((p,i)=>{const ref=flexibleMusic.addedKeys.get(onboardingSelectionKey(p));if(ref){flexibleMusic.added.add(i);if(typeof ref==='object')flexibleMusic.addedRefs[i]=ref;}});
  flexibleMusic.searched=true;flexibleMusic.error=results.some(r=>r.status==='rejected');renderPickerResults();
  const artistJobs=flexibleMusic.results.map((p,index)=>({p,index})).filter(({p})=>p.kind==='artist'&&!onboardingArt(p));
  let nextArtist=0;
@@ -12320,6 +12322,30 @@ async function searchOnboardingArtists(query) {
   } catch(error){throw new Error('Artist search is temporarily unavailable. Please retry.');}
 }
 const onboardingAutocompleteCache=new Map();
+// Search results: one entry per work. Editions (deluxe, remastered, anniversary, a subtitle after a
+// colon) collapse into the first match, keeping its artwork, or the next one's if it had none.
+function catalogNorm(v){return String(v||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();}
+function catalogWorkKey(x){
+ let t=String(x.title||'');
+ if(x.kind==='book')t=t.split(/\s[:(\[]|:\s/)[0];
+ t=t.replace(/\s*[\(\[][^\)\]]*[\)\]]/g,'').replace(/\s+-\s+(single|ep)$/i,'');
+ return x.kind+'|'+catalogNorm(t)+'|'+catalogNorm(String(x.author||x.artist||'').split(/,| & | and | feat/i)[0]);
+}
+function dedupeCatalog(rows){
+ const seen=new Map(),out=[];
+ for(const r of rows){const k=catalogWorkKey(r),cur=seen.get(k);if(cur){if(!cur.art&&r.art)cur.art=r.art;continue;}seen.set(k,r);out.push(r);}
+ return out;
+}
+// With "everything" searches, an album that matches shouldn't be buried under each of its songs.
+function tidyCatalogResults(rows){
+ const albums=new Set(rows.filter(r=>r.kind==='album').map(r=>catalogNorm(r.title)+'|'+catalogNorm(r.artist)));
+ const perAlbum=new Map();
+ return dedupeCatalog(rows).filter(r=>{
+  if(r.kind!=='song'||!r.album)return true;
+  const k=catalogNorm(r.album)+'|'+catalogNorm(r.artist);if(!albums.has(k))return true;
+  const n=(perAlbum.get(k)||0)+1;perAlbum.set(k,n);return n<=2;
+ });
+}
 // One ordering for every catalog search: how well the title matches, then each provider's own
 // relevance (so the best TV match isn't buried under every same-named movie), then popularity.
 function catalogCompare(q){
@@ -12346,15 +12372,31 @@ async function onboardingAutocompleteProvider(kind,q){
     if(kind==='artist')return searchOnboardingArtists(q);
     if(kind==='song')return withMusicFallback(async()=>{
       const d=await onboardingSearchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=12`);
-      return (d.results||[]).filter(r=>r.trackId).map(r=>({kind:'song',id:r.trackId,title:r.trackName,artist:r.artistName,album:r.collectionName,year:r.releaseDate?.slice(0,4),genre:r.primaryGenreName,label:'Song',art:r.artworkUrl100?.replace('100x100bb','400x400bb'),url:r.trackViewUrl}));
+      return (d.results||[]).filter(r=>r.trackId).map(r=>({kind:'song',id:r.trackId,title:r.trackName,artist:r.artistName,album:r.collectionName,albumId:r.collectionId,year:r.releaseDate?.slice(0,4),genre:r.primaryGenreName,label:'Song',art:r.artworkUrl100?.replace('100x100bb','400x400bb'),url:r.trackViewUrl}));
     },()=>deezerSongs(q));
-    if(kind==='album')return withMusicFallback(async()=>{
+    if(kind==='album'){
+      const [apple,deezer,songs]=await Promise.allSettled([
+        (async()=>{const data=await onboardingSearchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=album&limit=25`);
+          return (data.results||[]).filter(r=>r.collectionId&&r.collectionName).map(r=>({kind:'album',id:r.collectionId,title:r.collectionName,label:'Album',genre:r.primaryGenreName,artist:r.artistName,year:r.releaseDate?.slice(0,4),art:r.artworkUrl100?.replace('100x100bb','400x400bb')}));})(),
+        deezerAlbums(q),
+        Promise.race([onboardingAutocompleteProvider('song',q),new Promise(r=>setTimeout(()=>r([]),6000))])]);
+      const rows=[...(apple.value||[]),...(deezer.value||[])];
+      // An album whose songs match but which the album search missed still gets offered.
+      const qn=catalogNorm(q);
+      for(const sg of songs.value||[]){
+        if(!sg.album)continue;const an=catalogNorm(sg.album);
+        if(an&&(an===qn||an.startsWith(qn+' ')||qn.startsWith(an+' ')||qn===an+' '+catalogNorm(sg.artist)))rows.push({kind:'album',id:sg.albumId||('song-album:'+an+'|'+catalogNorm(sg.artist)),title:sg.album,artist:sg.artist,label:'Album',year:sg.year,art:sg.art});
+      }
+      if(!rows.length&&apple.status==='rejected'&&deezer.status==='rejected')throw apple.reason;
+      return dedupeCatalog(rows);
+    }
+    if(kind==='album-legacy')return withMusicFallback(async()=>{
       const data=await onboardingSearchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=album&limit=12`);
       return (data.results||[]).map(r=>({kind,id:r.artistId,title:r.artistName,genre:r.primaryGenreName,artist:r.artistName,label:'Artist',...(kind==='album'?{id:r.collectionId,title:r.collectionName,label:'Album',year:r.releaseDate?.slice(0,4),art:r.artworkUrl100?.replace('100x100bb','400x400bb')}:{})}));
     },()=>deezerAlbums(q));
     if(kind==='book') {
-      data=await onboardingSearchJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8&fields=key,title,author_name,cover_i,first_publish_year`);
-      return (data.docs||[]).map(r=>({kind,id:r.key,title:r.title,author:r.author_name?.[0]||'',label:'Book',year:String(r.first_publish_year||''),art:preferredBookCover(r.title,r.author_name?.[0]||'')||(r.cover_i?`https://covers.openlibrary.org/b/id/${r.cover_i}-L.jpg?default=false`:'')}));
+      data=await onboardingSearchJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=16&fields=key,title,author_name,cover_i,first_publish_year`);
+      return dedupeCatalog((data.docs||[]).map(r=>({kind,id:r.key,title:r.title,author:r.author_name?.[0]||'',label:'Book',year:String(r.first_publish_year||''),art:preferredBookCover(r.title,r.author_name?.[0]||'')||(r.cover_i?`https://covers.openlibrary.org/b/id/${r.cover_i}-L.jpg?default=false`:'')}))).slice(0,10);
     }
     const response=await tmdbFetch(`/search/${kind}?query=${encodeURIComponent(q)}&page=1`);
     if(!response.ok)throw new Error('Screen search unavailable');data=await response.json();
@@ -12388,8 +12430,8 @@ async function runOnboardingSearch() {
   const nameKey=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
   const authorNames=new Set([...found.values()].filter(x=>x.kind==='author').map(x=>nameKey(x.title)));
   const audiobookArtist=x=>x.kind==='artist'&&authorNames.has(nameKey(x.title))&&(/spoken|audiobook|book|literature/i.test(x.genre||'')||(x.fans!==undefined?x.fans<100000:!x.genre));
-  state.results=[...found.values()].filter(x=>!audiobookArtist(x)).sort((a,b)=>onboardingMatchRank(a,rankQ)-onboardingMatchRank(b,rankQ)||
-    (a.kind===b.kind&&['movie','tv'].includes(a.kind)?(b.popularity||0)-(a.popularity||0):0)||a.providerRank-b.providerRank).slice(0,18);
+  state.results=tidyCatalogResults([...found.values()].filter(x=>!audiobookArtist(x)).sort((a,b)=>onboardingMatchRank(a,rankQ)-onboardingMatchRank(b,rankQ)||
+    (a.kind===b.kind&&['movie','tv'].includes(a.kind)?(b.popularity||0)-(a.popularity||0):0)||a.providerRank-b.providerRank)).slice(0,18);
   state.loading=remaining>0;
   // "Not responding" only when every catalog failed; otherwise it's simply no match (yet).
   state.searchFailed=remaining===0&&failed>0&&failed===total;
@@ -13070,7 +13112,9 @@ async function resumeOnboarding() {
 }
 
 function decideInitialView() {
-  if(listInviteToken()){
+  // A remembered invite (no ?join= in this link) never overrides a profile or list the person asked for.
+  const _q = new URLSearchParams(location.search);
+  if(listInviteToken() && (_q.has('join') || !(_q.has('u') || _q.has('list') || _q.has('post')))){
     setTopView(currentUser?(shouldShowOnboarding()?'onboarding':'feed'):'profile');
     return;
   }
@@ -15477,7 +15521,7 @@ function renderFavoritesFilterBar() {
     const none = profileFavoritesLoaded && !present.length && !document.getElementById('favorites-portrait');
     empty.hidden = !none;
     empty.innerHTML = !none ? '' : owner
-      ? `<h3>Your favorites start here</h3><p>Answer a couple of easy questions — what you’re into lately, what’s on repeat — and your favorites will fill in here.</p><div class="fav-add-buttons"><button type="button" class="ed-primary" onclick="resumeOnboarding()">Get started</button></div>`
+      ? `<h3>Your all-time favorites live here</h3><p>The songs, albums, artists, movies, shows and books you love most. A few quick questions will help you pick them. (For what you’re reading or watching now, use Currently into or post an update.)</p><div class="fav-add-buttons"><button type="button" class="ed-primary" onclick="resumeOnboarding()">Add your all-time favorites</button></div>`
       : `<p>No favorites added yet.</p>`;
   }
 }
@@ -24415,6 +24459,8 @@ async function showListInvitation(){
  const newcomer=shouldShowOnboarding();
  const {data,error}=await sb.rpc('preview_taste_list_invite',{invite_token:token});
  const title=data?.[0]?.title;
+ // Already in this list (joined earlier, here or on another device): don't ask again.
+ if(title&&!error&&await alreadyInSharedList(title)){clearSavedListInvite();stripJoinParam();return false;}
  document.getElementById('list-invite-heading').textContent=title?'You’re invited to '+title:'Invitation unavailable';
  document.getElementById('list-invite-note').textContent=title?(newcomer?'Welcome to TasteList! Join to see the picks and add your own — you can set up your profile any time after.':'Join this shared list to see the picks and add your own.'):'This invitation may have expired or been turned off. Ask the owner for a new link.';
  document.getElementById('list-invite-join').hidden=!title||!!error;
@@ -24461,6 +24507,24 @@ async function startOnboardingFromList() {
   try { await resumeOnboarding(); } catch (_) {}
 }
 
+// Lists this account owns or belongs to, matched by title (the invite preview only gives the title).
+async function alreadyInSharedList(title){
+ if(!currentUser||!sb||!title)return false;
+ try{
+  const norm=t=>String(t||'').trim().toLowerCase();
+  const [own,mem]=await Promise.all([
+   sb.from('taste_lists').select('title').eq('user_id',currentUser.id),
+   sb.from('taste_list_collaborators').select('taste_lists(title)').eq('user_id',currentUser.id)]);
+  const titles=[...(own.data||[]).map(r=>r.title),...(mem.data||[]).map(r=>r.taste_lists?.title)];
+  return titles.some(t=>norm(t)===norm(title));
+ }catch(_){return false;}
+}
+function stripJoinParam(){const u=new URL(location.href);if(u.searchParams.has('join')){u.searchParams.delete('join');history.replaceState(null,'',u);}}
+// Closing the invitation without joining means "not now": forget it so it doesn't come back on every page.
+function dismissListInvitation(){
+ document.getElementById('list-invite-dialog').close();
+ if(!joinedInviteList){clearSavedListInvite();stripJoinParam();try{sessionStorage.removeItem('tl_join_intent');}catch(_){}}
+}
 async function acceptListInvitation(){
  if(!activeListInvite)return;
  if(!currentUser){try{sessionStorage.setItem('tl_join_intent',activeListInvite);}catch(_){}document.getElementById('list-invite-dialog').close();openAuthModal('signup');return;}
@@ -26034,7 +26098,7 @@ renderTasteInfluences();
  </div>
 </div>
 
-<dialog id="list-invite-dialog" style="background:#181818;color:#eee;border:1px solid #444;border-radius:20px;padding:28px;width:min(480px,90vw)"><h2 id="list-invite-heading"></h2><p id="list-invite-note" role="status" style="line-height:1.6"></p><button class="sl-btn primary" id="list-invite-join" onclick="acceptListInvitation()">Join list</button><div id="list-invite-after" hidden><button class="sl-btn primary" onclick="continueJoinedList(true)">Make your TasteList</button><button class="sl-btn" onclick="continueJoinedList(false)">Go straight to the club</button></div><button class="sl-btn" onclick="document.getElementById('list-invite-dialog').close()">Close</button></dialog>
+<dialog id="list-invite-dialog" oncancel="event.preventDefault();dismissListInvitation()" style="background:#181818;color:#eee;border:1px solid #444;border-radius:20px;padding:28px;width:min(480px,90vw)"><h2 id="list-invite-heading"></h2><p id="list-invite-note" role="status" style="line-height:1.6"></p><button class="sl-btn primary" id="list-invite-join" onclick="acceptListInvitation()">Join list</button><div id="list-invite-after" hidden><button class="sl-btn primary" onclick="continueJoinedList(true)">Make your TasteList</button><button class="sl-btn" onclick="continueJoinedList(false)">Go straight to the club</button></div><button class="sl-btn" onclick="dismissListInvitation()">Close</button></dialog>
 <dialog id="shared-share-dialog" aria-labelledby="shared-share-title" oncancel="closeSharedListShare()" style="width:min(680px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:24px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px"><h2 id="shared-share-title" style="margin:0"></h2><button aria-label="Close sharing" onclick="closeSharedListShare()" class="ob-text-link">✕</button></div><div id="shared-share-preview"></div><div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="shared-share-native" class="ob-button ob-primary" style="min-width:160px" onclick="shareSharedList()">Share</button><button id="shared-share-download" class="ob-button ob-secondary" onclick="downloadSharedListImage()">Save image</button></div><div style="text-align:center;margin-top:12px"><button id="shared-share-copy" class="ob-text-link" onclick="copySharedListLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div><p id="shared-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p><p class="shared-share-fineprint"><span id="shared-share-note"></span> <button type="button" id="shared-share-reset" class="ob-text-link" onclick="replaceSharedInvite()">Replace link</button></p></dialog>
 <dialog id="shared-route-dialog" style="background:#181818;color:#eee;padding:24px;border-radius:16px;max-width:90vw"><p id="shared-route-message"></p><button class="sl-btn primary" id="shared-route-signin" onclick="document.getElementById('shared-route-dialog').close();openAuthModal('signin')">Sign in</button><button class="sl-btn" onclick="document.getElementById('shared-route-dialog').close()">Close</button></dialog>
 
