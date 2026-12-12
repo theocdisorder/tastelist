@@ -20659,7 +20659,13 @@ async function toggleInlineComments(targetType, targetId) {
 // Single place every like/comment action refreshes through, regardless of which surface it
 // happened on: the activity feed (cards + its modal) or an inline expand panel.
 function refreshEngagementUI(targetType, targetId) {
-  if (targetType === 'currently_into') { fsRefresh(targetId); return; }
+  if (targetType === 'currently_into') {
+    // Feed cards and cover badges, then the open thread itself (new replies and edits show right away).
+    fsRefresh(targetId); ciUpdateTileBadge(targetId);
+    const panel = document.getElementById(`inline-comments-currently_into-${targetId}`);
+    if (panel && panel.style.display !== 'none') panel.innerHTML = commentsSectionHtml('currently_into', targetId);
+    return;
+  }
   if (targetType === 'comment') {
     const el = document.getElementById(`comment-react-${targetId}`);
     if (el) el.innerHTML = reactionBadgeHtml('comment', targetId);
@@ -27252,6 +27258,15 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .cmx-item > .cmx-main > .cmx-meta { margin-right:-40px; }
 .cmx-item > .cmx-main > .cmx-meta .cmx-menu-wrap { margin-right:6px; }
 .cmx-item > .cmx-main > .cmx-actions .reaction-badge-btn { flex-direction:column; gap:0; }
+/* The like (and its count) sit in a reserved right-hand column, so they never cover the words */
+.cmx-item > .cmx-main { padding-right:48px !important; }
+.cmx-item > .cmx-main > .cmx-meta { margin-right:-48px !important; }
+.cmx-item > .cmx-main > .cmx-actions { top:30px !important; right:0 !important; width:48px; justify-content:flex-end; }
+.cmx-item > .cmx-main > .cmx-actions .reaction-summary-btn { margin-left:2px !important; }
+/* Phones give buttons a 44px minimum; here that pushed the heart into the text. Keep them small and
+   give each an invisible larger touch area instead. */
+.cmx-item > .cmx-main > .cmx-actions .reaction-badge-btn, .cmx-item > .cmx-main > .cmx-actions .reaction-summary-btn { min-width:0 !important; min-height:0 !important; width:auto !important; padding:4px 2px !important; position:relative; }
+.cmx-item > .cmx-main > .cmx-actions .reaction-badge-btn::after, .cmx-item > .cmx-main > .cmx-actions .reaction-summary-btn::after { content:""; position:absolute; inset:-8px -4px; }
 .cmx-list { gap:14px; }
 .cmx-list ~ .cmx-composer-row { margin-top:14px; padding-top:12px; }
 
@@ -27344,6 +27359,7 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .reaction-icon svg { display:block; width:15px; height:15px; flex-shrink:0; }
 .cip-engage .fs-act svg, .feed-status-card .post-foot .fs-act svg { display:block; flex-shrink:0; }
 .cip-engage .fs-ccount:empty { display:none; }
+.cip-engage .fs-act, .cip-engage .reaction-badge-btn, .cip-engage .reaction-summary-btn { height:20px; line-height:1; display:inline-flex; align-items:center; }
 .ci-post.is-single .cip-wrap, .ci-post.is-single .cip-row { overflow:visible !important; }
 .ci-post.is-single .cip-nav { display:none !important; }
 .ci-post.is-single .cip-item { position:relative; display:flex !important; flex-direction:column; justify-content:center; gap:2px; min-height:96px; padding-left:80px; width:auto !important; max-width:none !important; flex:1 1 auto !important; }
