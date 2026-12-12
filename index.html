@@ -22157,6 +22157,12 @@ async function ciOpenFromUrl(id) {
     setTimeout(() => { const input = document.getElementById(`comment-input-currently_into-${id}`); if (input && currentUser) input.focus({ preventScroll: true }); }, 700);
   } else showToast('That title isn’t in Currently into anymore.');
 }
+// Titles added since the window opened (the only ones a post or Feed update is about).
+function ciFreshItems(d) {
+  if (!d?.items?.length) return [];
+  const was = new Set(String(d.original || '').split(',').filter(Boolean));
+  return d.items.filter(it => !was.has(ciKey(it)));
+}
 function ciRefreshCommentBtn() {
   const row = document.getElementById('ci-engage-row'); if (!row || !ciState.postId) return;
   const html = ciEngageButtonsHtml(); if (row.innerHTML !== html) row.innerHTML = html;
@@ -22339,11 +22345,11 @@ function renderCiComposer() {
     <p class="fc-status ci-error" role="alert">${esc(d.error)}</p>
    </div>
    <footer class="fc-foot ci-foot">
-    ${(() => { if (editing || !d.items.length) return ''; const was = new Set(String(d.original || '').split(',').filter(Boolean)); const fresh = d.items.filter(it => !was.has(ciKey(it)));
-      return fresh.length ? `<p class="ci-share-note">Sharing posts ${fresh.length === 1 ? `just <strong>${esc(fresh[0].title)}</strong>` : `your ${fresh.length} new titles`}.</p>` : ''; })()}
+    ${(() => { if (editing || d.private) return ''; const fresh = ciFreshItems(d);
+      return fresh.length ? `<p class="ci-share-note">Friends will see ${fresh.length === 1 ? `<strong>${esc(fresh[0].title)}</strong>` : `your ${fresh.length} new titles`} as a quick update in their Feed. Share with a note to make it a post.</p>` : ''; })()}
     ${d.showMore ? '' : `<button type="button" class="fc-more-toggle" onclick="ciDraft.showMore=true;renderCiComposer()">More options</button>`}
     <div class="ci-actions">${editing ? `<button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Saving…' : 'Save changes'}</button>`
-      : `<button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>Save without posting</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Sharing…' : d.private ? 'Save for me' : 'Share update'}</button>`}</div>
+      : `<button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>${ciFreshItems(d).length && !d.private ? 'Just add it' : 'Save without posting'}</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Sharing…' : d.private ? 'Save for me' : 'Share with a note'}</button>`}</div>
    </footer>`;
   const t = document.getElementById('ci-text'); if (t && d.text) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 240) + 'px'; }
 }
