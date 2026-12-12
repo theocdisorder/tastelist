@@ -18570,6 +18570,45 @@ function applyMultimediaPodcastCorrection(persist=false) {
  }
 }
 
+
+// ── Removing a pick from My TasteList 2026 (owner only): × on the tile, or "Remove from my list"
+// in its details window. Removal is immediate, with Undo in the confirmation.
+let yrSumTarget = null;
+function yrSumRemoveButton() {
+  const box = document.getElementById('activity-summary-content');
+  if (!box || !yrSumTarget || box.querySelector('.yr-sum-remove')) return;
+  const b = document.createElement('div'); b.className = 'yr-sum-remove';
+  b.innerHTML = `<button type="button" onclick="const id=yrSumTarget&&yrSumTarget.id;closeActivitySummary();if(id)yrWallRemove(id)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Remove from my list</button>`;
+  box.appendChild(b);
+}
+// The details window redraws its content as it loads, so keep the button there while the pick is open.
+function yrWatchSummary() {
+  const box = document.getElementById('activity-summary-content'); if (!box || box._yrWatch) return;
+  box._yrWatch = new MutationObserver(() => { if (yrSumTarget) yrSumRemoveButton(); });
+  box._yrWatch.observe(box, { childList: true });
+}
+async function yrWallRemove(itemId) {
+  if (!sb || !itemId) return;
+  const { data: row } = await sb.from('taste_list_items').select('*').eq('id', itemId).maybeSingle();
+  const { error } = await sb.from('taste_list_items').delete().eq('id', itemId);
+  if (error) { showToast('Couldn’t remove it. Try again.'); return; }
+  for (const k of Object.keys(TRIP_PLAYLIST_ITEMS)) TRIP_PLAYLIST_ITEMS[k] = (TRIP_PLAYLIST_ITEMS[k] || []).filter(i => String(i.id) !== String(itemId));
+  renderTripPlaylist();
+  yrUndoToast(`Removed ${row?.title || 'it'}`, row ? async () => {
+    const { error: e2 } = await sb.from('taste_list_items').insert(row);
+    if (e2) { showToast('Couldn’t undo. Add it again from Edit picks.'); return; }
+    if (typeof reloadCurrentTasteListItems === 'function') await reloadCurrentTasteListItems(); else if (currentTasteListId) await openTasteList(currentTasteListId);
+  } : null);
+}
+function yrUndoToast(msg, onUndo) {
+  let t = document.getElementById('yr-undo-toast');
+  if (!t) { t = document.createElement('div'); t.id = 'yr-undo-toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.innerHTML = `<span></span>${onUndo ? '<button type="button">Undo</button>' : ''}`;
+  t.querySelector('span').textContent = msg;
+  const btn = t.querySelector('button');
+  if (btn) btn.onclick = () => { t.classList.remove('is-on'); clearTimeout(t._tm); onUndo(); };
+  t.classList.add('is-on'); clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('is-on'), 6000);
+}
 // Columns for an even collage: as many as fit (up to max), choosing a count that leaves the last row
 // as full as possible (7 picks on desktop → 4 + 3, not 6 + 1).
 function yrWallCols(n, max) {
@@ -18593,7 +18632,10 @@ function yrOpenTile(idx) {
   const kind = ({ movies: 'movie', tv: 'tv', books: 'book', music: 'album', albums: 'album', podcasts: 'podcast' })[item.cat] || item.cat;
   const creator = ['book', 'album', 'podcast'].includes(kind) ? item.sub || '' : '';
   const pick = { kind, title: item.title, art: item.art || '', ...(item.tmdbId ? { id: item.tmdbId } : {}), ...(kind === 'book' ? { author: creator } : creator ? { artist: creator } : {}) };
-  openActivitySummary({ _inPost: true, label: item.title, title: item.title, sub: item.sub || '', art: item.art || '', art_url: item.art || '', icon: kind, tmdb_id: item.tmdbId || null,
+  const listId = currentTasteListId, owner = allTasteLists.find(l => l.id === listId)?.isOwner;
+  yrSumTarget = owner ? { id: String(item.id), title: item.title } : null;
+  if (owner) yrWatchSummary();
+  openActivitySummary({ _yrKeep: true, _inPost: true, label: item.title, title: item.title, sub: item.sub || '', art: item.art || '', art_url: item.art || '', icon: kind, tmdb_id: item.tmdbId || null,
     catalog_item: pick, tab: ({ movie: 'movies', tv: 'tv', book: 'books', album: 'albums', podcast: 'podcasts' })[kind] || 'profile' });
 }
 function renderTripPlaylist() {
@@ -18634,7 +18676,8 @@ function renderTripPlaylist() {
     const all = flat.map((item, idx) => ({ item, idx })).sort((a, b) => (a.item.sortOrder ?? 1e9) - (b.item.sortOrder ?? 1e9));
     const n = all.length;
     el.innerHTML = `<div class="yr-wall" style="--cd:${yrWallCols(n, 6)};--cm:${n === 4 ? 2 : yrWallCols(n, 3)}">${all.map(({ item, idx }) => { const shape = slShape(item.cat), art = slArtUrl(item, shape === 'landscape' ? 'portrait' : shape), m = catMeta[item.cat];
-      return `<button type="button" class="yr-wall-tile" style="--c:${m.color}" onclick="yrOpenTile(${idx})" aria-label="${esc(item.title + (item.sub ? ', ' + item.sub : ''))}" title="${esc(item.title + (item.sub ? ' · ' + item.sub : ''))}">${yrTileArt(art, item.title, shape === 'square')}</button>`; }).join('')}</div>`;
+      const x = openList?.isOwner ? `<button type="button" class="yr-wall-x" aria-label="Remove ${esc(item.title)}" title="Remove from list" onclick="yrWallRemove('${jsStr(String(item.id))}')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : '';
+      return `<div class="yr-wall-cell"><button type="button" class="yr-wall-tile" style="--c:${m.color}" onclick="yrOpenTile(${idx})" aria-label="${esc(item.title + (item.sub ? ', ' + item.sub : ''))}" title="${esc(item.title + (item.sub ? ' · ' + item.sub : ''))}">${yrTileArt(art, item.title, shape === 'square')}</button>${x}</div>`; }).join('')}</div>`;
     return;
   }
   const sections = TRIP_PLAYLIST_CATEGORIES.filter(c => (TRIP_PLAYLIST_ITEMS[c.key] || []).length > 0).map(c => {
@@ -22959,6 +23002,7 @@ async function openAnnouncedSharedList(item) {
 }
 
 async function openActivitySummary(globalIndex) {
+  if (!(globalIndex && typeof globalIndex === 'object' && globalIndex._yrKeep)) yrSumTarget = null;
   const sharedModal=document.getElementById('activity-summary-modal');if(sharedModal)delete sharedModal.dataset.sharedRequest;
   const item = typeof globalIndex==='object'?globalIndex:ACTIVITY_FEED_ITEMS[globalIndex];
   if (!item) return;
@@ -23377,6 +23421,7 @@ async function notificationFeedRow(n) {
 }
 
 function closeActivitySummary() {
+  yrSumTarget = null;
   window.__refreshModalEngagement=null;
   const sharedModal=document.getElementById('activity-summary-modal');if(sharedModal)delete sharedModal.dataset.sharedRequest;
   const modal = document.getElementById('activity-summary-modal');
@@ -26663,6 +26708,21 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
   #tab-playlist #sl-tab-controls { flex:1 1 100% !important; flex-wrap:wrap; justify-content:flex-start; gap:8px !important; }
   #sl-tab-controls .yr-cta-btn { margin-right:0; }
 }
+/* 2026 collage: tile cell with an owner-only remove button */
+.yr-wall-cell { position:relative; flex:0 0 calc((100% - (var(--cd) - 1) * var(--gap)) / var(--cd)); }
+.yr-wall-cell > .yr-wall-tile { width:100%; flex:none !important; }
+@media (max-width:640px) { .yr-wall-cell { flex-basis:calc((100% - (var(--cm) - 1) * var(--gap)) / var(--cm)); } }
+.yr-wall-x { position:absolute; top:7px; right:7px; z-index:3; width:28px; height:28px; padding:0; display:flex; align-items:center; justify-content:center; border:0; border-radius:50%; background:rgba(12,12,14,.7); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); color:#F5EBDD; cursor:pointer; }
+.yr-wall-x::after { content:""; position:absolute; inset:-7px; }
+.yr-wall-x:hover { background:rgba(12,12,14,.9); }
+.yr-wall-x:focus-visible { outline:2px solid #C4A5FA; outline-offset:2px; }
+@media (hover:hover) and (pointer:fine) { .yr-wall-x { opacity:0; transition:opacity .15s; } .yr-wall-cell:hover .yr-wall-x, .yr-wall-x:focus-visible { opacity:1; } }
+.yr-sum-remove { padding:4px 20px 18px; }
+.yr-sum-remove button { display:inline-flex; align-items:center; gap:8px; padding:9px 12px; border:1px solid rgba(243,160,160,.3); border-radius:10px; background:none; color:#f3a0a0; font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; }
+.yr-sum-remove button:hover { background:rgba(243,160,160,.08); }
+#yr-undo-toast { position:fixed; left:50%; bottom:28px; transform:translate(-50%, 20px); z-index:10000; display:flex; align-items:center; gap:14px; padding:10px 12px 10px 18px; border-radius:30px; background:#fff; color:#111; font-size:13px; font-weight:600; box-shadow:0 4px 24px rgba(0,0,0,.4); opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; white-space:nowrap; }
+#yr-undo-toast.is-on { opacity:1; transform:translate(-50%, 0); pointer-events:auto; }
+#yr-undo-toast button { border:0; background:none; color:#6d4fd8; font:inherit; font-weight:700; padding:4px 8px; border-radius:8px; cursor:pointer; }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
