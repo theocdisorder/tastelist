@@ -8348,6 +8348,19 @@ function goToProfilePost(username, postId) {
   }
   window.location.href = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(username)}&post=${encodeURIComponent(postId)}`;
 }
+// ?thread=<type>:<id> (from a notification): open that list's comments on the Taste tab, ready to reply.
+async function focusThreadFromUrl() {
+  const raw = new URLSearchParams(location.search).get('thread'); if (!raw) return;
+  { const clean = new URL(location.href); clean.searchParams.delete('thread'); history.replaceState(null, '', clean.toString()); }
+  const [type, id] = raw.split(':'); if (!type || !id || currentTopView !== 'profile') return;
+  try { if (document.getElementById('tab-favorites')) switchTab('favorites'); } catch (_) {}
+  let el = null;
+  for (let i = 0; i < 60 && !el; i++) { el = document.getElementById(`inline-comments-${type}-${id}`); if (!el) await new Promise(r => setTimeout(r, 150)); }
+  if (!el) return;
+  await showDiscussionComments(type, id);
+  const input = document.getElementById(`comment-input-${type}-${id}`);
+  if (input && currentUser) setTimeout(() => input.focus({ preventScroll: true }), 400);
+}
 // ?u=<username>&post=<id>: once the profile is up, show that post.
 function focusPostFromUrl() {
   const postId = new URLSearchParams(location.search).get('post');
@@ -9254,6 +9267,14 @@ async function openNotificationTarget(notifId) {
       showToast('That post is no longer available.'); return;
     }
     if (n.target_type === 'taste_list' && n.target_id) { location.assign(sharedListUrl(n.target_id)); return; }
+    const ownerTable = { list: 'profile_lists', artist: 'favorite_artists', album: 'favorite_albums', book: 'favorite_books', movie: 'favorite_media_lists', tv: 'favorite_media_lists', director: 'favorite_directors' }[n.target_type];
+    if (ownerTable && n.target_id && sb) {
+      const { data: t } = await sb.from(ownerTable).select('user_id').eq('id', n.target_id).maybeSingle();
+      const ownerId = t?.user_id || (n.type === 'comment' ? currentUser?.id : null);
+      let ownerName = ownerId === currentUser?.id ? currentProfile?.username : null;
+      if (ownerId && !ownerName) { const { data: op } = await sb.from('profiles').select('username').eq('id', ownerId).maybeSingle(); ownerName = op?.username; }
+      if (ownerName) { location.assign(`${location.origin}${location.pathname}?u=${encodeURIComponent(ownerName)}&tab=favorites&thread=${encodeURIComponent(n.target_type + ':' + n.target_id)}`); return; }
+    }
     if (n.target_type === 'taste_list_item' && n.target_id && sb) {
       const { data } = await sb.from('taste_list_items').select('list_id').eq('id', n.target_id).maybeSingle();
       if (data?.list_id) { location.assign(sharedListUrl(data.list_id)); return; }
@@ -10147,7 +10168,7 @@ function renderExtraLists(){
  }
  for(const category of ['comedy','podcasts','music']){
   const el=document.getElementById('extra-'+category);if(!el)continue;
-  const lists=extraLists.filter(l=>l.category===category);
+  const lists=extraLists.filter(l=>l.category===category&&(isOwnProfile||(l.items||[]).length));
   if(category==='music'&&!lists.length){el.innerHTML='';continue;}
   if(category==='podcasts'){const bio=document.getElementById('podcast-bio-text');const picks=lists.flatMap(l=>l.items||[]);if(bio)bio.innerHTML=picks.length?'<p>'+picks.slice(0,6).map(p=>esc(p.title)).join(' · ')+'</p>':'<p>The shows and episodes you love, in one place.</p>';}
   el.innerHTML=`<div class="extra-heading"><h2>${category==='music'?'Favorite Songs':category==='comedy'?'Comedy':'Podcasts'}</h2>${isOwnProfile&&lists.length?`<button type="button" class="ed-primary" onclick="addToMainList('${category}')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${listCtaLabel(category)}</button>${listCtaLinksHtml(category)}`:''}</div>`+(extraLoadError?`<p class="extra-muted">${esc(extraLoadError)}</p><button class="profile-control" onclick="loadExtraLists(viewedProfile.id)">Retry</button>`:'')+
@@ -13120,7 +13141,7 @@ async function initAuth() {
   // The shared-link inbox is defined in a later script; on a fast load it may not exist yet.
   if (typeof openSharedInbox === 'function') await openSharedInbox();
   else window.addEventListener('load', () => { if (typeof openSharedInbox === 'function') openSharedInbox(); }, { once: true });
-  focusPostFromUrl();
+  focusPostFromUrl(); focusThreadFromUrl();
   urlSyncReady = true; syncUrl(true);
   startNotificationPolling();
 
@@ -13178,7 +13199,7 @@ async function initAuth() {
     }
     await openSharedListRoute();
   await openSharedInbox();
-    focusPostFromUrl();
+    focusPostFromUrl(); focusThreadFromUrl();
   urlSyncReady = true; syncUrl(true);
   startNotificationPolling();
   };
@@ -20141,6 +20162,7 @@ const discussionAttempted = new Set(); // engagementKey()s whose comments were f
 const discussionExpanded = new Set();   // engagementKey()s showing every comment
 const discussionOpened = new Set();     // profile lists with no comments yet whose composer was opened
 const discussionLoading = new Set();    // engagementKey()s being fetched
+const discussionClosed = new Set();     // engagementKey()s whose thread the viewer hid
 
 const SL_ICON_HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.5 7.8 3.6 4.5 7 4.5c2.1 0 3.6 1.1 5 2.9 1.4-1.8 2.9-2.9 5-2.9 3.4 0 5.5 3.3 4.3 6.6-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>';
 const SL_ICON_HEART_FILLED = SL_ICON_HEART.replace('fill="none"', 'fill="currentColor"');
@@ -20153,6 +20175,7 @@ function discussionCommentCount(type, id) {
 // A shared list's thread is always shown; a profile list's appears once it has comments or
 // someone taps the comment icon, so a page of lists isn't a stack of empty comment boxes.
 function discussionThreadVisible(type, id) {
+  if (discussionClosed.has(engagementKey(type, id))) return false;
   return type === 'taste_list' || discussionCommentCount(type, id) > 0 || discussionOpened.has(engagementKey(type, id));
 }
 
@@ -20165,8 +20188,8 @@ function discussionEngageButtonsHtml(type, listId) {
       onclick="toggleLike('${type}','${id}', () => refreshEngagementUI('${type}','${id}'))">
       ${like.mine ? SL_ICON_HEART_FILLED : SL_ICON_HEART}<span>${like.total || ''}</span>
     </button>
-    <button type="button" class="sl-engage-btn" aria-controls="inline-comments-${type}-${esc(listId)}" title="Comments" aria-label="Comments${comments ? `, ${comments}` : ''}"
-      onclick="showDiscussionComments('${type}','${id}')">
+    <button type="button" class="sl-engage-btn${discussionThreadVisible(type, listId) ? ' is-open' : ''}" aria-controls="inline-comments-${type}-${esc(listId)}" aria-expanded="${discussionThreadVisible(type, listId)}" title="${discussionThreadVisible(type, listId) ? 'Hide comments' : 'Comments'}" aria-label="Comments${comments ? `, ${comments}` : ''}"
+      onclick="toggleDiscussionComments('${type}','${id}')">
       ${SL_ICON_COMMENT}<span>${comments || ''}</span>
     </button>`;
 }
@@ -20203,7 +20226,7 @@ function discussionCommentsHtml(type, listId) {
   }
   const inputId = `comment-input-${type}-${esc(listId)}`;
   const count = items ? items.length : discussionCommentCount(type, listId);
-  return `<div class="cmx">${commentsHeadHtml(count, 'h2')}${thread}${commentComposerHtml(type, listId, inputId)}</div>`;
+  return `<div class="cmx">${commentsHeadHtml(count, 'h2')}${thread}${commentComposerHtml(type, listId, inputId)}<div class="ci-hide-row"><button type="button" class="ci-hide-btn" onclick="toggleDiscussionComments('${type}','${id}')">Hide comments <span aria-hidden="true">↑</span></button></div></div>`;
 }
 
 // The like/comment row + thread for one list, as placed after its last item.
@@ -20251,8 +20274,20 @@ async function loadDiscussionCommentsNow(type, listId) {
 }
 
 // Comment icon/count and "View all comments": open + expand the thread and (by default) scroll to it.
+function toggleDiscussionComments(type, listId) {
+  const key = engagementKey(type, listId);
+  const el = document.getElementById(`inline-comments-${type}-${listId}`);
+  const open = !!el && el.style.display !== 'none';
+  if (!open) return showDiscussionComments(type, listId);
+  discussionClosed.add(key); discussionExpanded.delete(key); discussionOpened.delete(key);
+  rerenderDiscussionComments(type, listId);
+  const badgeEl = document.getElementById(`inline-engage-${type}-${listId}`);
+  if (badgeEl) { badgeEl.innerHTML = discussionEngageButtonsHtml(type, listId); if (badgeEl.getBoundingClientRect().top < 0) badgeEl.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}
 async function showDiscussionComments(type, listId, { scroll = true } = {}) {
   const key = engagementKey(type, listId);
+  discussionClosed.delete(key);
+  { const badgeEl = document.getElementById(`inline-engage-${type}-${listId}`); if (badgeEl) badgeEl.innerHTML = discussionEngageButtonsHtml(type, listId); }
   discussionExpanded.add(key);
   discussionOpened.add(key);
   rerenderDiscussionComments(type, listId);
@@ -21685,15 +21720,59 @@ function ciLabelHtml(status, upper = false) {
 
 // ── Live list (profile) ──
 let ciState = { profileId: null, items: [], loading: false, loaded: false, rev: 0 };
+
+// The conversation about someone's Currently into lives on their latest Currently into post, so a
+// comment left on their profile and one left on the post in the feed are the same thread.
+async function ciLatestPostId(profileId) {
+  try {
+    const { data } = await sb.from('activity_feed').select('id').eq('user_id', profileId).eq('catalog_item->>kind', 'currently_into').order('created_at', { ascending: false }).limit(1);
+    const id = data?.[0]?.id; if (!id) return null;
+    const key = engagementKey('activity_feed', id);
+    const jobs = [];
+    if (!LIKE_CACHE[key]) jobs.push(sb.from('likes').select('target_id, user_id, reaction').eq('target_type', 'activity_feed').eq('target_id', id).then(({ data: rows }) => { LIKE_CACHE[key] = emptyLikeState(); absorbLikeRows('activity_feed', rows || []); }));
+    if (!COMMENT_CACHE[key]) jobs.push(sb.from('comments').select('id', { count: 'exact', head: true }).eq('target_type', 'activity_feed').eq('target_id', id).then(({ count }) => { if (!COMMENT_CACHE[key]) COMMENT_CACHE[key] = { count: count || 0, items: undefined }; }));
+    await Promise.all(jobs);
+    setTimeout(() => loadComments('activity_feed', id).then(ciRefreshCommentBtn), 300);
+    return id;
+  } catch (_) { return null; }
+}
+function ciEngageHtml() {
+  const id = ciState.postId; if (!id) return '';
+  const key = engagementKey('activity_feed', id), n = COMMENT_CACHE[key]?.count || 0;
+  return `<div class="ci-engage post-foot" onclick="event.stopPropagation()">${reactionBadgeHtml('activity_feed', id)}<button type="button" class="feed-comment-btn ci-comment-btn" aria-expanded="false" aria-controls="ci-comments-panel" onclick="toggleCiComments(this)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 20l1.1-4.1A8.4 8.4 0 1 1 21 11.5z"/></svg><span>${n ? n : ''}</span><span class="ci-comment-label">${n ? (n === 1 ? 'comment' : 'comments') : 'Comment'}</span></button></div><div id="ci-comments-panel" class="ci-comments-panel" hidden></div><div class="ci-hide-row" hidden><button type="button" class="ci-hide-btn" onclick="toggleCiComments()">Hide comments <span aria-hidden="true">↑</span></button></div>`;
+}
+let ciCommentsOpen = false;
+function ciRefreshCommentBtn() {
+  const btn = document.querySelector('#currently-into .ci-comment-btn'), id = ciState.postId; if (!btn || !id) return;
+  const c = COMMENT_CACHE[engagementKey('activity_feed', id)], n = c?.items ? c.items.length : (c?.count || 0);
+  const [num, label] = btn.querySelectorAll('span');
+  if (num) num.textContent = n ? String(n) : '';
+  if (label) label.textContent = n ? (n === 1 ? 'comment' : 'comments') : 'Comment';
+}
+function toggleCiComments(btn) {
+  const panel = document.getElementById('ci-comments-panel'), id = ciState.postId; if (!panel || !id) return;
+  btn = btn || document.querySelector('#currently-into .ci-comment-btn');
+  ciCommentsOpen = panel.hidden || getComputedStyle(panel).display === 'none';
+  panel.hidden = !ciCommentsOpen; btn?.setAttribute('aria-expanded', String(ciCommentsOpen));
+  btn?.classList.toggle('is-open', ciCommentsOpen);
+  const hideRow = panel.nextElementSibling?.classList.contains('ci-hide-row') ? panel.nextElementSibling : null;
+  if (hideRow) hideRow.hidden = !ciCommentsOpen;
+  if (!ciCommentsOpen) { const eng = btn?.closest('.ci-engage'); if (eng && eng.getBoundingClientRect().top < 0) eng.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  if (!panel._ciWatch) { panel._ciWatch = new MutationObserver(ciRefreshCommentBtn); panel._ciWatch.observe(panel, { childList: true, subtree: true }); }
+  if (ciCommentsOpen) showCommentsPanel(panel, 'activity_feed', id, () => !panel.hidden);
+  loadComments('activity_feed', id).then(ciRefreshCommentBtn);
+}
 async function loadCurrentlyInto(profileId, force = false) {
   if (!sb || !profileId) return;
   if (!force && ciState.profileId === profileId && (ciState.loading || ciState.loaded)) return;
+  if (ciState.profileId !== profileId) ciCommentsOpen = false;
   const rev = ++ciState.rev;
   ciState = { profileId, items: force && ciState.profileId === profileId ? ciState.items : [], loading: true, loaded: false, rev };
   try {
     const { data, error } = await sb.from('currently_into').select('*').eq('user_id', profileId).eq('state', 'active').order('sort_order', { ascending: true }).order('started_at', { ascending: true });
     if (rev !== ciState.rev) return;
     ciState.items = error ? [] : (data || []);
+    ciState.postId = await ciLatestPostId(profileId);
   } catch (_) { if (rev === ciState.rev) ciState.items = []; }
   if (rev !== ciState.rev) return;
   ciState.loading = false; ciState.loaded = true;
@@ -21726,6 +21805,8 @@ function renderCurrentlyInto() {
       ${ciLabelHtml(r.status, true)}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}
     </div>`;
   }).join('')}</div>`;
+  el.insertAdjacentHTML('beforeend', ciEngageHtml());
+  if (ciCommentsOpen && ciState.postId) toggleCiComments(el.querySelector('.ci-comment-btn'));
 }
 async function ciSetState(id, state) {
   const { error } = await sb.from('currently_into').update({ state, ended_at: new Date().toISOString() }).eq('id', id).eq('user_id', currentUser.id);
@@ -26748,6 +26829,21 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
   .ob-landing .ob-feature-card .ob-card-title { order:2; }
   .ob-landing .ob-feature-card .ob-card-body { order:3; margin-bottom:0; }
 }
+
+/* Currently into on profiles: likes and comments for the list (shared with the latest Currently into post) */
+.ci-engage { display:flex; align-items:center; gap:20px; margin-top:14px; }
+.ci-engage .ci-comment-btn { display:inline-flex; align-items:center; gap:6px; background:none; border:0; padding:6px 0; color:var(--muted); font:inherit; font-size:13.5px; cursor:pointer; }
+.ci-engage .ci-comment-btn:hover { color:var(--text); }
+.ci-engage .ci-comment-btn span:empty { display:none; }
+.ci-comments-panel { margin-top:6px; max-width:640px; }
+.ci-comments-panel[hidden] { display:none; }
+.ci-hide-row { max-width:640px; display:flex; justify-content:center; margin-top:4px; }
+.ci-hide-row[hidden] { display:none; }
+.ci-hide-btn { background:none; border:none; color:var(--muted); font:inherit; font-size:13px; padding:8px 12px; cursor:pointer; border-radius:8px; }
+.ci-hide-btn:hover { color:var(--text); background:rgba(255,255,255,.05); }
+.ci-comment-btn.is-open { color:#C4A5FA !important; }
+.sl-comments .ci-hide-row { max-width:none; }
+.sl-engage-btn.is-open { color:#C4A5FA !important; }
 </style>
 
 <div id="auth-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);z-index:1100;align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this) closeAuthModal()">
