@@ -8582,8 +8582,10 @@ async function inviteFriendToTasteList(){
  document.getElementById('fi-message').value=friendInviteMessage();
  document.getElementById('fi-status').textContent='';
  document.getElementById('fi-link').value='Creating your link…';
- const native=!!navigator.share&&matchMedia('(pointer: coarse)').matches;
- document.getElementById('fi-primary').textContent=native?'Share invite':'Copy invite';
+ // Like sharing a post: one Share button opens the device's share sheet (Messages, WhatsApp, …).
+ // Browsers without a share sheet get Messages and WhatsApp buttons instead.
+ document.getElementById('fi-share').hidden=!navigator.share;
+ document.getElementById('fi-fallback').hidden=!!navigator.share;
  dlg.showModal();
  try{
   const url=await friendInviteLink();document.getElementById('fi-link').value=url;
@@ -8593,11 +8595,23 @@ async function inviteFriendToTasteList(){
 async function friendInvitePrimary(){
  const url=document.getElementById('fi-link').value,msg=(document.getElementById('fi-message').value||'').trim();
  if(!/^https:/.test(url))return;
- if(navigator.share&&matchMedia('(pointer: coarse)').matches){
+ if(navigator.share){
   try{await navigator.share({text:msg,url});logInviteEvent(friendInviteState?.token,'share','native');}catch(e){if(e.name!=='AbortError')friendInviteCopy(true);}
   return;
  }
  friendInviteCopy(true);
+}
+// Straight into a text or WhatsApp with the message and link filled in.
+function friendInviteVia(app){
+ const url=document.getElementById('fi-link').value,msg=(document.getElementById('fi-message').value||'').trim();
+ if(!/^https:/.test(url)){document.getElementById('fi-status').textContent='Your link is still being created…';return;}
+ const text=msg?`${msg} ${url}`:url;
+ const name=firstNameOnly(currentProfile?.display_name)||'';
+ const href=app==='whatsapp'?`https://wa.me/?text=${encodeURIComponent(text)}`
+  :app==='email'?`mailto:?subject=${encodeURIComponent(name?`Join ${name} on TasteList`:'Join me on TasteList')}&body=${encodeURIComponent(msg+'\n\n'+url)}`
+  :`sms:?&body=${encodeURIComponent(text)}`;
+ logInviteEvent(friendInviteState?.token,'share',app);
+ if(app==='whatsapp')window.open(href,'_blank','noopener');else location.href=href;
 }
 async function friendInviteCopy(withMessage){
  const url=document.getElementById('fi-link').value,msg=(document.getElementById('fi-message').value||'').trim();
@@ -27209,10 +27223,22 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .fi-preview-text span { font-size:12px; color:#A6A3AA; line-height:1.4; }
 .fi-label { display:block; font-size:12px; color:#A6A3AA; margin:0 0 6px; }
 #fi-message { width:100%; resize:vertical; min-height:104px; background:#202024; color:#F5EBDD; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:10px 12px; font:inherit; font-size:14px; line-height:1.45; margin-bottom:10px; }
-.fi-linkrow { display:flex; align-items:center; gap:6px; background:#202024; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:4px 4px 4px 12px; margin-bottom:14px; }
+.fi-linkrow { display:flex; align-items:center; gap:6px; background:#202024; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:11px 12px; margin-bottom:14px; }
 .fi-linkrow input { flex:1; min-width:0; background:none; border:0; color:#A6A3AA; font:inherit; font-size:13px; outline:none; }
 .fi-copy { background:none; border:1px solid rgba(196,165,250,.45); color:#C4A5FA; border-radius:9px; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
 .fi-copy:hover { background:rgba(196,165,250,.1); }
+.fi-actions { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+.fi-actions .ob-button { min-width:150px; }
+.fi-actions .ob-button[hidden], .fi-apps[hidden] { display:none; }
+.fi-apps { margin-top:10px; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.fi-app { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:0; border-radius:999px; padding:13px 14px; font:inherit; font-size:15px; font-weight:600; cursor:pointer; color:#fff; }
+.fi-app.is-sms { background:#34C759; }
+.fi-app.is-wa { background:#25D366; color:#0b2e17; }
+.fi-app:hover { filter:brightness(1.08); }
+.fi-more { display:flex; justify-content:center; gap:4px; margin-top:10px; }
+.fi-more button { background:none; border:0; color:#C4A5FA; font:inherit; font-size:14px; font-weight:600; padding:8px 12px; border-radius:999px; cursor:pointer; }
+.fi-more button:hover { background:rgba(196,165,250,.1); }
+.fi-more button[hidden] { display:none; }
 .fi-primary { display:block; width:100%; background:#F5EBDD; color:#101012; border:0; border-radius:999px; padding:13px 18px; font:inherit; font-size:15px; font-weight:600; cursor:pointer; }
 .fi-primary:hover { background:#fff; }
 .fi-primary:disabled { opacity:.6; }
@@ -27310,8 +27336,12 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 <dialog id="friend-invite-dialog" autofocus aria-labelledby="fi-title" oncancel="event.preventDefault();this.close()"><div class="fi-head"><h2 id="fi-title">Invite friends</h2><button type="button" class="fi-x" aria-label="Close" onclick="document.getElementById('friend-invite-dialog').close()">✕</button></div>
 <div class="fi-preview" aria-hidden="true"><img id="fi-preview-img" alt="" onload="this.parentElement.classList.remove('no-img')" onerror="this.parentElement.classList.add('no-img')"><div class="fi-preview-text"><strong id="fi-preview-title"></strong><span>Share what you love, discover what your friends are loving and never forget a recommendation.</span></div></div>
 <label class="fi-label" for="fi-message">Message</label><textarea id="fi-message" rows="3"></textarea>
-<div class="fi-linkrow"><input id="fi-link" readonly aria-label="Your invite link" onclick="this.select()"><button type="button" class="fi-copy" onclick="friendInviteCopy(false)">Copy link</button></div>
-<button type="button" id="fi-primary" class="fi-primary" onclick="friendInvitePrimary()">Share invite</button>
+<div class="fi-linkrow"><input id="fi-link" readonly aria-label="Your invite link" onclick="this.select()"></div>
+<div class="taste-share-actions fi-actions"><button type="button" id="fi-share" class="ob-button ob-primary" onclick="friendInvitePrimary()">Share</button><button type="button" class="ob-button ob-secondary" onclick="friendInviteCopy(false)">Copy link</button></div>
+<div class="fi-apps" id="fi-fallback" hidden>
+ <button type="button" class="fi-app is-sms" onclick="friendInviteVia('sms')"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.5 3 2 6.8 2 11.4c0 2.6 1.4 4.9 3.7 6.4-.2 1.3-.8 2.6-1.8 3.6 2 0 3.8-.7 5.1-1.8.9.2 1.9.3 3 .3 5.5 0 10-3.8 10-8.5S17.5 3 12 3z"/></svg>Messages</button>
+ <button type="button" class="fi-app is-wa" onclick="friendInviteVia('whatsapp')"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.6-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.2.2-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3z"/></svg>WhatsApp</button>
+</div>
 <p class="fi-fine">Friends who join with your link follow you automatically.</p>
 <p id="fi-status" role="status"></p></dialog>
 <dialog id="invite-existing-dialog" autofocus aria-labelledby="ie-title" oncancel="event.preventDefault();this.close()"><div id="ie-avatar"></div><h2 id="ie-title"></h2><p id="ie-note"></p><button type="button" id="ie-follow" class="fi-primary"></button><button type="button" class="fi-later" onclick="document.getElementById('invite-existing-dialog').close()">Not now</button></dialog>
