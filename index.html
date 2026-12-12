@@ -12957,7 +12957,7 @@ async function saveOnboardingItem(item,userId) {
       table='favorite_artists';row={user_id:userId,category,name:item.title,genre:item.genre||null,band_photo:item.art||null,tile_photo:item.art||null,sort_order:(CUSTOM_LISTS.music[category]||[]).length};
       local={name:item.title,genre:item.genre||'',bandPhoto:item.art||'',tilePhoto:item.art||'',songs:[]};
     } else if(item.kind==='album') {
-      table='favorite_albums';row={user_id:userId,category,name:item.title,artist:item.artist,genre:item.genre||null,year:item.year||null,sort_order:(CUSTOM_LISTS.albums[category]||[]).length,songs:[]};
+      table='favorite_albums';row={user_id:userId,category,name:item.title,artist:item.artist,genre:item.genre||null,year:item.year||null,cover_photo:item.art||null,tile_photo:item.art||null,sort_order:(CUSTOM_LISTS.albums[category]||[]).length,songs:[]};
       local={name:item.title,artist:item.artist,genre:item.genre||'',year:item.year||'',coverPhoto:item.art,tilePhoto:item.art,songs:[]};
     } else if(item.kind==='book') {
       if(!item.art){try{item.art=await fetchBookCover(item.title,item.author);}catch(_){item.art='';}}
@@ -14788,8 +14788,9 @@ function albumAppleIds(a) {
 async function ensureAlbumArt() {
   // Owner only: the result is saved, so everyone (visitors included) sees it afterwards, and
   // visitors' browsers never spend Apple's per-IP allowance on someone else's profile.
-  if (!isOwnProfile || !sb) return;
-  const missing = albums.filter(a => !a.tilePhoto && !ART_TRIED.has(a.id));
+  // Visitors look covers up too (shown, not saved), capped so a big list stays within Apple's limit.
+  if (!sb) return;
+  const missing = albums.filter(a => !a.tilePhoto && !ART_TRIED.has(a.id)).slice(0, isOwnProfile ? Infinity : 8);
   if (!missing.length) return;
   missing.forEach(a => ART_TRIED.add(a.id));
   const wanted = missing.map(a => [a, albumAppleIds(a)]);
