@@ -9990,8 +9990,8 @@ async function loadFavoriteArtistsFromSupabase(userId) {
         id: row.id, // Supabase UUID — every place that reads a.id already treats it as an opaque key
         name: row.name,
         genre: row.genre || '',
-        bandPhoto: row.band_photo || '',
-        tilePhoto: row.tile_photo || '',
+        bandPhoto: fixAudioDbUrl(row.band_photo),
+        tilePhoto: fixAudioDbUrl(row.tile_photo),
         heroPosition: row.hero_position || '',
         bio: row.bio || '',
         whyInfluential: row.why_influential || '',
@@ -11225,7 +11225,7 @@ async function loadMusicCustomLists(userId) {
       if (!CUSTOM_LISTS.music[cat]) CUSTOM_LISTS.music[cat] = [];
       CUSTOM_LISTS.music[cat].push({
         id: row.id, rowId: row.id, friend_tags: row.friend_tags || [], name: row.name, genre: row.genre || '',
-        bandPhoto: row.band_photo || '', tilePhoto: row.tile_photo || '',
+        bandPhoto: fixAudioDbUrl(row.band_photo), tilePhoto: fixAudioDbUrl(row.tile_photo),
         heroPosition: row.hero_position || '', bio: row.bio || '',
         whyInfluential: row.why_influential || '', influencedByUserId: row.influenced_by_user_id || null,
         songs: row.songs || [],
@@ -11318,7 +11318,7 @@ function musicGridInnerHtml(cat, items) {
         ${favTileWn('music', a)}${a.videoId
           ? `<img class="tile-img" src="${esc(youtubeThumbUrl(a.videoId))}" alt="${esc(a.name)}" onload="ytThumbCheck(this,'${a.videoId}')" onerror="ytThumbFallback(this,'${a.videoId}')"><span class="yt-badge" aria-hidden="true">▶</span>`
           : a.tilePhoto
-          ? `<img class="tile-img" id="tile-img-${a.id}" src="${esc(a.tilePhoto)}" alt="${esc(a.name)}" onerror="loadTileImgFallback('${a.id}')">`
+          ? `<img class="tile-img" id="tile-img-${a.id}" src="${esc(a.tilePhoto)}" alt="${esc(a.name)}" onerror="this.style.display='none';loadTileImgFallback('${a.id}')">`
           : `<div class="tile-placeholder" id="tile-ph-${a.id}" style="aspect-ratio:4/3;height:auto"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>`}
         <span class="tile-rank">${i + 1}</span>
       </div>
@@ -13714,6 +13714,8 @@ function renderOtherFavControls() {
 // Tries TheAudioDB first (a purpose-built music database with artist photos), then falls back
 // to Wikipedia's page image — both are free, keyless (or shared-test-key), CORS-friendly APIs
 // callable directly from the browser.
+// TheAudioDB serves its images from r2.theaudiodb.com now; links saved with www.theaudiodb.com are broken.
+function fixAudioDbUrl(u) { return String(u || '').replace(/^https?:\/\/(www\.)?theaudiodb\.com\/images\//i, 'https://r2.theaudiodb.com/images/'); }
 async function lookupArtistArt(name) {
   try {
     const res = await fetch(`https://www.theaudiodb.com/api/v1/json/123/search.php?s=${encodeURIComponent(name)}`);
@@ -13721,7 +13723,7 @@ async function lookupArtistArt(name) {
     // Prefer the exact artist ("Run-DMC" vs a tribute act) before falling back to the top result.
     const key = v => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
     const hit = (data.artists || []).find(a => key(a.strArtist) === key(name) && a.strArtistThumb) || data.artists?.[0];
-    if (hit?.strArtistThumb) return { bandPhoto: hit.strArtistThumb, tilePhoto: hit.strArtistThumb };
+    if (hit?.strArtistThumb) { const u = fixAudioDbUrl(hit.strArtistThumb); return { bandPhoto: u, tilePhoto: u }; }
   } catch (e) {}
   try {
     const res = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(name)}&prop=pageimages&redirects=1&format=json&pithumbsize=800&origin=*`);
@@ -13990,25 +13992,29 @@ function emptyGridHtml(label, toggleFnCall) {
 
 function renderGrid() { renderCustomLists('music'); }
 
+// A missing or broken artist photo (old image links stop working): find a current one. The owner's
+// browser saves it, so everyone sees it from then on.
+const TILE_FALLBACK_TRIED = new Set();
 async function loadTileImgFallback(artistId) {
-  const a = artists.find(x => x.id === artistId);
-  if (!a) return;
-  try {
-    const firstSong = a.songs?.[0]?.title || '';
-    const q = encodeURIComponent(firstSong ? `${firstSong} ${a.name}` : a.name);
-    const res = await fetch(`https://itunes.apple.com/search?term=${q}&media=music&entity=song&limit=5`);
-    const data = await res.json();
-    const hit = (data.results||[]).find(r =>
-      r.artistName?.toLowerCase().includes(a.name.toLowerCase().split(' ')[0])
-    ) || (data.results||[])[0];
-    if (!hit?.artworkUrl100) return;
-    const art = hit.artworkUrl100.replace('100x100bb', '400x400bb');
-    // Replace placeholder or broken img
-    const wrap = document.querySelector(`#tile-${artistId} .tile-img-wrap`);
-    if (!wrap) return;
-    const rank = wrap.querySelector('.tile-rank')?.outerHTML || '';
-    wrap.innerHTML = `<img class="tile-img" src="${art}" alt="${esc(a.name)}">${rank}`;
-  } catch(e) {}
+  const a = [...(typeof artists !== 'undefined' ? artists : []), ...Object.values(CUSTOM_LISTS.music || {}).flat()].find(x => x.id === artistId);
+  if (!a || TILE_FALLBACK_TRIED.has(artistId)) return;
+  TILE_FALLBACK_TRIED.add(artistId);
+  const broken = a.tilePhoto || '';
+  let art = '';
+  try { const p = await lookupArtistArt(a.name); art = p?.tilePhoto || p?.bandPhoto || ''; } catch (_) {}
+  if (!art || art === broken) {
+    try {
+      const firstSong = a.songs?.[0]?.title || '';
+      const data = await onboardingSearchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(firstSong ? `${firstSong} ${a.name}` : a.name)}&media=music&entity=song&limit=5`);
+      const hit = (data.results || []).find(r => r.artistName?.toLowerCase().includes(a.name.toLowerCase().split(' ')[0]));
+      if (hit?.artworkUrl100) art = hit.artworkUrl100.replace('100x100bb', '400x400bb');
+    } catch (_) {}
+  }
+  if (!art || art === broken) return;
+  const wrap = (document.getElementById(`tile-img-${artistId}`) || document.getElementById(`tile-ph-${artistId}`))?.closest('.tile-img-wrap');
+  if (wrap) { wrap.querySelector('.tile-placeholder')?.remove(); wrap.querySelector('.tile-img')?.remove(); wrap.insertAdjacentHTML('afterbegin', `<img class="tile-img" src="${esc(art)}" alt="${esc(a.name)}" onerror="this.style.display='none'">`); }
+  a.tilePhoto = art; a.bandPhoto = art;
+  if (sb && isOwnProfile && a.rowId) sb.from('favorite_artists').update({ tile_photo: art, band_photo: art }).eq('id', a.rowId).then(() => {}, () => {});
 }
 
 function toggleArtistExpand(artistId, tileIdx) {
