@@ -20659,6 +20659,7 @@ async function toggleInlineComments(targetType, targetId) {
 // Single place every like/comment action refreshes through, regardless of which surface it
 // happened on: the activity feed (cards + its modal) or an inline expand panel.
 function refreshEngagementUI(targetType, targetId) {
+  if (targetType === 'currently_into') { fsRefresh(targetId); return; }
   if (targetType === 'comment') {
     const el = document.getElementById(`comment-react-${targetId}`);
     if (el) el.innerHTML = reactionBadgeHtml('comment', targetId);
@@ -22035,6 +22036,7 @@ async function ciLoadItemCounts(ids) {
   } catch (_) {}
 }
 function ciUpdateTileBadge(id) {
+  fsRefresh(id);
   const tile = [...document.querySelectorAll('#currently-into .ci-g-item')].find(t => t.dataset.ciId === String(id)); if (!tile) return;
   const b = tile.querySelector('.ci-g-cbadge'), n = ciItemCommentCount(id); if (!b) return;
   b.hidden = !n; const num = b.querySelector('b'); if (num) num.textContent = n || '';
@@ -22042,7 +22044,10 @@ function ciUpdateTileBadge(id) {
 let ciSumTarget = null;
 function ciOpenItem(id, ev) {
   if (ev && ev.target.closest('button, a')) return;   // edit/remove/save buttons on the cover do their own thing
-  const r = ciState.items.find(x => String(x.id) === String(id)); if (!r) return;
+  const r = ciState.items.find(x => String(x.id) === String(id)) || FEED_CI_ROWS.get(String(id)); if (!r) return;
+  ciOpenRow(r);
+}
+function ciOpenRow(r) {
   const it = r.item || {}, kind = it.kind || 'other';
   const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
   yrSumTarget = null;
@@ -22768,6 +22773,86 @@ function feedTextPostHtml(row,profile=false){
  return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id)}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
 }
 
+// ── Currently into in the feed: compact status cards ──
+// When someone adds a title to Currently into, it shows in the feed as a small card: cover, "Now
+// reading", the title, and its own heart and comments (target 'currently_into', the title's row).
+// Several titles added by one person within a few hours share one card.
+const FEED_CI_ROWS = new Map();   // currently_into row id -> row (with .profile), for opening its window
+let feedStatusGroups = [];         // [{ user_id, profile, rows, t }]
+let feedStatusFloor = null;        // oldest time already covered by statuses
+const FS_GROUP_MS = 6 * 3600e3;
+async function loadFeedStatuses(followedIds, newestPostTime, oldestPostTime, isFirst, done) {
+  if (!sb || !followedIds.length) return;
+  // Covers the same stretch of time as the posts on screen (or the last 30 days once posts run out).
+  const lower = done ? new Date(Date.now() - 30 * 864e5).toISOString() : oldestPostTime;
+  const upper = isFirst ? null : feedStatusFloor;
+  if (upper && lower && lower >= upper) return;
+  try {
+    let q = sb.from('currently_into').select('id, user_id, item, status, state, started_at').in('user_id', followedIds).eq('state', 'active').order('started_at', { ascending: false }).limit(60);
+    if (lower) q = q.gte('started_at', lower);
+    if (upper) q = q.lt('started_at', upper);
+    const { data, error } = await q;
+    if (error) return;
+    feedStatusFloor = lower || feedStatusFloor;
+    let rows = (data || []).filter(r => r.item?.title && r.started_at);
+    // Skip titles already announced in a "Currently into" post the person wrote around the same time.
+    const posted = feedRows.filter(p => p.catalog_item?.kind === 'currently_into');
+    rows = rows.filter(r => !posted.some(p => p.user_id === r.user_id && Math.abs(new Date(p.created_at) - new Date(r.started_at)) < 24 * 3600e3 &&
+      (p.catalog_item.items || []).some(i => String(i?.title || '').toLowerCase() === String(r.item.title).toLowerCase())));
+    if (!rows.length) return;
+    const ids = [...new Set(rows.map(r => r.user_id))];
+    const { data: profs } = await sb.from('profile_directory').select('id, username, display_name, avatar_url').in('id', ids);
+    const byId = new Map((profs || []).map(p => [p.id, p]));
+    rows.forEach(r => { r.profile = byId.get(r.user_id) || null; FEED_CI_ROWS.set(String(r.id), r); });
+    rows = rows.filter(r => r.profile?.username);
+    // Group one person's additions made within a few hours of each other.
+    for (const r of rows) {
+      const t = new Date(r.started_at).getTime();
+      const g = feedStatusGroups.find(g => g.user_id === r.user_id && Math.abs(g.t - t) < FS_GROUP_MS);
+      if (g) { if (!g.rows.some(x => x.id === r.id)) g.rows.push(r); g.t = Math.max(g.t, t); }
+      else feedStatusGroups.push({ user_id: r.user_id, profile: r.profile, rows: [r], t });
+    }
+    const rowIds = rows.map(r => r.id);
+    const [likes] = await Promise.all([
+      sb.from('likes').select('target_id, user_id, reaction').eq('target_type', 'currently_into').in('target_id', rowIds),
+      ciLoadItemCounts(rowIds)]);
+    if (!likes.error) { rowIds.forEach(id => { LIKE_CACHE[engagementKey('currently_into', id)] = emptyLikeState(); }); absorbLikeRows('currently_into', likes.data || []); }
+  } catch (_) {}
+}
+function fsCoverHtml(r, cls) {
+  const it = r.item || {}, sq = CI_SQUARE.includes(it.kind);
+  return `<span class="${cls}${sq ? ' is-square' : ''}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="fs-fallback">${esc(it.title || '')}</span></span>`;
+}
+function fsCountHtml(id) {
+  const n = ciItemCommentCount(id);
+  return `<button type="button" class="fs-act fs-comments" aria-label="Comments${n ? `, ${n}` : ''}" onclick="event.stopPropagation();ciOpenItem('${jsStr(String(id))}')">${SL_ICON_COMMENT}<span class="fs-ccount">${n || ''}</span></button>`;
+}
+function feedStatusHtml(g) {
+  const p = g.profile || {}, name = firstNameOnly(p.display_name) || p.username || 'Someone', when = feedTimeLabel({ created_at: new Date(g.t).toISOString() });
+  const who = `<button type="button" class="fs-who" onclick="event.stopPropagation();goToProfile('${jsStr(p.username || '')}')">${profileAvatarHtml(p, 20)}<span>${esc(name)}</span></button><span class="fs-time">${esc(when)}</span>`;
+  if (g.rows.length === 1) {
+    const r = g.rows[0], it = r.item || {}, st = CI_STATUS[r.status];
+    const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
+    return `<article class="feed-status" data-ci-id="${esc(String(r.id))}" role="button" tabindex="0" onclick="ciOpenItem('${jsStr(String(r.id))}', event)" onkeydown="if(event.key==='Enter'&&event.target===this)ciOpenItem('${jsStr(String(r.id))}')">
+      ${fsCoverHtml(r, 'fs-cover')}
+      <div class="fs-body"><div class="fs-head">${who}</div>
+        <div class="fs-label" style="--sc:${st?.color || '#A6A3AA'}">${st ? `Now ${st.label.toLowerCase()}` : 'Into'}</div>
+        <div class="fs-title">${esc(it.title || '')}</div>${meta ? `<div class="fs-meta">${esc(meta)}</div>` : ''}
+        <div class="fs-acts" onclick="event.stopPropagation()"><span class="fs-act" data-fs-react="${esc(String(r.id))}">${reactionBadgeHtml('currently_into', r.id)}</span>${fsCountHtml(r.id)}</div></div>
+    </article>`;
+  }
+  const shown = g.rows.slice().sort((a, b) => new Date(a.started_at) - new Date(b.started_at)).slice(0, 5);
+  return `<article class="feed-status is-group"><div class="fs-head">${who}</div>
+    <div class="fs-group-line">Into ${g.rows.length} new things</div>
+    <div class="fs-group-row">${shown.map(r => { const st = CI_STATUS[r.status], n = ciItemCommentCount(r.id); return `<button type="button" class="fs-gitem" data-ci-id="${esc(String(r.id))}" onclick="ciOpenItem('${jsStr(String(r.id))}')">${fsCoverHtml(r, 'fs-gcover')}<span class="fs-gbadge"${n ? '' : ' hidden'}>${SL_ICON_COMMENT}<b>${n || ''}</b></span><span class="fs-label" style="--sc:${st?.color || '#A6A3AA'}">${st ? st.label : ''}</span><span class="fs-gtitle">${esc(r.item?.title || '')}</span></button>`; }).join('')}</div>
+  </article>`;
+}
+function fsRefresh(id) {
+  document.querySelectorAll(`.feed-status [data-fs-react="${CSS.escape(String(id))}"]`).forEach(el => { el.innerHTML = reactionBadgeHtml('currently_into', id); });
+  document.querySelectorAll(`.feed-status[data-ci-id="${CSS.escape(String(id))}"] .fs-comments`).forEach(el => { el.outerHTML = fsCountHtml(id); });
+  document.querySelectorAll(`.fs-gitem[data-ci-id="${CSS.escape(String(id))}"] .fs-gbadge`).forEach(b => { const n = ciItemCommentCount(id); b.hidden = !n; const x = b.querySelector('b'); if (x) x.textContent = n || ''; });
+}
+
 async function loadPublicFeed() {
   renderFeedComposer();
   ++peopleSuggestionsRevision;
@@ -22775,6 +22860,7 @@ async function loadPublicFeed() {
   feedOffset = 0;
   feedHasMore = true;
   feedAudienceIds = null;
+  feedStatusGroups = []; feedStatusFloor = null;
   checkAndRenderOnboarding();
   await fetchFeedPage(true);
 }
@@ -22810,6 +22896,7 @@ async function fetchFeedPage(isFirstPage) {
     feedHasMore = data.length === FEED_PAGE_SIZE;
     feedOffset += data.length;
     feedRows = feedRows.concat(pageRows);
+    await loadFeedStatuses(followedIds, null, pageRows.length ? pageRows[pageRows.length - 1].created_at : null, isFirstPage, !feedHasMore);
     renderPublicFeed(feedRows, feedMode, feedHasMore);
     resolvePublicFeedArt(pageRows);
     initFeedEngagement(pageRows);
@@ -23347,14 +23434,17 @@ function renderPublicFeed(rows, mode, hasMore) {
   const el = document.getElementById('public-feed-items');
   if (!el) return;
   if(mode!=='following')return;
-  if(!rows.length){
+  if(!rows.length&&!feedStatusGroups.length){
    el.innerHTML=`<div style="padding:40px 0;text-align:center;"><h3>It’s quiet here for now.</h3><p style="color:var(--muted);">New posts from people you follow will appear here.</p><button class="onboarding-button" onclick="showPeopleToFollow()">Find more people</button></div>`;
    return;
   }
   const footer = hasMore
     ? `<button id="feed-load-more-btn" onclick="loadMoreFeed()" style="align-self:center;background:var(--surface2);border:1px solid var(--border2);color:var(--text);font-size:13px;font-weight:600;font-family:inherit;padding:9px 22px;border-radius:20px;cursor:pointer;">Load more</button>`
     : `<div style="text-align:center;color:var(--faint);font-size:12px;padding:8px 0;">You're all caught up</div>`;
-  el.innerHTML = rows.map(row => publicActivityCardHtml(row)).join('')  /* not .map(fn): map's index would arrive as the `profile` flag */ + footer + `<button class="onboarding-button" style="align-self:center" onclick="showPeopleToFollow()">Find more people</button>`;
+  const items = rows.map(row => ({ t: new Date(row.created_at || 0).getTime(), html: () => publicActivityCardHtml(row) }))
+    .concat(feedStatusGroups.map(g => ({ t: g.t, html: () => feedStatusHtml(g) })))
+    .sort((a, b) => b.t - a.t);
+  el.innerHTML = items.map(x => x.html()).join('') + footer + `<button class="onboarding-button" style="align-self:center" onclick="showPeopleToFollow()">Find more people</button>`;
 }
 
 
@@ -27202,6 +27292,41 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-comment-btn.is-open { color:#C4A5FA !important; }
 .sl-comments .ci-hide-row { max-width:none; }
 .sl-engage-btn.is-open { color:#C4A5FA !important; }
+.feed-status { display:flex; align-items:center; gap:14px; padding:12px 14px; margin:0; background:#18171c; border:1px solid rgba(255,255,255,.07); border-radius:14px; cursor:pointer; text-align:left; color:#F5EBDD; }
+.feed-status:hover { border-color:rgba(255,255,255,.14); }
+.feed-status:focus-visible { outline:2px solid #C4A5FA; outline-offset:2px; }
+.fs-cover { position:relative; flex-shrink:0; width:48px; height:72px; border-radius:6px; overflow:hidden; background:#26262a; }
+.fs-cover.is-square { width:64px; height:64px; }
+.fs-cover img, .fs-gcover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:1; }
+.fs-fallback { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; font-size:9px; line-height:1.2; text-align:center; color:#A6A3AA; overflow:hidden; }
+.fs-body { flex:1; min-width:0; }
+.fs-head { display:flex; align-items:center; gap:8px; font-size:12.5px; }
+.fs-who { display:inline-flex; align-items:center; gap:7px; background:none; border:0; padding:0; color:#F5EBDD; font:inherit; font-weight:500; cursor:pointer; min-width:0; }
+.fs-who span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fs-who:hover span { text-decoration:underline; text-underline-offset:3px; }
+.fs-time { color:#A6A3AA; font-size:12px; white-space:nowrap; }
+.fs-label { display:block; margin-top:6px; font-size:10px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:color-mix(in srgb, var(--sc) 78%, #F5EBDD); }
+.fs-title { font-size:15px; font-weight:500; line-height:1.3; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fs-meta { font-size:12.5px; color:#A6A3AA; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.feed-status:not(.is-group) { align-items:flex-start; }
+.fs-acts { display:flex; align-items:center; gap:18px; margin-top:8px; }
+.fs-act { display:inline-flex; align-items:center; gap:5px; background:none; border:0; padding:2px 0; color:#A6A3AA; font:inherit; font-size:12.5px; cursor:pointer; }
+.fs-act svg { width:17px; height:17px; }
+.fs-comments:hover { color:#F5EBDD; }
+.fs-ccount:empty { display:none; }
+.feed-status.is-group { display:block; cursor:default; }
+.fs-group-line { margin:6px 0 10px; font-size:14px; color:#F5EBDD; }
+.fs-group-row { display:flex; gap:10px; overflow-x:auto; scrollbar-width:none; }
+.fs-group-row::-webkit-scrollbar { display:none; }
+.fs-gitem { position:relative; flex:0 0 78px; width:78px; background:none; border:0; padding:0; text-align:left; color:#F5EBDD; font:inherit; cursor:pointer; }
+.fs-gcover { position:relative; display:block; width:78px; height:117px; border-radius:6px; overflow:hidden; background:#26262a; }
+.fs-gcover.is-square { height:78px; margin-top:39px; }
+.fs-gitem .fs-label { margin-top:6px; font-size:9.5px; }
+.fs-gtitle { display:block; font-size:12px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fs-gbadge { position:absolute; left:5px; top:5px; z-index:2; display:inline-flex; align-items:center; gap:3px; padding:2px 6px; border-radius:999px; background:rgba(16,16,18,.82); font-size:11px; color:#F5EBDD; }
+.fs-gbadge[hidden] { display:none; }
+.fs-gbadge svg { width:11px; height:11px; }
+.fs-gbadge b { font-weight:600; }
 #currently-into .ci-g-item { cursor:pointer; }
 #currently-into .ci-g-item:focus-visible { outline:2px solid #C4A5FA; outline-offset:4px; border-radius:8px; }
 .ci-g-cbadge { position:absolute; left:6px; bottom:6px; z-index:2; display:inline-flex; align-items:center; gap:4px; padding:3px 7px 3px 6px; border-radius:999px; background:rgba(16,16,18,.82); color:#F5EBDD; font-size:11.5px; font-weight:600; line-height:1; pointer-events:none; backdrop-filter:blur(4px); }
