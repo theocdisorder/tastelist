@@ -22104,13 +22104,19 @@ async function ciLoadItemCounts(ids) {
     if (error) return;
     const by = {}; (data || []).forEach(r => { by[r.target_id] = (by[r.target_id] || 0) + 1; });
     ids.forEach(id => { const k = engagementKey('currently_into', id); if (!COMMENT_CACHE[k]?.items) COMMENT_CACHE[k] = { ...(COMMENT_CACHE[k] || {}), count: by[id] || 0 }; });
+    const likes = await sb.from('likes').select('target_id, user_id, reaction').eq('target_type', 'currently_into').in('target_id', ids);
+    if (!likes.error) { ids.forEach(id => { LIKE_CACHE[engagementKey('currently_into', id)] = emptyLikeState(); }); absorbLikeRows('currently_into', likes.data || []); }
   } catch (_) {}
+}
+// Corner badge on a Currently into cover: hearts and comments that title has had.
+function ciBadgeHtml(id) {
+  const n = ciItemCommentCount(id), l = (LIKE_CACHE[engagementKey('currently_into', id)] || {}).total || 0;
+  return `<span class="ci-g-cbadge"${n || l ? '' : ' hidden'} aria-hidden="true">${l ? `${SL_ICON_HEART}<b>${l}</b>` : ''}${n ? `${SL_ICON_COMMENT}<b>${n}</b>` : ''}</span>`;
 }
 function ciUpdateTileBadge(id) {
   fsRefresh(id);
   const tile = [...document.querySelectorAll('#currently-into .ci-g-item')].find(t => t.dataset.ciId === String(id)); if (!tile) return;
-  const b = tile.querySelector('.ci-g-cbadge'), n = ciItemCommentCount(id); if (!b) return;
-  b.hidden = !n; const num = b.querySelector('b'); if (num) num.textContent = n || '';
+  const b = tile.querySelector('.ci-g-cbadge'); if (b) b.outerHTML = ciBadgeHtml(id);
 }
 let ciSumTarget = null;
 function ciOpenItem(id, ev) {
@@ -22134,6 +22140,8 @@ function ciSumComments() {
   const box = document.getElementById('activity-summary-content'), t = ciSumTarget;
   if (!box || !t || box.querySelector('.ci-sum-comments')) return;
   const wrap = document.createElement('div'); wrap.className = 'ci-sum-comments';
+  const like = document.createElement('div'); like.className = 'ci-sum-like'; like.dataset.fsReact = t.id;
+  like.innerHTML = reactionBadgeHtml('currently_into', t.id); wrap.appendChild(like);
   const panel = document.createElement('div'); panel.id = `inline-comments-currently_into-${t.id}`; panel.style.display = 'block';
   wrap.appendChild(panel); box.appendChild(wrap);
   showCommentsPanel(panel, 'currently_into', t.id, () => ciSumTarget?.id === t.id && panel.isConnected);
@@ -22219,7 +22227,7 @@ function renderCurrentlyInto() {
     const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
     const nC = ciItemCommentCount(r.id);
     return `<div class="ci-g-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem" data-ci-id="${esc(r.id)}" tabindex="0" aria-label="${esc(it.title || '')}: details and comments" onclick="ciOpenItem('${jsStr(r.id)}', event)" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();ciOpenItem('${jsStr(r.id)}')}">
-      <span class="ci-g-art"><span class="ci-g-cbadge"${nC ? '' : ' hidden'} aria-hidden="true">${SL_ICON_COMMENT}<b>${nC || ''}</b></span>${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ci-g-fallback" aria-hidden="true">${esc(it.title || '')}</span>
+      <span class="ci-g-art">${ciBadgeHtml(r.id)}${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ci-g-fallback" aria-hidden="true">${esc(it.title || '')}</span>
         ${own ? `<span class="ci-g-actions"><button type="button" onclick="openCiComposer()" aria-label="Edit Currently into" title="Edit">${listActionIcon('edit')}</button><button type="button" onclick="removeCiItem('${jsStr(r.id)}')" aria-label="Remove ${esc(it.title)} from Currently into" title="Remove"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>` : wnCorner(ciSaveHtml(it, owner))}
       </span>
       ${ciLabelHtml(r.status, true)}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}
@@ -22964,7 +22972,7 @@ async function fsRemoveFromCi(id) {
 }
 function fsRefresh(id) {
   const q = CSS.escape(String(id));
-  document.querySelectorAll(`.feed-status-card [data-fs-react="${q}"]`).forEach(el => { el.innerHTML = reactionBadgeHtml('currently_into', id); });
+  document.querySelectorAll(`[data-fs-react="${q}"]`).forEach(el => { el.innerHTML = reactionBadgeHtml('currently_into', id); });
   document.querySelectorAll(`.feed-status-card[data-ci-id="${q}"] .fs-comments, .feed-status-card .cip-item[data-ci-id="${q}"] .fs-comments`).forEach(el => { el.outerHTML = fsCountHtml(id); });
 }
 
@@ -27487,6 +27495,8 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-g-cbadge { position:absolute; left:6px; bottom:6px; z-index:2; display:inline-flex; align-items:center; gap:4px; padding:3px 7px 3px 6px; border-radius:999px; background:rgba(16,16,18,.82); color:#F5EBDD; font-size:11.5px; font-weight:600; line-height:1; pointer-events:none; backdrop-filter:blur(4px); }
 .ci-g-cbadge[hidden] { display:none; }
 .ci-g-cbadge svg { width:12px; height:12px; }
+.ci-g-cbadge b + svg { margin-left:4px; }
+.ci-sum-like { display:flex; align-items:center; margin:0 0 10px; color:var(--muted); }
 .ci-g-cbadge b { font-weight:600; }
  #friend-invite-dialog, #invite-existing-dialog { width:min(480px,calc(100% - 24px)); max-height:92dvh; overflow:auto; background:#16161a; color:#F5EBDD; border:1px solid rgba(255,255,255,.08); border-radius:20px; padding:22px; }
 #friend-invite-dialog::backdrop, #invite-existing-dialog::backdrop { background:rgba(0,0,0,.65); }
