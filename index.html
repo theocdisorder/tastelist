@@ -2396,6 +2396,9 @@ html.opening-list #list-route-loader { display: flex; position: fixed; inset: 0;
 .rt-slot:empty { display: none; }
 .rt-slot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .book-links { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 16px; }
+.book-links .ol-src { color:var(--faint, #7a7876); }
+.book-links .ol-rating { display:inline-flex; align-items:center; }
+.book-links .ol-rating[hidden] { display:none; }
 .book-links .libby-set { background:none; border:0; padding:0; font:inherit; font-size:12.5px; cursor:pointer; color:var(--faint, #7a7876); }
 .book-links .libby-set:hover { color:var(--muted); text-decoration:underline; text-underline-offset:3px; }
 .rt-score { color: var(--text); font-weight: 700; margin-right: 1px; }
@@ -19259,11 +19262,44 @@ function setLibbyLibrary(btn) {
   const slot = btn?.closest('.book-links'); if (slot) slot.outerHTML = bookLinksHtml(slot.dataset.title, slot.dataset.author);
   showToast(m ? 'Libby links will open your library' : 'Libby links reset');
 }
-function bookLinksHtml(title, author) {
+// Open Library star rating, shown quietly beside the links when enough people have rated (25+).
+const OL_RATING_CACHE = new Map();
+const OL_MIN_RATINGS = 25;
+async function olRating(title, author, workId) {
+  const key = (workId || '') + '|' + String(title).toLowerCase() + '|' + String(author || '').toLowerCase();
+  if (OL_RATING_CACHE.has(key)) return OL_RATING_CACHE.get(key);
+  const job = (async () => {
+    try {
+      let work = /^\/?works\/OL\d+W$/i.test(String(workId || '')) ? '/' + String(workId).replace(/^\//, '') : '';
+      if (!work) {
+        const d = await onboardingSearchJSON(`https://openlibrary.org/search.json?title=${encodeURIComponent(title)}${author ? `&author=${encodeURIComponent(author)}` : ''}&fields=key,ratings_average,ratings_count&limit=1`);
+        const doc = d?.docs?.[0]; if (!doc?.key) return null;
+        if (doc.ratings_count != null) return { avg: doc.ratings_average, count: doc.ratings_count, url: 'https://openlibrary.org' + doc.key };
+        work = doc.key;
+      }
+      const r = await onboardingSearchJSON(`https://openlibrary.org${work}/ratings.json`);
+      return { avg: r?.summary?.average, count: r?.summary?.count || 0, url: 'https://openlibrary.org' + work };
+    } catch (_) { return null; }
+  })();
+  OL_RATING_CACHE.set(key, job);
+  return job;
+}
+function fillBookRatings() {
+  document.querySelectorAll('.ol-rating:not([data-done])').forEach(el => {
+    el.dataset.done = '1';
+    olRating(el.dataset.title, el.dataset.author, el.dataset.work).then(r => {
+      if (!el.isConnected || !r || !r.avg || r.count < OL_MIN_RATINGS) { el.remove(); return; }
+      el.innerHTML = `<a class="rt-link" href="${esc(r.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${esc(`${r.avg.toFixed(2)} average from ${r.count.toLocaleString()} ratings on Open Library`)}">★ ${r.avg.toFixed(1)} <span class="ol-src">Open Library</span></a>`;
+      el.hidden = false;
+    });
+  });
+}
+function bookLinksHtml(title, author, workId) {
   const t = String(title || '').trim(); if (!t) return '';
   const a = String(author || '').trim(), lib = libbyLibrary();
+  setTimeout(fillBookRatings, 0);
   const gr = `https://www.goodreads.com/search?q=${encodeURIComponent([t, a].filter(Boolean).join(' '))}`;
-  return `<span class="book-links" data-title="${esc(t)}" data-author="${esc(a)}"><a class="rt-link libby-link" href="${esc(libbyUrl(t, a))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Libby ↗</a><a class="rt-link goodreads-link" href="${esc(gr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Goodreads ↗</a><button type="button" class="rt-link libby-set" onclick="event.stopPropagation();setLibbyLibrary(this)">${lib ? 'Library: ' + esc(lib) : 'Set your library'}</button></span>`;
+  return `<span class="book-links" data-title="${esc(t)}" data-author="${esc(a)}"><span class="ol-rating" hidden data-title="${esc(t)}" data-author="${esc(a)}" data-work="${esc(String(workId || ''))}"></span><a class="rt-link libby-link" href="${esc(libbyUrl(t, a))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Libby ↗</a><a class="rt-link goodreads-link" href="${esc(gr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Goodreads ↗</a><button type="button" class="rt-link libby-set" onclick="event.stopPropagation();setLibbyLibrary(this)">${lib ? 'Library: ' + esc(lib) : 'Set your library'}</button></span>`;
 }
 function rtSlotHtml(kind, tmdbId, title, withTmdb = true) {
   return (tmdbId || title) ? `<span class="rt-slot" data-rt-kind="${kind === 'tv' ? 'tv' : 'movie'}" data-rt-id="${esc(String(tmdbId || ''))}" data-rt-title="${esc(String(title || ''))}"${withTmdb ? '' : ' data-no-tmdb="1"'}></span>` : '';
@@ -19690,7 +19726,7 @@ function tripPlaylistSummaryHtml(item, summary, loading) {
       </div>
       ${item.summarySource && /^https?:\/\//.test(item.summarySource) ? `<a href="${esc(item.summarySource)}" target="_blank" rel="noopener" style="display:block;padding:0 20px 16px;color:var(--muted);font-size:12px;">Read more about this title ↗</a>` : ''}
       ${['movie','tv'].includes(summaryIdentity(item).kind) && !loading ? `<div style="padding:0 20px 16px;">${rtSlotHtml(summaryIdentity(item).kind, item.tmdbId || item.tmdbTvId || item._tmdbId, summaryIdentity(item).title)}</div>` : ''}
-      ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title, summaryIdentity(item).creator)}</div>` : ''}
+      ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title, summaryIdentity(item).creator, summaryIdentity(item).id)}</div>` : ''}
       ${!loading && item._summaryMissing ? `<div style="padding:0 20px 16px;font-size:13px;">${item.link && /^https?:\/\//i.test(item.link) ? `<a href="${esc(item.link)}" target="_blank" rel="noopener">Open original item ↗</a> · ` : ''}<button type="button" class="activity-summary-title" onclick="openTripPlaylistSummary(tripPlaylistFlatItems.findIndex(item=>String(item.id)==='${jsStr(String(item.id))}'))">Retry summary</button></div>` : ''}
       ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && (item.appleMusicUrl || item.spotifyUrl) ? `
       <div class="stream-links listen-wide" style="padding:0 20px 20px;display:flex;gap:8px;" data-kind="${esc(summaryIdentity(item).kind)}" data-q="${esc(summaryIdentity(item).kind==='artist'?(item.title||''):[summaryIdentity(item).title,summaryIdentity(item).creator].filter(Boolean).join(' ')||((item.title||'') + ' ' + (item.sub||'')))}">
@@ -23549,7 +23585,7 @@ function activitySummaryHtml(item, summary, loading) {
         ${loading ? `<span style="color:var(--faint);">Loading summary…</span>` : (summary ? esc(summary) : `<span style="color:var(--faint);">No summary available.</span>`)}
       </div>
       ${['movie','tv','special'].includes(summaryIdentity(item).kind) && !loading ? `<div style="padding:0 20px 16px;">${rtSlotHtml(summaryIdentity(item).kind === 'tv' ? 'tv' : 'movie', item.tmdbId || item.tmdbTvId || item._tmdbId, summaryIdentity(item).title || item.label)}</div>` : ''}
-      ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title || item.label, summaryIdentity(item).creator)}</div>` : ''}
+      ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title || item.label, summaryIdentity(item).creator, summaryIdentity(item).id)}</div>` : ''}
       ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && (item.appleMusicUrl || item.spotifyUrl) ? `
       <div class="stream-links listen-wide" style="padding:0 20px 14px;display:flex;gap:8px;" data-kind="${esc(summaryIdentity(item).kind)}" data-q="${esc(summaryIdentity(item).kind==='artist'?(item.label||item.title||''):(item.artQuery || ((item.label||'') + ' ' + (item.sub||''))))}">
         ${item.appleMusicUrl ? `<a class="stream-link apple" href="${item.appleMusicUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎵 Apple Music</a>` : ''}
