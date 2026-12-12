@@ -27336,9 +27336,11 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .feed-status-card .post-foot .fs-act { padding:0; color:var(--muted); font-size:13px; gap:6px; }
 .feed-status-card .post-foot .fs-act svg { width:15px; height:15px; }
 .feed-status-card .post-foot .fs-ccount:empty { display:none; }
-.cip-engage { position:relative; z-index:4; display:flex; align-items:center; gap:12px; margin-top:6px; }
+.feed-status-card:not(.is-single) .cip-row { align-items:stretch; }
+.cip-engage { position:relative; z-index:4; display:flex; align-items:center; gap:12px; margin-top:auto; padding-top:8px; }
 .cip-engage .fs-act { padding:0; gap:4px; color:var(--muted); font-size:12px; }
 .cip-engage .fs-act svg { width:14px; height:14px; }
+.cip-engage .fs-comments svg, .feed-status-card .post-foot .fs-comments svg { position:relative; top:-2px; }
 .cip-engage .fs-ccount:empty { display:none; }
 .ci-post.is-single .cip-wrap, .ci-post.is-single .cip-row { overflow:visible !important; }
 .ci-post.is-single .cip-nav { display:none !important; }
