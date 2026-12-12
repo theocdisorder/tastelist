@@ -13,12 +13,42 @@ const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const DEFAULT_IMAGE = 'https://tastelist.app/og-image.png';
 
 const SHORT = /^\/([pc])\/([0-9a-f]{8})\/?$/i;
+// Friend invites: tastelist.app/invite/<token>
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const INVITE = new RegExp(`^\\/(?:invite\\/(${UUID})|i\\/[A-Za-z0-9_.-]{1,40}(?:\\/(${UUID}))?)\\/?$`, 'i');
+const INVITE_IMAGE = 'https://tastelist.app/og-invite.png';
 // Link-preview readers (iMessage uses the Facebook and Twitter ones). Used only for /c/ links.
 const PREVIEW_BOT = /facebookexternalhit|facebot|twitterbot|slackbot|whatsapp|discordbot|telegrambot|linkedinbot|skypeuripreview|redditbot|embedly|pinterest|applebot|iframely|vkshare|bingpreview|googlebot|opengraph/i;
 
 export default async (request, context) => {
   const url = new URL(request.url);
   if (request.method !== 'GET') return context.next();
+
+  // Friend invites: tastelist.app/invite/<token> (and the older /i/<username>/<token>).
+  // Preview: "Join Sreya on TasteList" with her personal card image, or the branded fallback.
+  const inv = url.pathname.match(INVITE);
+  if (inv) {
+    const token = inv[1] || inv[2] || '';
+    let info = null;
+    try { info = token ? await loadInvite(token) : null; } catch (_) {}
+    const page = await fetch(new URL('/index.html', url.origin));
+    let html = await page.text();
+    const full = token ? `/?invite=${token}` : '/';
+    html = html.replace(/<head([^>]*)>/i, `<head$1><script>history.replaceState(null,'',${JSON.stringify(full)}+location.hash)</script>`);
+    const name = info?.first_name || '';
+    let image = INVITE_IMAGE;
+    // Her card is made by the app from her public favorites; use it only while her profile is public.
+    if (info?.valid && info.is_public && info.user_id) {
+      const card = `${SUPABASE_URL}/storage/v1/object/public/avatars/${info.user_id}/invite-card.png`;
+      try { const head = await fetch(card, { method: 'HEAD' }); if (head.ok) image = card; } catch (_) {}
+    }
+    html = withPreviewTags(html, {
+      title: name ? `Join ${name} on TasteList` : 'Join TasteList',
+      description: 'Share what you love, discover what your friends are loving and never forget a recommendation.',
+      image, size: [1200, 630], url: url.toString(),
+    });
+    return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8', 'cache-control': 'public, max-age=300' } });
+  }
 
   // Short links: tastelist.app/p/ef694df2 (the first 8 characters of the post's id).
   const short = url.pathname.match(SHORT);
@@ -55,8 +85,18 @@ export default async (request, context) => {
   return new Response(withPreviewTags(html, previewFor(post, url)), { status: page.status, headers });
 };
 
-// Runs for the home page (full post links) and for short post links (/p/ with preview, /c/ without).
-export const config = { path: ['/', '/p/*', '/c/*'] };
+// Runs for the home page (full post links), short post links (/p/ with preview, /c/ without) and invites (/invite/).
+export const config = { path: ['/', '/p/*', '/c/*', '/i/*', '/invite/*'] };
+
+async function loadInvite(token) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/invite_landing`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ p_token: token }),
+  });
+  if (!res.ok) return null;
+  return await res.json();
+}
 
 async function loadPost(id, isShort = false) {
   const select = 'id,type,label,sub,note,art_url,catalog_item,is_private,profiles(username,display_name,avatar_url)';
