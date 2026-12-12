@@ -22268,6 +22268,8 @@ function renderCiComposer() {
     <p class="fc-status ci-error" role="alert">${esc(d.error)}</p>
    </div>
    <footer class="fc-foot ci-foot">
+    ${(() => { if (editing || !d.items.length) return ''; const was = new Set(String(d.original || '').split(',').filter(Boolean)); const fresh = d.items.filter(it => !was.has(ciKey(it)));
+      return fresh.length ? `<p class="ci-share-note">Sharing posts ${fresh.length === 1 ? `just <strong>${esc(fresh[0].title)}</strong>` : `your ${fresh.length} new titles`}.</p>` : ''; })()}
     ${d.showMore ? '' : `<button type="button" class="fc-more-toggle" onclick="ciDraft.showMore=true;renderCiComposer()">More options</button>`}
     <div class="ci-actions">${editing ? `<button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Saving…' : 'Save changes'}</button>`
       : `<button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>Save without posting</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Sharing…' : d.private ? 'Save for me' : 'Share update'}</button>`}</div>
@@ -22364,8 +22366,10 @@ async function ciSubmit(share) {
         if (ins.error && ins.error.code !== '23505') throw ins.error;
       }
       if (share) {
-        const post = { user_id: uid, label: 'Currently into', type: 'other', sub: ciPostSub(snapshot), note: text || null, art_url: snapshot[0]?.art || null,
-          catalog_item: { kind: 'currently_into', items: snapshot, ...headingField }, tags: [], activity_date: localDateISO(), is_private: !!d.private };
+        // The post is about what's new: only the titles just added (the whole list only if nothing was added).
+        const was = new Set(String(d.original || '').split(',').filter(Boolean)), fresh = snapshot.filter(it => !was.has(ciKey(it))), shared = fresh.length ? fresh : snapshot;
+        const post = { user_id: uid, label: 'Currently into', type: 'other', sub: ciPostSub(shared), note: text || null, art_url: shared[0]?.art || null,
+          catalog_item: { kind: 'currently_into', items: shared, ...headingField }, tags: [], activity_date: localDateISO(), is_private: !!d.private };
         const ins = await sb.from('activity_feed').insert(post); if (ins.error) throw ins.error;
       }
     }
@@ -27292,6 +27296,9 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 .ci-comment-btn.is-open { color:#C4A5FA !important; }
 .sl-comments .ci-hide-row { max-width:none; }
 .sl-engage-btn.is-open { color:#C4A5FA !important; }
+.ci-foot { flex-wrap:wrap; }
+.ci-share-note { width:100%; margin:0 0 8px; font-size:12.5px; color:#A6A3AA; }
+.ci-share-note strong { color:#F5EBDD; font-weight:500; }
 .feed-status { display:flex; align-items:center; gap:14px; padding:12px 14px; margin:0; background:#18171c; border:1px solid rgba(255,255,255,.07); border-radius:14px; cursor:pointer; text-align:left; color:#F5EBDD; }
 .feed-status:hover { border-color:rgba(255,255,255,.14); }
 .feed-status:focus-visible { outline:2px solid #C4A5FA; outline-offset:2px; }
