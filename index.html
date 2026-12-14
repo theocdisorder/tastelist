@@ -2855,6 +2855,7 @@ body.fc-open { overflow: hidden; }
    and a light inline tag row (the footer chip already says "Tag people"). */
 #feed-composer-panel #feed-post-text.fc-text { background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 0; padding: 12px 2px; margin-top: 10px; }
 #feed-composer-panel #feed-post-text.fc-text:focus { outline: none; }
+#feed-composer-panel #feed-post-text.fc-text { max-height: min(420px, 50vh); }   /* grows with the post, then scrolls inside (sizeFeedPostInput reads this cap) */
 #feed-composer-panel .fc-body { border-bottom: 0; }
 #feed-composer-panel #feed-tag-wrap .tag-field { margin-top: 2px; gap: 8px; flex-direction: row; flex-wrap: wrap; align-items: center; }
 #feed-composer-panel #feed-tag-wrap .tag-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -22805,7 +22806,7 @@ function discardFeedDraft() {
   tagFieldInit('feed'); feedTitleSearch.manual = false; feedTitleSearch.seq++;
   feedDiscardConfirm = false; feedComposerOpen = false; renderFeedComposer();
 }
-function sizeFeedPostInput(){const input=document.getElementById('feed-post-text');if(!input)return;input.style.height='auto';input.style.height=Math.min(280,Math.max(110,input.scrollHeight))+'px';input.style.overflowY=input.scrollHeight>280?'auto':'hidden';}
+function sizeFeedPostInput(){const input=document.getElementById('feed-post-text');if(!input)return;input.style.height='auto';const cap=parseFloat(getComputedStyle(input).maxHeight)||280,sh=input.scrollHeight;input.style.height=Math.min(cap,Math.max(110,sh))+'px';input.style.overflowY=sh>cap+1?'auto':'hidden';}
 function updateFeedPostDraft(text){feedPostDraft.text=text;const count=document.getElementById('feed-post-count');if(count){count.hidden=text.length<2800;count.textContent=text.length.toLocaleString()+' / 3,000';}sizeFeedPostInput();const submit=document.getElementById('feed-post-submit');if(submit)submit.disabled=!feedPostReady();updateFeedComposerHint();inferFeedTitle(text);}
 function useFeedPostPrompt(i){const input=document.getElementById('feed-post-text');input.placeholder=FEED_POST_PROMPTS[i];input.focus();}
 function cancelFeedPostEdit(){if(feedPostDraft.saving)return;feedComposerOpen=false;tagFieldInit('feed');feedPostDraft.text='';feedPostDraft.attachment=null;feedTitleSearch.manual=false;feedTitleSearch.seq++;feedPostDraft.id=null;feedPostDraft.requestId=null;renderFeedComposer();}
