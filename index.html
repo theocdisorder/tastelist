@@ -21797,7 +21797,7 @@ function tagFieldClearInput(ns) {
   const el = document.getElementById(`tag-${ns}-results`); if (el) el.innerHTML = '';
   renderTagChips(ns);
 }
-function tagFieldRemove(ns, i) { tagState(ns).selected.splice(i, 1); renderTagChips(ns); }
+function tagFieldRemove(ns, i) { tagState(ns).selected.splice(i, 1); renderTagChips(ns); if (ns === 'feed') persistFeedDraft(); }
 // Final value; tags restored from older posts by username only get their account id looked up.
 async function tagFieldValue(ns) {
   const list = normalizeTags(tagState(ns).selected);
@@ -21934,6 +21934,20 @@ function friendlyPostDate(iso) {
 // Reuses the existing draft (feedPostDraft), title search (searchFeedTitles / selectFeedTitle /
 // clearFeedTitle), tag field ('feed'), date chip and publishFeedPost — the element ids are unchanged.
 let feedComposerOpen = false, feedDiscardConfirm = false;
+// Unposted drafts are kept in this browser, so a reload or a new version of the site doesn't lose them.
+function feedDraftKey(uid) { return 'tl_post_draft_' + uid; }
+function persistFeedDraft() {
+  try {
+    const d = feedPostDraft; if (!d?.userId || d.id) return;
+    if (!feedDraftHasContent()) { localStorage.removeItem(feedDraftKey(d.userId)); return; }
+    localStorage.setItem(feedDraftKey(d.userId), JSON.stringify({ text: d.text || '', attachment: d.attachment || null, spoiler: !!d.spoiler, private: !!d.private, date: d.date || null, tags: TAG_FIELDS.feed?.selected || [], at: Date.now() }));
+  } catch (_) {}
+}
+function savedFeedDraft(uid) {
+  try { const s = JSON.parse(localStorage.getItem(feedDraftKey(uid)) || 'null'); return s && Date.now() - (s.at || 0) < 60 * 864e5 ? s : null; } catch (_) { return null; }
+}
+addEventListener('pagehide', () => persistFeedDraft());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistFeedDraft(); });
 function feedDraftHasContent() { return !!(feedPostDraft.text?.trim() || feedPostDraft.attachment || (TAG_FIELDS.feed?.selected?.length || 0)); }
 function feedComposerHint() {
   if (feedPostDraft.saving) return '';
@@ -22748,7 +22762,8 @@ function editCiPost(id) {
 function renderFeedComposer(){
  const host=document.getElementById('feed-composer');if(!host)return;
  if(!currentUser){host.innerHTML='';feedComposerOpen=false;const m=document.getElementById('feed-composer-modal');if(m)m.hidden=true;document.body.classList.remove('fc-open');return;}
- if(feedPostDraft.userId!==currentUser.id){feedPostDraft={userId:currentUser.id,text:'',id:null,saving:false,requestId:null};tagFieldInit('feed');}
+ if(feedPostDraft.userId!==currentUser.id){const sv=savedFeedDraft(currentUser.id);feedPostDraft={userId:currentUser.id,text:sv?.text||'',id:null,saving:false,requestId:null,attachment:sv?.attachment||null,spoiler:!!sv?.spoiler,private:!!sv?.private,date:sv?.date||null};tagFieldInit('feed',sv?.tags||[]);}
+ persistFeedDraft();
  // Collapsed entry on the Feed
  const draft=feedDraftHasContent(), p=feedPostDraft.attachment;
  const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'What are you into lately?';
@@ -22807,7 +22822,7 @@ function discardFeedDraft() {
   feedDiscardConfirm = false; feedComposerOpen = false; renderFeedComposer();
 }
 function sizeFeedPostInput(){const input=document.getElementById('feed-post-text');if(!input)return;input.style.height='auto';const cap=parseFloat(getComputedStyle(input).maxHeight)||280,sh=input.scrollHeight;input.style.height=Math.min(cap,Math.max(110,sh))+'px';input.style.overflowY=sh>cap+1?'auto':'hidden';}
-function updateFeedPostDraft(text){feedPostDraft.text=text;const count=document.getElementById('feed-post-count');if(count){count.hidden=text.length<2800;count.textContent=text.length.toLocaleString()+' / 3,000';}sizeFeedPostInput();const submit=document.getElementById('feed-post-submit');if(submit)submit.disabled=!feedPostReady();updateFeedComposerHint();inferFeedTitle(text);}
+function updateFeedPostDraft(text){feedPostDraft.text=text;persistFeedDraft();const count=document.getElementById('feed-post-count');if(count){count.hidden=text.length<2800;count.textContent=text.length.toLocaleString()+' / 3,000';}sizeFeedPostInput();const submit=document.getElementById('feed-post-submit');if(submit)submit.disabled=!feedPostReady();updateFeedComposerHint();inferFeedTitle(text);}
 function useFeedPostPrompt(i){const input=document.getElementById('feed-post-text');input.placeholder=FEED_POST_PROMPTS[i];input.focus();}
 function cancelFeedPostEdit(){if(feedPostDraft.saving)return;feedComposerOpen=false;tagFieldInit('feed');feedPostDraft.text='';feedPostDraft.attachment=null;feedTitleSearch.manual=false;feedTitleSearch.seq++;feedPostDraft.id=null;feedPostDraft.requestId=null;renderFeedComposer();}
 async function publishFeedPost(){
