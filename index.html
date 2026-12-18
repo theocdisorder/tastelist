@@ -4155,6 +4155,16 @@ dialog.ep-sheet::backdrop { background: rgba(0,0,0,.6); }
 #people-search-results .hs-note { padding: 12px 14px; font-size: 12.5px; color: var(--faint); }
 #people-search-results .hs-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 #people-search-results .hs-row:last-child { border-bottom: 0; }
+#people-search-results .hs-cat-row { cursor: default; }
+#people-search-results .hs-cat-row .hs-text { flex: 1; }
+#people-search-results .hs-cat-row .fc-thumb { flex-shrink: 0; }
+.hs-add { display: flex; gap: 2px; flex-shrink: 0; }
+.hs-add-btn { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.hs-add-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.hs-add-btn:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.hs-add-btn.is-done { color: #c9b2ff; }
+.hs-add-btn.is-done svg { fill: currentColor; }
+.hs-add-btn:disabled { opacity: .5; }
 #people-search-results .hs-row:hover, #people-search-results .hs-row:focus-visible { background: var(--surface3); outline: none; }
 .hs-art { position: relative; flex-shrink: 0; width: 30px; height: 42px; border-radius: 6px; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; }
 .hs-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -8321,14 +8331,16 @@ async function runPeopleSearch(q) {
   const ql = q.toLowerCase(), rank = g => { const l = g.label.toLowerCase(); return l === ql ? 0 : l.startsWith(ql) ? 1 : 2; };
   titles.sort((a, b) => rank(a) - rank(b) || (b.rows.length + titleFans(b).length) - (a.rows.length + titleFans(a).length));
   renderPeopleSearchResults(people || [], q, titles.slice(0, 5));
+  searchHeaderCatalog(q, seq);
 }
 
 function renderPeopleSearchResults(people, q, titles = []) {
   const resultsEl = document.getElementById('people-search-results');
   if (!resultsEl) return;
   titleSearchGroups.clear();
+  const catalogSlot = `<div id="hs-catalog"><div class="hs-head">Everything</div><div class="hs-note">Searching movies, TV, books, music and podcasts…</div></div>`;
   if (!people.length && !titles.length) {
-    resultsEl.innerHTML = `<div class="hs-note">Nothing on TasteList matches “${esc(q)}” yet.</div>`;
+    resultsEl.innerHTML = `<div class="hs-note">Nothing on TasteList matches “${esc(q)}” yet.</div>` + catalogSlot;
     return;
   }
   const titleHtml = titles.map((g, i) => {
@@ -8350,8 +8362,64 @@ function renderPeopleSearchResults(people, q, titles = []) {
       <span class="hs-text"><span class="hs-name">${esc(name)}${p.is_public === false ? ' 🔒' : ''}</span><span class="hs-sub">@${esc(p.username)}</span></span>
     </button>`;
   }).join('');
-  resultsEl.innerHTML = (titles.length ? `<div class="hs-head">Titles</div>${titleHtml}` : '')
-    + (people.length ? `<div class="hs-head">People</div>${peopleHtml}` : '');
+  resultsEl.innerHTML = (titles.length ? `<div class="hs-head">On TasteList</div>${titleHtml}` : '')
+    + (people.length ? `<div class="hs-head">People</div>${peopleHtml}` : '')
+    + catalogSlot;
+}
+
+// ── Header search, "Everything": the same catalogs as Add to Favorites (movies, TV, books, music,
+// podcasts), each result with quick ＋ Favorites and ＋ What's Next. Saving works like "Save from other apps".
+let headerCatalog = [];
+const HC_KINDS = ['movie', 'tv', 'book', 'artist', 'album', 'song', 'podcast', 'episode'];
+const HC_FAV_TAB = { artist: 'music', album: 'albums', song: 'music', movie: 'movies', tv: 'tv', book: 'books', podcast: 'podcasts', episode: 'podcasts' };
+async function searchHeaderCatalog(q, seq) {
+  let rows = [];
+  try {
+    const settled = await Promise.allSettled(HC_KINDS.map(k => onboardingAutocompleteProvider(k, q)));
+    rows = tidyCatalogResults(settled.flatMap(r => r.status === 'fulfilled' ? r.value : []).sort(catalogCompare(q)))
+      .filter(p => HC_FAV_TAB[p.kind]);
+  } catch (_) {}
+  if (seq !== peopleSearchSeq) return;
+  // A mix: the best match first, then no more than 3 of any one type, 8 in all.
+  const per = {}; headerCatalog = rows.filter(p => (per[p.kind] = (per[p.kind] || 0) + 1) <= 3).slice(0, 8);
+  const slot = document.getElementById('hs-catalog'); if (!slot) return;
+  if (!headerCatalog.length) { slot.innerHTML = `<div class="hs-head">Everything</div><div class="hs-note">No matches in the catalogs either.</div>`; return; }
+  slot.innerHTML = `<div class="hs-head">Everything</div>` + headerCatalog.map((p, i) => `
+    <div class="hs-row hs-cat-row">
+      ${feedThumbHtml(p)}
+      <span class="hs-text"><span class="hs-name">${esc(p.title)}</span><span class="hs-sub">${esc(feedResultMeta(p))}</span></span>
+      <span class="hs-add">
+        <button type="button" class="hs-add-btn" onclick="headerCatalogAdd(${i},'favorite',this)" aria-label="Add ${esc(p.title)} to Favorites" title="Add to Favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.4-9.1C1 7.6 3.3 4 6.9 4c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.6 0 5.9 3.6 4.3 7.4-1.9 4.5-9.4 9.1-9.4 9.1z"/></svg></button>
+        <button type="button" class="hs-add-btn" onclick="headerCatalogAdd(${i},'next',this)" aria-label="Add ${esc(p.title)} to What’s Next" title="Add to What’s Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
+      </span>
+    </div>`).join('');
+}
+async function headerCatalogAdd(i, dest, btn) {
+  let p = headerCatalog[i]; if (!p) return;
+  if (!currentUser || !sb) { promptJoinTasteList('Join TasteList to save this to your list.'); return; }
+  if (btn.classList.contains('is-done')) return;
+  const uid = currentUser.id;
+  if (isTvForSeason(p)) { const s = await withSeason(p, 'title'); if (!s) return; p = headerCatalog[i] = s; }
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  try {
+    if (!(await requireFreshSession()) || currentUser?.id !== uid) throw Error('Please sign in again.');
+    if (dest === 'favorite') {
+      const tab = HC_FAV_TAB[p.kind];
+      await saveOnboardingItem({ ...p, category: p.kind === 'song' ? 'Favorite Songs' : pickerDefaultList(tab) }, uid);
+    } else {
+      const type = wnRecType(p.kind);
+      const check = await sb.from('friend_recs').select('id,title').eq('user_id', uid).eq('type', type); if (check.error) throw check.error;
+      if (!check.data.some(x => x.title.trim().toLowerCase() === p.title.trim().toLowerCase())) {
+        const r = await sb.from('friend_recs').insert({ user_id: uid, title: p.title, type, art_url: onboardingArt(p) || null, tmdb_id: /^\d+$/.test(String(p.id || '')) && ['movie', 'tv'].includes(p.kind) ? Number(p.id) : null, recommenders: [], sort_order: check.data.length });
+        if (r.error) throw r.error;
+      }
+      loadFriendRecsFromSupabase(uid).catch(() => {});
+    }
+    btn.classList.add('is-done'); btn.setAttribute('aria-label', `${p.title} added to ${dest === 'favorite' ? 'Favorites' : 'What’s Next'}`);
+    showToast(`Added ${p.title} to ${dest === 'favorite' ? 'your Favorites' : 'your What’s Next'}.`);
+    if (viewedProfile?.id === uid) loadViewedProfileData().catch(() => {});
+  } catch (e) { showToast('Couldn’t add it: ' + (e.message || 'please try again')); }
+  finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
 }
 
 // Everything people (that this viewer can see) have posted about one title, newest first.
@@ -8469,8 +8537,8 @@ function goToProfile(username) {
   window.location.href = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(username)}`;
 }
 
-// Close the results dropdown when clicking anywhere outside it
-document.addEventListener('click', (e) => {
+// Close the results dropdown when tapping anywhere outside it (pointerdown so iPhone taps count too)
+document.addEventListener('pointerdown', (e) => {
   const wrap = document.getElementById('people-search-wrap');
   if (wrap && !wrap.contains(e.target)) {
     const resultsEl = document.getElementById('people-search-results');
