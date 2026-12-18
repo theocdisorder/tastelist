@@ -2510,7 +2510,9 @@ html.opening-list #list-route-loader { display: flex; position: fixed; inset: 0;
 
 /* Comment notifications: the comment itself + a reply cue */
 .notif-comment { display: block; margin-top: 4px; padding: 6px 10px; border-left: 2px solid rgba(124,77,255,.6); background: rgba(255,255,255,.04); border-radius: 0 6px 6px 0; color: var(--text); font-size: 12.5px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
-.notif-reply { display: inline-block; margin-top: 6px; font-size: 11.5px; font-weight: 700; color: var(--accent, #7C4DFF); }
+/* The action ("See them →", "Add yours →", "Reply →") always sits on its own line under the message.
+   It used to be inline, so after a short message it ran straight into the text and off the edge. */
+.notif-reply { display: block; width: fit-content; margin-top: 6px; font-size: 11.5px; font-weight: 700; color: var(--accent, #7C4DFF); }
 
 /* Import: pick or name the destination list */
 .ti-dest-wrap { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
@@ -4475,6 +4477,18 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 .fy-actions-row .fy-no { background: transparent; color: var(--muted); border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); }
 .fy-actions-row .fy-no:hover { color: var(--text); background: rgba(255,255,255,.05); }
 .fy-section-note { color: var(--muted); font-size: 12px; font-weight: 500; margin-left: 8px; }
+/* Small, quiet ✓ / ✕ on the cover tiles: 24px dark-glass circles in the bottom-right corner. */
+.fy-actions:not(.fy-actions-row) { left: auto; right: 5px; bottom: 5px; gap: 4px; }
+.fy-actions:not(.fy-actions-row) button { width: 24px; height: 24px; background: rgba(12,12,16,.72); border: 1px solid rgba(255,255,255,.16); box-shadow: none; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.fy-actions:not(.fy-actions-row) button svg { width: 12px; height: 12px; stroke-width: 2.8; }
+.fy-actions:not(.fy-actions-row) .fy-yes { color: #d6c6ff; }
+.fy-actions:not(.fy-actions-row) .fy-no { color: rgba(255,255,255,.85); }
+.fy-actions:not(.fy-actions-row) button:hover { background: rgba(40,40,48,.9); }
+/* Phones: keep a 40px tap area but paint only the 24px circle inside it (same trick as other small icon buttons). */
+@media (pointer: coarse) {
+  .fy-actions:not(.fy-actions-row) { right: 0; bottom: 0; gap: 0; }
+  .fy-actions:not(.fy-actions-row) button { width: 40px !important; height: 40px !important; min-width: 40px; min-height: 40px; padding: 8px !important; background-clip: content-box; border-color: transparent; }
+}
 .fy-detail-reason { margin: 4px 0 0; color: var(--text); font-size: 14px; line-height: 1.45; }
 .fy-detail-credit { margin: 6px 0 0; font-size: 12.5px; }
 .fy-detail-actions .fy-actions-row { margin-top: 0; }
