@@ -4453,6 +4453,46 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 .recs-row::-webkit-scrollbar { display: none; }
 .recs-row .recs-thumb { flex: 0 0 auto; height: 132px; width: auto; }
 .recs-row .recs-portrait { width: 88px; } .recs-row .recs-square { width: 132px; } .recs-row .recs-landscape { width: 211px; }
+/* Suggested picks inside your own What's Next: dashed outline, "Suggested" tag, ✓ add / ✕ show another */
+.fy-thumb { outline: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent); outline-offset: 3px; }
+.recs-thumb-wrap.fy-thumb-wrap { margin: 0 4px; }
+.fy-badge { position: absolute; top: 5px; left: 5px; z-index: 2; padding: 2px 7px; border-radius: 999px; background: rgba(12,12,16,.8); color: #e6dcff; font-size: 9.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.5; pointer-events: none; }
+.fy-actions { position: absolute; left: 0; right: 0; bottom: 6px; z-index: 3; display: flex; justify-content: center; gap: 8px; }
+.fy-actions button { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+.fy-actions button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.fy-actions button:disabled { opacity: .55; cursor: default; }
+.fy-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.fy-yes { background: var(--accent); color: #fff; }
+.fy-no { background: rgba(20,20,24,.85); color: #f2f2f2; }
+.fy-no:hover { background: rgba(48,48,56,.92); }
+.fy-tile .sl-art { outline: 1.5px dashed color-mix(in srgb, var(--fy-c, #b99aff) 75%, transparent); outline-offset: 3px; }
+.fy-actions.fy-actions-row { position: static; justify-content: flex-start; margin-top: 8px; padding: 0 2px; }
+.fy-actions-row { gap: 10px; }
+.fy-actions-row button { width: 36px; height: 36px; box-shadow: none; }
+.fy-actions-row button svg { width: 17px; height: 17px; }
+.fy-actions-row .fy-no { background: transparent; color: var(--muted); border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); }
+.fy-actions-row .fy-no:hover { color: var(--text); background: rgba(255,255,255,.05); }
+.fy-section-note { color: var(--muted); font-size: 12px; font-weight: 500; margin-left: 8px; }
+.fy-detail-reason { margin: 4px 0 0; color: var(--text); font-size: 14px; line-height: 1.45; }
+.fy-detail-credit { margin: 6px 0 0; font-size: 12.5px; }
+.fy-detail-actions .fy-actions-row { margin-top: 0; }
+.fy-detail-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.fy-seen-link { border: 0; background: none; padding: 8px 2px; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.fy-seen-link:hover { color: var(--text); }
+.fy-seen-ask { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.fy-seen-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fy-seen-q { font-size: 14px; font-weight: 600; color: var(--text); }
+.fy-seen-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fy-seen-options button { height: 38px; padding: 0 10px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.fy-seen-yes { border: 0; background: var(--accent); color: #fff; }
+.fy-seen-no { border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); background: none; color: var(--text); }
+.fy-seen-no:hover { background: rgba(255,255,255,.05); }
+.fy-seen-back { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 2px; cursor: pointer; }
+.fy-seen-back:hover { color: var(--text); }
+.fy-seen-note { margin: 0; color: var(--muted); font-size: 12px; }
+.fy-seen-ask button:disabled { opacity: .55; cursor: default; }
+.fy-credit { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.fy-credit:hover { color: var(--text); }
 #friend-recs .recs-toolbar { order: 9; margin: 0; }
 .happening-empty { margin: 0; color: var(--muted); font-size: 13.5px; }
 /* What's New posts: one card surface */
@@ -5404,6 +5444,7 @@ function closeRecDetail() {
   const m = document.getElementById('rec-detail-modal');
   if (m) m.style.display = 'none';
   recDetailIdx = null;
+  if (typeof forYou !== 'undefined') forYou.detailId = null;
 }
 function renderRecDetail() {
   const r = FRIEND_RECOMMENDATIONS[recDetailIdx];
@@ -5551,6 +5592,7 @@ function renderRecsExpanded() {
   const friends = new Set(FRIEND_RECOMMENDATIONS.flatMap(r => recPeople(r).map(p => p.username || p.name))).size;
   const owner = viewedProfile ? (firstNameOnly(viewedProfile.display_name) || viewedProfile.username) : '';
   const editing = friendRecsEditMode && isOwnProfile;
+  const fyOn = !editing && fyOwnView();
   const sections = groups.map(g => {
     const tiles = g.items.map(r => {
       const idx = FRIEND_RECOMMENDATIONS.indexOf(r);
@@ -5570,11 +5612,19 @@ function renderRecsExpanded() {
           ${recFromTagHtml(r)}
       </div>`;
     }).join('');
+    const fy = fyOn ? fyTopFor(g.label) : null;
     return `<section class="sl-section">
       <div class="sl-section-head"><h3 style="color:${g.color};">${esc(g.label)}<span>${g.items.length}</span></h3></div>
-      <div class="sl-row${g.shape === 'landscape' ? ' sl-row-landscape' : ''}" role="list" data-next-group="${esc(g.label)}" id="recs-row-${esc(g.type)}">${tiles}</div>
+      <div class="sl-row${g.shape === 'landscape' ? ' sl-row-landscape' : ''}" role="list" data-next-group="${esc(g.label)}" id="recs-row-${esc(g.type)}">${tiles}${fy ? fyTileHtml(fy) : ''}</div>
     </section>`;
-  }).join('');
+  }).join('') + (fyOn ? FY_GROUPS.filter(fg => !groups.some(g => g.label === fg.label)).map(fg => {
+    const fy = fyTopFor(fg.label); if (!fy) return '';
+    const color = (MEDIA_ICONS[fg.type] || MEDIA_ICONS.music).color;
+    return `<section class="sl-section">
+      <div class="sl-section-head"><h3 style="color:${color};">${esc(fg.label)}<span class="fy-section-note">Suggested</span></h3></div>
+      <div class="sl-row" role="list">${fyTileHtml(fy)}</div>
+    </section>`;
+  }).join('') : '');
   el.innerHTML = `
     <header class="sl-hero" style="min-height:0;padding-bottom:22px;">
       <div class="sl-topbar">
@@ -5587,7 +5637,7 @@ function renderRecsExpanded() {
       <p class="sl-desc" style="margin-bottom:6px;">Things ${isOwnProfile ? 'I want' : esc(owner || 'they') + ' wants'} to check out</p>
       <div class="sl-byline-meta">${total} item${total === 1 ? '' : 's'}${friends ? ` <span style="opacity:.5;margin:0 4px;">•</span> recommended by ${friends} friend${friends === 1 ? '' : 's'}` : ''}</div>
     </header>
-    ${total ? `${editing ? '<p class="sl-reorder-hint">Drag items to reorder them within a section.</p>' : ''}<div class="sl-sections">${sections}</div>` : `<p style="color:var(--muted);">Nothing here yet.</p>`}`;
+    ${total || sections ? `${editing ? '<p class="sl-reorder-hint">Drag items to reorder them within a section.</p>' : ''}<div class="sl-sections">${sections}</div>` : `<p style="color:var(--muted);">Nothing here yet.</p>`}`;
   if (editing) el.querySelectorAll('[data-next-group]').forEach(row => makeSortable(row, 'next', { group: row.dataset.nextGroup }));
 }
 
@@ -24210,6 +24260,241 @@ async function dismissRecSuggestion(id, btn) {
   recInbox.items = recInbox.items.filter(x => x.id !== id);
   renderFriendRecs();
 }
+// ── Suggested picks ("For you") inside your own What's Next ──
+// The recommendations edge function keeps a queue of picks per category. One shows in each What's Next
+// list; ✓ adds it (accept_for_you_rec), ✕ marks it "not for me" and shows the next one. Both answers
+// are saved on the pick, and the engine reweights future picks from them.
+var forYou = { uid: null, items: [], loading: false, lastRefill: 0, detailId: null, seenAsk: null };
+const FY_TYPE = { movie: 'film', tv: 'tv', book: 'book', author: 'book', artist: 'artist', album: 'album' };
+const FY_GROUPS = [
+  { label: 'Movies', type: 'film', shape: 'portrait' }, { label: 'TV Shows', type: 'tv', shape: 'portrait' },
+  { label: 'Books', type: 'book', shape: 'portrait' }, { label: 'Music', type: 'artist', shape: 'square' },
+];
+const fyType = p => FY_TYPE[p?.kind] || null;
+const fyGroupLabel = p => ({ film: 'Movies', tv: 'TV Shows', book: 'Books', artist: 'Music', album: 'Music' })[fyType(p)] || null;
+const fyColor = p => (MEDIA_ICONS[fyType(p)] || MEDIA_ICONS.music || {}).color || '#b99aff';
+const fyShape = p => (fyType(p) === 'artist' || fyType(p) === 'album') ? 'square' : 'portrait';
+function fyOnWhatsNext(p) {
+  const t = fyType(p), n = tasteNorm(String(p.title || '').replace(/\s+series$/i, ''));
+  return FRIEND_RECOMMENDATIONS.some(r => r.type === t && tasteNorm(r.title) === n);
+}
+function fyOwnView() { return !!currentUser && isOwnProfile && viewedProfile?.id === currentUser.id && !friendRecsEditMode; }
+function fyTopFor(label) { return forYou.items.find(p => fyGroupLabel(p) === label) || null; }
+// The collapsed strip shows the best pick from each of the first two categories that have one.
+function fyStripPicks() {
+  const seen = new Set(), out = [];
+  for (const p of forYou.items) { const g = fyGroupLabel(p); if (g && !seen.has(g)) { seen.add(g); out.push(p); } if (out.length === 2) break; }
+  return out;
+}
+async function loadForYou(refresh = false) {
+  if (!sb || !currentUser || forYou.loading) return;
+  const uid = currentUser.id;
+  forYou.loading = true;
+  if (refresh) forYou.lastRefill = Date.now();
+  try {
+    const { data, error } = await sb.functions.invoke('recommendations', { body: refresh ? { refresh: true } : {} });
+    if (error || currentUser?.id !== uid) return;
+    const keepArt = new Map(forYou.items.map(p => [p.item_key, p.art]));
+    forYou.uid = uid;
+    forYou.items = (data?.picks || []).filter(p => fyType(p) && !fyOnWhatsNext(p)).map(p => ({ ...p, art: keepArt.get(p.item_key) || '' }));
+    if (isOwnProfile && viewedProfile?.id === uid) renderFriendRecs();
+    loadForYouArt();
+  } catch (_) { /* suggestions are optional; What's Next works without them */ }
+  finally { forYou.loading = false; }
+}
+// Ask for a fresh queue when a category runs out or few picks are left (the engine relearns from the latest ✓/✕).
+function fyTopUp() {
+  const live = new Set(forYou.items.map(fyGroupLabel));
+  const low = forYou.items.length < 6 || FY_GROUPS.some(g => !live.has(g.label));
+  if (low && Date.now() - forYou.lastRefill > 90000) loadForYou(true);
+}
+// Cover art for the picks on screen (one per category), with the same lookups the rest of What's Next uses.
+async function loadForYouArt() {
+  const visible = FY_GROUPS.map(g => fyTopFor(g.label)).filter(Boolean);
+  for (const p of visible) {
+    if (p.art || p._artTried) continue;
+    p._artTried = true;
+    try {
+      const t = fyType(p);
+      if (t === 'film' || t === 'tv') {
+        let id = p.tmdb_id;
+        if (!id) {
+          const res = await tmdbFetch(`/search/${t === 'tv' ? 'tv' : 'movie'}?query=${encodeURIComponent(p.title)}&page=1`);
+          const d = await res.json();
+          const hit = (d.results || []).find(x => !p.year || String(x.release_date || x.first_air_date || '').startsWith(p.year)) || d.results?.[0];
+          id = hit?.id;
+        }
+        const detail = id ? (t === 'tv' ? await fetchTVDetail(id) : await fetchMovieDetail(id)) : {};
+        if (detail?.poster) { p.art = `${TMDB_IMG}${detail.poster}`; p.tmdb_id = id; }
+      } else if (p.kind === 'author') {
+        p.art = (await lookupAuthorPhoto(p.title)) || '';
+      } else if (t === 'book') {
+        p.art = (await recommendationBookCover(String(p.title).replace(/\s+series$/i, ''), p.creator || '')) || (await wikiSummary(p.title, 'book'))?.art || '';
+      } else if (t === 'artist') {
+        const a = await lookupArtistArt(p.title); p.art = a?.tilePhoto || a?.bandPhoto || '';
+      } else if (t === 'album') {
+        const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent([p.title, p.creator].filter(Boolean).join(' '))}&media=music&entity=album&limit=1`);
+        const d = await r.json(); p.art = d.results?.[0]?.artworkUrl100?.replace('100x100bb', '400x400bb') || '';
+      }
+      if (p.art && forYou.items.includes(p)) renderFriendRecs();
+    } catch (_) {}
+  }
+}
+// Last.fm's API terms ask for a credit and link wherever its data is shown.
+const fyFromLastFm = p => Array.isArray(p?.sources) && p.sources.includes('lastfm');
+const fyLastFmUrl = p => 'https://www.last.fm/music/' + encodeURIComponent(p.kind === 'album' && p.creator ? p.creator : p.title).replace(/%20/g, '+');
+function fyCreditHtml(p) {
+  return fyFromLastFm(p) ? `<a class="fy-credit" href="${esc(fyLastFmUrl(p))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">via Last.fm</a>` : '';
+}
+const FY_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const FY_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+function fyActionsHtml(p, row) {
+  const id = esc(jsStr(p.id));
+  return `<span class="fy-actions${row ? ' fy-actions-row' : ''}">
+    <button type="button" class="fy-yes" onclick="event.stopPropagation();acceptForYou('${id}',this)" aria-label="Add ${esc(p.title)} to What’s Next" title="Add to What’s Next">${FY_CHECK}</button>
+    <button type="button" class="fy-no" onclick="event.stopPropagation();dismissForYou('${id}',this)" aria-label="Not for me: ${esc(p.title)}. Show another suggestion" title="Not for me, show another">${FY_X}</button>
+  </span>`;
+}
+// Collapsed What's Next row: a cover-sized tile.
+function fyThumbHtml(p) {
+  const shape = fyShape(p), label = `Suggested for you: ${p.title}. Details`;
+  return `<span class="recs-thumb-wrap recs-${shape} fy-thumb-wrap">
+    <button type="button" class="recs-thumb recs-${shape} fy-thumb" style="--c:${fyColor(p)}" onclick="showForYouReason('${esc(jsStr(p.id))}')" aria-label="${esc(label)}" title="${esc(label)}">
+      ${p.art ? `<img src="${esc(p.art)}" alt="" loading="lazy" onerror="this.remove()" onload="if(this.naturalWidth<10)this.remove()">` : ''}
+      <span class="recs-thumb-title">${esc(p.title)}</span>
+      <span class="fy-badge">Suggested</span>
+    </button>
+    ${fyActionsHtml(p, false)}
+  </span>`;
+}
+// Expanded What's Next list: a full tile with the reason and labelled buttons.
+// Tapping a suggestion opens the same detail view as any What's Next item: cover, title, summary,
+// and here why it was suggested (plus the Last.fm credit for Last.fm picks) with ✓ / ✕.
+function fyTileHtml(p) {
+  const shape = fyShape(p), c = fyColor(p), id = esc(jsStr(p.id));
+  return `<div class="sl-tile sl-${shape} fy-tile" role="listitem" style="--fy-c:${c}" data-fy-id="${esc(p.id)}">
+    <div role="button" tabindex="0" class="recs-tile-hit" aria-label="${esc(p.title)}: details"
+      onclick="openForYouDetail('${id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openForYouDetail('${id}')}">
+      <div class="sl-art">
+        ${p.art ? `<img src="${esc(p.art)}" alt="" loading="lazy" onerror="this.remove()" onload="if(this.naturalWidth<10)this.remove()">` : `<div class="sl-art-empty" style="background:${c}1f;color:${c};">${esc(p.title)}</div>`}
+        <span class="fy-badge">Suggested</span>
+      </div>
+      <div class="sl-info"><div class="sl-info-text"><div class="sl-name">${esc(p.title)}</div></div></div>
+    </div>
+    ${fyActionsHtml(p, true)}
+  </div>`;
+}
+// Same shape as a What's Next item, so the shared summary lookup works for suggestions too.
+function fyAsRec(p) {
+  if (!p._rec) p._rec = { title: String(p.title).replace(/\s+series$/i, ''), type: fyType(p), tmdbId: p.tmdb_id || undefined, author: p.kind === 'book' ? (p.creator || '') : '' };
+  return p._rec;
+}
+function showForYouReason(id) { openForYouDetail(id); }
+function openForYouDetail(id) {
+  const p = forYou.items.find(x => x.id === id); if (!p) return;
+  recDetailIdx = null;                 // the shared modal is showing a suggestion, not a What's Next item
+  forYou.detailId = id;
+  forYou.seenAsk = null;
+  renderForYouDetail();
+  document.getElementById('rec-detail-modal').style.display = 'flex';
+  fillForYouSummary(id);
+}
+function renderForYouDetail() {
+  const p = forYou.items.find(x => x.id === forYou.detailId);
+  const el = document.getElementById('rec-detail-body');
+  if (!p || !el) return;
+  const c = fyColor(p), r = fyAsRec(p), label = fyGroupLabel(p) || '';
+  const creator = p.creator && p.kind !== 'artist' && p.kind !== 'author' ? p.creator : '';
+  const sum = r.summary;
+  el.innerHTML = `
+    <div class="rec-detail-head">
+      <div class="rec-detail-art-wrap wn-cover">
+        <div class="rec-detail-art recs-${fyShape(p)}" style="--c:${c}">
+          ${p.art ? `<img src="${esc(p.art)}" alt="" onerror="this.remove()" onload="if(this.naturalWidth<10)this.remove()">` : `<span>${esc(p.title)}</span>`}
+        </div>
+      </div>
+      <div style="min-width:0;">
+        <div class="rec-detail-kind" style="color:${c}">${esc(label)} · Suggested for you</div>
+        <h2 id="rec-detail-title" class="rec-detail-title">${esc(p.title)}</h2>
+        ${creator || p.year ? `<p class="rec-detail-note">${esc([creator, p.year].filter(Boolean).join(' · '))}</p>` : ''}
+      </div>
+    </div>
+    <div id="rec-detail-summary" class="rec-detail-summary${sum ? '' : ' is-loading'}" aria-live="polite">${sum
+      ? `<p>${esc(shortSummary(sum.text))}</p>${sum.url ? `<a href="${esc(sum.url)}" target="_blank" rel="noopener">From ${esc(sum.source)} ↗</a>` : `<span>From ${esc(sum.source)}</span>`}`
+      : (sum === false ? '<p class="rec-detail-empty">No summary found for this one.</p>' : '<p>Loading summary…</p>')}</div>
+    ${p.reason || fyFromLastFm(p) ? `<div class="rec-detail-section">
+      <div class="rec-detail-label">Why it’s suggested</div>
+      ${p.reason ? `<p class="fy-detail-reason">${esc(p.reason)}</p>` : ''}
+      ${fyFromLastFm(p) ? `<p class="fy-detail-credit">${fyCreditHtml(p)}</p>` : ''}
+    </div>` : ''}
+    <div class="rec-detail-actions fy-detail-actions">${forYou.seenAsk === p.id
+      ? `<div class="fy-seen-ask" role="group" aria-labelledby="fy-seen-q">
+          <div class="fy-seen-head"><span class="fy-seen-q" id="fy-seen-q">Did you like it?</span>
+            <button type="button" class="fy-seen-back" onclick="forYou.seenAsk=null;renderForYouDetail()">Cancel</button></div>
+          <div class="fy-seen-options">
+            <button type="button" class="fy-seen-yes" onclick="markForYouSeen('${esc(jsStr(p.id))}','loved',this)" aria-describedby="fy-seen-note">Loved it</button>
+            <button type="button" class="fy-seen-no" onclick="markForYouSeen('${esc(jsStr(p.id))}','liked',this)">Liked it</button>
+            <button type="button" class="fy-seen-no" onclick="markForYouSeen('${esc(jsStr(p.id))}','no',this)">Not really</button>
+          </div>
+          <p class="fy-seen-note" id="fy-seen-note">Loved it also adds it to your Favorites.</p>
+        </div>`
+      : `${fyActionsHtml(p, true)}<button type="button" class="fy-seen-link" onclick="forYou.seenAsk='${esc(jsStr(p.id))}';renderForYouDetail()">Already ${fySeenWord(p)} it</button>`}</div>`;
+}
+// "Already watched/read/heard it": answered, so it leaves the suggestions without going on What's Next.
+// Loved it / liked it (status 'known') teach the engine like a ✓; not really (status 'not_for_me') like a ✕.
+// Loved it also opens the app's own "Add to Favorites" search, filled in with the pick, so it's saved
+// exactly like any favorite (right list, real catalog details and artwork).
+function fySeenWord(p) { const w = completionWord(fyType(p)); return w === 'listened' ? 'heard' : w; }
+const FY_PICKER_TAB = { movie: 'movies', tv: 'tv', book: 'books', author: 'books', artist: 'music', album: 'music' };
+async function markForYouSeen(id, answer, btn) {
+  const p = forYou.items.find(x => x.id === id); if (!p || !currentUser) return;
+  btn.disabled = true;
+  const liked = answer === 'loved' || answer === 'liked';
+  const { error } = await sb.from('for_you_recs').update({ status: liked ? 'known' : 'not_for_me' }).eq('id', id).eq('user_id', currentUser.id);
+  if (error) { btn.disabled = false; showToast('Couldn’t save that. Please try again.'); return; }
+  forYou.items = forYou.items.filter(x => x.id !== id);
+  forYou.seenAsk = null;
+  if (forYou.detailId === id) closeRecDetail();
+  renderFriendRecs(); loadForYouArt(); fyTopUp();
+  if (answer === 'loved' && FY_PICKER_TAB[p.kind]) {
+    const query = String(p.title).replace(/\s+series$/i, '') + (p.kind === 'album' && p.creator ? ' ' + p.creator : '');
+    openUnifiedPicker(FY_PICKER_TAB[p.kind], null, { context: 'favorite', kind: p.kind });
+    const box = document.getElementById('music-picker-query');
+    if (box) { box.value = query; queueFlexibleMusic(query); }
+    return;
+  }
+  showToast(liked ? `Got it. More like ${p.title} coming up.` : `Got it. Fewer like ${p.title}.`);
+}
+async function fillForYouSummary(id) {
+  const p = forYou.items.find(x => x.id === id); if (!p) return;
+  const r = fyAsRec(p);
+  if (r.summary !== undefined && r.summary !== null) return;
+  await getRecSummary(r);
+  if (forYou.detailId === id && document.getElementById('rec-detail-modal')?.style.display === 'flex') renderForYouDetail();
+}
+async function acceptForYou(id, btn) {
+  const p = forYou.items.find(x => x.id === id); if (!p || !currentUser) return;
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  try {
+    if (!(await requireFreshSession())) throw Error('Please sign in again.');
+    const { data, error } = await sb.rpc('accept_for_you_rec', { p_id: id, p_art: p.art || null });
+    if (error) throw error;
+    forYou.items = forYou.items.filter(x => x.id !== id);
+    if (forYou.detailId === id) closeRecDetail();
+    showToast(data === 'already' ? `${p.title} is already on your What’s Next.` : `Added ${p.title} to your What’s Next.`);
+    await loadFriendRecsFromSupabase(currentUser.id);
+    renderFriendRecs(); loadForYouArt(); fyTopUp();
+  } catch (e) { btn.disabled = false; btn.removeAttribute('aria-busy'); showToast('Couldn’t add it: ' + (e.message || 'please try again')); }
+}
+async function dismissForYou(id, btn) {
+  const p = forYou.items.find(x => x.id === id); if (!p || !currentUser) return;
+  btn.disabled = true;
+  const { error } = await sb.from('for_you_recs').update({ status: 'not_for_me' }).eq('id', id).eq('user_id', currentUser.id);
+  if (error) { btn.disabled = false; showToast('Couldn’t remove it. Please try again.'); return; }
+  forYou.items = forYou.items.filter(x => x.id !== id);
+  if (forYou.detailId === id) closeRecDetail();
+  renderFriendRecs(); loadForYouArt(); fyTopUp();
+}
 async function openRecInbox() {
   closeNotificationsDropdown();
   await goToMyProfileView();
@@ -24226,14 +24511,16 @@ function renderFriendRecs() {
   // Always available to the owner — adding a recommendation shouldn't require finding Edit first.
   const own = !!currentUser && isOwnProfile && viewedProfile?.id === currentUser.id;
   if (own && (recInbox.uid !== currentUser.id)) { recInbox = { uid: currentUser.id, items: [] }; loadRecInbox(); }
+  if (own && forYou.uid !== currentUser.id) { forYou = { uid: currentUser.id, items: [], loading: false, lastRefill: 0, detailId: null, seenAsk: null }; loadForYou(); }
   const inbox = own ? recInboxHtml() : '';
+  const fyThumbs = own && fyOwnView() ? fyStripPicks().map(fyThumbHtml).join('') : '';
   const visitorCtl = '';
   const addBtnHtml = isOwnProfile ? `
     <button class="list-create-cta" onclick="openPasteRecommendations()" style="padding:9px 18px;font-size:12.5px;margin-bottom:14px;"><span class="list-create-plus" style="width:18px;height:18px;font-size:13px;">+</span>Add recommendation</button>` : '';
   if (!FRIEND_RECOMMENDATIONS.length) {
     const hc = document.getElementById('recs-head-controls');if(hc)hc.innerHTML=isOwnProfile ? whatsNextHeaderActions() : visitorCtl;
     syncNextUtility();
-    el.innerHTML=inbox+(inbox?'':compactProfileEmpty('next'));
+    el.innerHTML=inbox+(fyThumbs?`<div class="recs-row" aria-label="Suggested for you">${fyThumbs}</div>`:'')+(inbox||fyThumbs?'':compactProfileEmpty('next'));
     return;
   }
   const headCtl = document.getElementById('recs-head-controls');
@@ -24259,7 +24546,7 @@ function renderFriendRecs() {
         ${more ? `<span class="recs-thumb-more">+${extra}</span>` : ''}
       </button></span>`;
   }).join('');
-  const strip = `<div class="recs-row">${thumbs}</div>`;
+  const strip = `<div class="recs-row">${fyThumbs}${thumbs}</div>`;
   el.innerHTML = inbox + `
     <div class="recs-toolbar">
       <button type="button" class="ed-link" onclick="openRecsExpanded()">See all ${FRIEND_RECOMMENDATIONS.length}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
