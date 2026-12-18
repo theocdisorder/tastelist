@@ -6232,22 +6232,23 @@ function spoilerHtml(text,key,{br=true}={}){
  for(const m of s.matchAll(SPOILER_RE)){
   out+=fmt(s.slice(last,m.index));last=m.index+m[0].length;
   const k=`${key}#${i++}`,open=revealedSpoilers.has(k);
-  out+=open?`<span class="spoiler is-revealed">${fmt(m[1])}</span>`
-   :`<span class="spoiler" data-spoiler="${esc(k)}" role="button" tabindex="0" aria-label="Spoiler, tap to reveal" title="Spoiler — tap to reveal" onclick="revealSpoiler(event,this)" onkeydown="if(event.key==='Enter'||event.key===' ')revealSpoiler(event,this)"><span aria-hidden="true">${fmt(m[1])}</span></span>`;
+  out+=`<span class="post-spoiler-inline" data-spoiler="${esc(k)}">${open?'':`<button type="button" class="post-spoiler-button" aria-expanded="false" onclick="revealSpoiler(event,this.parentElement)">Show spoiler</button>`}<span class="post-spoiler-text"${open?'':' hidden'}>${fmt(m[1])}</span></span>`;
  }
  return out+fmt(s.slice(last));
 }
 function revealSpoiler(event,el){
- if(!el||el.classList.contains('is-revealed'))return;
+ if(!el)return;
  event.preventDefault();event.stopPropagation();
- revealedSpoilers.add(el.dataset.spoiler);el.classList.add('is-revealed');
- ['role','tabindex','aria-label','title'].forEach(a=>el.removeAttribute(a));el.firstElementChild?.removeAttribute('aria-hidden');
+ revealedSpoilers.add(el.dataset.spoiler);
+ el.querySelector(':scope > .post-spoiler-button')?.remove();
+ const content=el.querySelector(':scope > .post-spoiler-text');if(content)content.hidden=false;
 }
+
 function isSpoilerPost(row){return !!(row?.catalog_item?.spoiler||row?.catalogItem?.spoiler);}
 function spoilerPostWrap(id,label,html){
  if(!html)return html;
  const open=revealedSpoilers.has('post:'+id);
- return `<div class="spoiler-post${open?'':' is-hidden'}" data-spoiler-post="${esc(String(id))}">${open?'':`<button type="button" class="spoiler-cover" onclick="event.stopPropagation();revealSpoilerPost(this.closest('[data-spoiler-post]').dataset.spoilerPost)"><span class="spoiler-cover-tag">Spoilers</span><span class="spoiler-cover-text">${label?`${esc(label)} · `:''}Tap to show</span></button>`}<div class="spoiler-post-content"${open?'':' hidden'}>${html}</div></div>`;
+ return `<div class="spoiler-post${open?'':' is-hidden'}" data-spoiler-post="${esc(String(id))}">${open?'':`<button type="button" class="spoiler-cover" onclick="event.stopPropagation();revealSpoilerPost(this.closest('[data-spoiler-post]').dataset.spoilerPost)">Show spoiler</button>`}<div class="spoiler-post-content"${open?'':' hidden'}>${html}</div></div>`;
 }
 function revealSpoilerPost(id){
  id=String(id);revealedSpoilers.add('post:'+id);
@@ -6255,6 +6256,7 @@ function revealSpoilerPost(id){
   if(w.dataset.spoilerPost!==id)return;
   w.classList.remove('is-hidden');w.querySelector(':scope > .spoiler-cover')?.remove();
   const c=w.querySelector(':scope > .spoiler-post-content');if(c)c.hidden=false;
+  requestAnimationFrame(clampProfileNotes);
  });
 }
 // Composer: wrap the selected words in ||…|| (or insert a placeholder to type over).
@@ -10731,7 +10733,7 @@ function customListGridInnerHtml(tab, cat, items) {
       ${removeBtn}
       <div class="tile-img-wrap" style="aspect-ratio:2/3;position:relative;">
         ${art}${favTileWn(tab, item)}
-        <span class="tile-rank">${i + 1}</span>
+        
       </div>
       <div class="tile-label">
         <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(item.title)}</div>${favoriteFriendTagsHtml(item)}
@@ -11538,7 +11540,7 @@ function musicGridInnerHtml(cat, items) {
           : a.tilePhoto
           ? `<img class="tile-img" id="tile-img-${a.id}" src="${esc(a.tilePhoto)}" alt="${esc(a.name)}" onerror="this.style.display='none';loadTileImgFallback('${a.id}')">`
           : `<div class="tile-placeholder" id="tile-ph-${a.id}" style="aspect-ratio:4/3;height:auto"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
       </div>
       <div class="tile-label">${a.videoId ? `${esc(a.name)}${a.videoChannel ? `<div class="tile-sub">${esc(a.videoChannel)}</div>` : ''}` : (esc(a.name) || `Artist ${i + 1}`)}</div>${favoriteFriendTagsHtml(a)}
     </div>`;
@@ -11638,7 +11640,7 @@ function albumGridInnerHtml(cat, items) {
         ${favTileWn('albums', a)}${a.tilePhoto
           ? `<img class="tile-img" src="${esc(a.tilePhoto)}" alt="${esc(a.name)}" onerror="this.style.display='none'">`
           : `<div class="tile-placeholder" style="position:absolute;inset:0;"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M16 8l-4 4-2-2-4 4"/></svg></div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
       </div>
       <div class="tile-label">
         <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.name)}</div>${favoriteFriendTagsHtml(a)}
@@ -16820,7 +16822,7 @@ function renderMovieGrid() {
         ${m.poster
           ? `<img class="tile-img" src="${TMDB_IMG}${m.poster}" alt="${esc(m.title)}" style="object-fit:contain;object-position:center;background:var(--card);" onerror="this.style.display='none'">`
           : `<div class="tile-placeholder" style="position:absolute;inset:0;font-size:12px;color:var(--faint);">No poster</div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
       </div>
       <div class="tile-label">
         <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.title)}</div>
@@ -17684,7 +17686,7 @@ function renderComedyGrid() {
         ${m.poster
           ? `<img class="tile-img" src="${TMDB_IMG}${m.poster}" alt="${esc(m.title)}" style="object-fit:contain;object-position:center;background:var(--card);">`
           : `<div class="tile-placeholder" style="aspect-ratio:2/3;height:auto;font-size:11px;color:var(--faint);">No poster</div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
         ${hasWhy ? `<span style="position:absolute;bottom:8px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px rgba(0,0,0,0.55);"></span>` : ''}
       </div>
       <div class="tile-label">
@@ -17891,7 +17893,7 @@ function makeStaticGrid(movies, idPrefix, gridId) {
         ${m.poster
           ? `<img class="tile-img" src="${TMDB_IMG}${m.poster}" alt="${esc(m.title)}" style="object-fit:contain;object-position:center;background:var(--card);">`
           : `<div class="tile-placeholder" style="aspect-ratio:2/3;height:auto;font-size:11px;color:var(--faint);">No poster</div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
         ${hasWhy ? `<span style="position:absolute;bottom:8px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px rgba(0,0,0,0.55);"></span>` : ''}
       </div>
       <div class="tile-label">
@@ -20310,7 +20312,7 @@ function commentEditFormHtml(c) {
       onkeydown="if(event.key==='Escape'){event.preventDefault();cancelEditComment('${cid}')}else if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();saveEditComment('${cid}')}">${esc(st.body)}</textarea>
     <div class="cmx-toolbar">
       <button type="button" class="cmx-tool cm-title-btn" onclick="openCommentTitleSheet('${esc(key)}')" aria-label="Add or change the title on this comment">${CMX_ICON_PLUS}<span>${COMMENT_ATTACH.has(key) ? 'Change title' : 'Title'}</span></button>
-      <button type="button" class="cmx-tool cmx-spoiler" aria-pressed="${/\|\|[\s\S]+?\|\|/.test(st.body) ? 'true' : 'false'}" onclick="markCommentSpoiler(document.getElementById('${esc(key)}'))">${CMX_ICON_EYEOFF}<span>Spoiler</span></button>
+      <button type="button" class="cmx-tool cmx-spoiler" aria-pressed="${/\|\|[\s\S]+?\|\|/.test(st.body) ? 'true' : 'false'}" onclick="markCommentSpoiler(document.getElementById('${esc(key)}'))">${CMX_ICON_EYEOFF}<span>Mark spoiler</span></button>
       <span class="cmx-end"><button type="button" class="cmx-cancel" onclick="cancelEditComment('${cid}')">Cancel</button>
       <button type="button" class="cmx-post cmx-save" onclick="saveEditComment('${cid}')">Save</button></span>
     </div></div>`;
@@ -20370,6 +20372,18 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); const b = menu.previousElementSibling; closeCommentMenus(); b?.focus(); }
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
 });
+
+// Comments remain fully readable; only explicitly marked spoilers collapse.
+function commentBodyHtml(c) {
+  let last=0, out='';
+  const text=String(c.body||'');
+  for (const m of text.matchAll(SPOILER_RE)) {
+    out+=linkifyText(text.slice(last,m.index));last=m.index+m[0].length;
+    out+=`<details class="cmx-spoiler-panel"><summary>Show spoiler</summary><div>${linkifyText(m[1])}</div></details>`;
+  }
+  out+=linkifyText(text.slice(last));
+  return `<div class="cmx-body">${out}</div>`;
+}
 function commentItemHtml(c, type, id) {
   const p = c.profile || { display_name: c.author };
   const name = c.profile?.username
@@ -20378,7 +20392,7 @@ function commentItemHtml(c, type, id) {
   const when = new Date(c.created_at);
   return `<li class="cmx-item">${profileAvatarHtml(p, 30)}<div class="cmx-main">
     <div class="cmx-meta">${name}<span class="cmx-time"${isNaN(when) ? '' : ` title="${esc(when.toLocaleString())}"`}>${esc(discussionCommentTime(c.created_at))}</span>${commentEditedHtml(c)}${commentMenuHtml(c, type, id)}</div>
-    ${COMMENT_EDITING.has(c.id) ? commentEditFormHtml(c) : `${c.body ? `<div class="cmx-body">${spoilerHtml(c.body, 'c:' + c.id)}</div>` : ''}${commentTitleCardHtml(c.attachment, c)}<div class="cmx-actions">${commentReactionHtml(c)}</div>`}
+    ${COMMENT_EDITING.has(c.id) ? commentEditFormHtml(c) : `${c.body ? commentBodyHtml(c) : ''}${commentTitleCardHtml(c.attachment, c)}<div class="cmx-actions">${commentReactionHtml(c)}</div>`}
   </div></li>`;
 }
 function commentComposerHtml(type, id, inputId) {
@@ -20388,8 +20402,8 @@ function commentComposerHtml(type, id, inputId) {
     ${commentAttachPreviewHtml(inputId)}
     <textarea rows="1" id="${inputId}" placeholder="Add a comment…" aria-label="Add a comment" oninput="commentComposerInput(this)" onfocus="commentComposerFocus(this)" onkeydown="commentKeydown(event,this,'${t}','${i}')"></textarea>
     <div class="cmx-toolbar">
-      <button type="button" class="cmx-tool cm-title-btn" onclick="openCommentTitleSheet('${inputId}')" title="Add a movie, show, book, song or podcast to your comment" aria-label="Add a title to your comment">${CMX_ICON_PLUS}<span>Title</span></button>
-      <button type="button" class="cmx-tool cmx-spoiler" aria-label="Spoiler" aria-pressed="false" onclick="markCommentSpoiler(document.getElementById('${inputId}'))" title="Select text to conceal, or mark your next words as a spoiler">${CMX_ICON_EYEOFF}<span>Spoiler</span></button>
+      <button type="button" class="cmx-tool cm-title-btn" onclick="openCommentTitleSheet('${inputId}')" title="Add a movie, show, book, song or podcast to your comment" aria-label="Add a title to your comment">${CMX_ICON_PLUS}<span>Attach title</span></button>
+      <button type="button" class="cmx-tool cmx-spoiler" aria-label="Spoiler" aria-pressed="false" onclick="markCommentSpoiler(document.getElementById('${inputId}'))" title="Select text to conceal, or mark your next words as a spoiler">${CMX_ICON_EYEOFF}<span>Mark spoiler</span></button>
       <span class="cmx-end"><button type="button" class="cmx-post" ${ready ? '' : 'disabled'} onclick="submitComment('${t}','${i}', document.getElementById('${inputId}'), () => refreshEngagementUI('${t}','${i}'))">Post</button></span>
     </div></div></div>`;
 }
@@ -20398,12 +20412,14 @@ function commentComposerSync(el) {
   const box = el?.closest('.cmx-composer'); if (!box) return;
   const post = box.querySelector('.cmx-post'), sp = box.querySelector('.cmx-spoiler');
   const key = commentAttachKey(el.id), has = !!el.value.trim() || COMMENT_ATTACH.has(key);
+  if(has)box.classList.add('is-expanded');
   if (post && !post.classList.contains('cmx-save')) post.disabled = !has;
   if (sp) sp.setAttribute('aria-pressed', /\|\|[\s\S]+?\|\|/.test(el.value) ? 'true' : 'false');
 }
 function commentComposerInput(el) { resizeCommentInput(el); commentComposerSync(el); }
 // On phones, keep the box and its Post button above the keyboard.
 function commentComposerFocus(el) {
+  el.closest('.cmx-composer')?.classList.add('is-expanded');
   if (!matchMedia('(hover:none),(pointer:coarse)').matches) return;
   setTimeout(() => { try { el.closest('.cmx-composer')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {} }, 320);
 }
@@ -20869,25 +20885,30 @@ function showFewerUpdates() {
   if (ctl && ctl.getBoundingClientRect().bottom < 80) ctl.scrollIntoView({ block: 'center' });
   ctl?.querySelector('button')?.focus({ preventScroll: true });
 }
-// About five lines of commentary, with an inline Read more / Read less. Text is never cut in the data.
+// Fold long reviews only at an existing paragraph boundary. Never clip a line.
 function clampProfileNotes() {
-  document.querySelectorAll('#profile-feed .activity-note, #profile-feed .activity-note-inline, #profile-feed .feed-text-post > .feed-post-body').forEach(el => {
-    if (el.dataset.clampDone || el.closest('.spoiler-post:not(.is-revealed)')) return;
-    el.dataset.clampDone = '1';
-    const card = el.closest('[data-post-id], .activity-card');
-    const key = card?.dataset.postId || card?.querySelector('[data-post-id]')?.dataset.postId || el.textContent.slice(0, 60);
-    const cs = getComputedStyle(el), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.6, max = Math.round(lh * 5);
-    if (el.scrollHeight <= max + lh * 0.75) return;
-    const open = profileExpandedNotes.has(key);
-    el.classList.add('pf-clampable'); if (!open) { el.style.maxHeight = max + 'px'; el.classList.add('is-clamped'); }
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pf-readmore'; b.textContent = open ? 'Read less' : 'Read more'; b.setAttribute('aria-expanded', String(open));
-    b.onclick = e => {
-      e.stopPropagation();
-      if (el.classList.contains('is-clamped')) { el.style.maxHeight = ''; el.classList.remove('is-clamped'); profileExpandedNotes.add(key); b.textContent = 'Read less'; b.setAttribute('aria-expanded', 'true'); }
-      else { el.style.maxHeight = max + 'px'; el.classList.add('is-clamped'); profileExpandedNotes.delete(key); b.textContent = 'Read more'; b.setAttribute('aria-expanded', 'false'); if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); }
-    };
-    el.after(b);
+  document.querySelectorAll('#profile-feed .activity-note, #profile-feed .activity-note-inline, #profile-feed .feed-text-post > .feed-post-body, #public-feed-items .activity-note, #public-feed-items .activity-note-inline, #public-feed-items .feed-post-body').forEach(el => {
+    if(el.dataset.clampDone || el.closest('.cmx, .spoiler-post.is-hidden'))return;
+    el.dataset.clampDone='1';
+    const nodes=[...el.childNodes], total=(el.textContent||'').length;
+    if(total<850)return;
+    let length=0, boundary=-1;
+    for(let i=0;i<nodes.length;i++){
+      const node=nodes[i];
+      if(node.nodeType===1 && node.classList.contains('text-para-gap') && length>=300 && total-length>=180){boundary=i;break;}
+      length+=(node.textContent||'').length;
+    }
+    // A single paragraph remains intact, however long it is.
+    if(boundary<0)return;
+    const card=el.closest('[data-post-id], .activity-card');
+    const key=card?.dataset.postId || el.textContent;
+    const rest=document.createElement('span');rest.className='review-remainder';
+    nodes.slice(boundary).forEach(node=>rest.appendChild(node));el.appendChild(rest);
+    const button=document.createElement('button');button.type='button';button.className='pf-readmore';
+    const setOpen=open=>{rest.hidden=!open;button.textContent=open?'Show less':'Read full review';button.setAttribute('aria-expanded',String(open));};
+    setOpen(profileExpandedNotes.has(key));
+    button.onclick=e=>{e.stopPropagation();const open=rest.hidden;setOpen(open);if(open)profileExpandedNotes.add(key);else profileExpandedNotes.delete(key);};
+    el.after(button);
   });
 }
 let pfResizeTimer = null, pfLastWidth = window.innerWidth;
@@ -25807,7 +25828,7 @@ function renderTVGrid(moviesArr, idPrefix, gridId) {
         ${m.poster
           ? `<img class="tile-img" src="${TMDB_IMG}${m.poster}" alt="${esc(m.title)}" style="object-fit:contain;object-position:center;background:var(--card);">`
           : `<div class="tile-placeholder" style="aspect-ratio:2/3;height:auto;font-size:11px;color:var(--faint);">No poster</div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
         ${hasWhy ? `<span style="position:absolute;bottom:8px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px rgba(0,0,0,0.55);"></span>` : ''}
       </div>
       <div class="tile-label">
@@ -26262,7 +26283,7 @@ function renderBookGrid(dataArr, gridId) {
         ${b.cover
           ? `<img class="tile-img" src="${b.cover}" alt="${esc(b.title)}" style="object-fit:contain;object-position:center;background:var(--card);" onerror="handleBookCoverError('${gridId}', ${i})">`
           : `<div class="tile-placeholder" style="aspect-ratio:2/3;height:auto;font-size:11px;color:var(--faint);">No cover</div>`}
-        <span class="tile-rank">${i + 1}</span>
+        
         ${hasWhy ? `<span style="position:absolute;bottom:8px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px rgba(0,0,0,0.55);"></span>` : ''}
       </div>
       <div class="tile-label">
@@ -27904,5 +27925,74 @@ async function sharedInboxSave(){
 }
 
 </script>
+
+<style id="comments-refresh">
+.reaction-icon{display:inline-flex;align-items:center;justify-content:center}
+.reaction-icon svg{display:block;width:15px;height:15px;flex-shrink:0}
+.cmx-list{gap:24px!important}
+.cmx-item{gap:12px}
+.cmx-item > .cmx-main{padding-right:0!important}
+.cmx-item > .cmx-main > .cmx-meta{margin-right:0!important;gap:8px}
+.cmx-name{font-weight:650;font-size:14px}
+.cmx-time,.cmx-meta .cm-edited{color:#aaa6b0;font-size:12px}
+.cmx-body{font-size:14px;line-height:1.65;margin-top:5px;white-space:normal}
+
+.cmx-item > .cmx-main > .cmx-actions{position:static!important;inset:auto!important;width:auto;justify-content:flex-start;gap:16px;margin:7px 0 0;min-height:28px}
+.cmx-item > .cmx-main > .cmx-actions .reaction-badge-btn{flex-direction:row}
+.cmx-read-more,.cmx-reply{background:none;border:0;padding:5px 0;font:inherit;font-size:12px;font-weight:600;color:#cbb0f4;cursor:pointer}
+.cmx-reply{color:#aaa6b0}
+.cmx-read-more:hover,.cmx-reply:hover{color:var(--text);text-decoration:underline}
+.cmx-spoiler-panel{display:block;white-space:normal;margin:8px 0;border:1px solid #48434f;border-radius:10px;background:rgba(139,108,240,.06)}
+.cmx-spoiler-panel summary{cursor:pointer;padding:10px 12px;color:#d4c1f7;font-size:13px;font-weight:600}
+.cmx-spoiler-panel[open] summary{border-bottom:1px solid #48434f}
+.cmx-spoiler-panel > div{padding:10px 12px}
+.cmx-composer-row{position:sticky;bottom:0;z-index:5;background:var(--surface2,#202023);padding-bottom:10px;margin-bottom:0}
+.cmx-composer-row .cmx-composer:not(.is-expanded):not(:focus-within):not(:has(.cm-attach)) .cmx-toolbar{display:none}
+.cmx-composer-row .cmx-composer:not(.is-expanded):not(:focus-within) textarea[id]{padding-bottom:10px!important}
+.cmx-composer-row .cmx-composer.is-expanded textarea[id]{min-height:64px!important}
+.cmx-tool{font-size:12px}
+.cmx-read-more:focus-visible,.cmx-reply:focus-visible,.cmx-spoiler-panel summary:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px}
+@media(max-width:480px){.cmx-item{gap:9px}.cmx-list{gap:20px!important}.cmx-toolbar{flex-wrap:wrap}.cmx-tool{padding:0 5px;font-size:11px}}
+</style>
+
+
+<style id="comments-refined">
+/* Keep the conversation readable without clipping text or stretching lines across the page. */
+.cmx-list,.cmx-composer-row{max-width:760px}
+.cmx-list{gap:20px!important}
+.cmx-body{overflow:visible;max-height:none}
+.cmx-spoiler-panel{border:0;border-radius:0;background:none;margin:8px 0}
+.cmx-spoiler-panel summary{width:fit-content;max-width:100%;box-sizing:border-box;padding:6px 0;font-size:12px;font-weight:500}
+.cmx-spoiler-panel[open] summary{border:0}
+.cmx-spoiler-panel > div{padding:4px 0 4px 12px;border-left:2px solid #48434f}
+@media(max-width:480px){
+ .cmx-list{gap:18px!important}
+ .cmx-item{gap:8px}
+ .cmx-name{font-size:13.5px}
+ .cmx-body{font-size:14px;line-height:1.55}
+ .cmx-composer-row{gap:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+ .cmx-spoiler-panel summary{min-height:40px;display:flex;align-items:center}
+ .cmx-item > .cmx-main > .cmx-actions .reaction-badge-btn,
+ .cmx-item > .cmx-main > .cmx-actions .reaction-summary-btn{min-height:40px!important}
+}
+</style>
+<style id="post-spoiler-controls">
+.post-spoiler-button,.spoiler-post > .spoiler-cover{display:inline-flex;align-items:center;width:auto;min-height:36px;box-sizing:border-box;padding:6px 0;margin:0;border:0;border-radius:0;background:none;color:#cbb0f4;font:inherit;font-size:13px;font-weight:500;text-align:left;cursor:pointer}
+.post-spoiler-button:hover,.spoiler-post > .spoiler-cover:hover{color:var(--text);text-decoration:underline}
+.post-spoiler-button:focus-visible,.spoiler-post > .spoiler-cover:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px}
+/* Profile styling must never override the hidden state. */
+.post-spoiler-text[hidden],.spoiler-post .spoiler-post-content[hidden],#profile-feed .spoiler-post-content[hidden]{display:none!important}
+@media(max-width:480px){.post-spoiler-button,.spoiler-post > .spoiler-cover{min-height:44px}}
+</style>
+<style id="readable-reviews">
+.review-remainder[hidden]{display:none!important}
+#public-feed-items .pf-readmore{display:block;background:none;border:0;padding:6px 0;margin:2px 0 0;min-height:40px;color:#b69cff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.pf-readmore:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px}
+</style>
+<script>
+// Feed updates can be appended or refreshed independently of profile rendering.
+(()=>{let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;clampProfileNotes();});}).observe(document.body,{childList:true,subtree:true});clampProfileNotes();})();
+</script>
+
 </body>
 </html>
