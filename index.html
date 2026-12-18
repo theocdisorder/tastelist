@@ -4454,6 +4454,8 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 .recs-row .recs-thumb { flex: 0 0 auto; height: 132px; width: auto; }
 .recs-row .recs-portrait { width: 88px; } .recs-row .recs-square { width: 132px; } .recs-row .recs-landscape { width: 211px; }
 /* Suggested picks inside your own What's Next: dashed outline, "Suggested" tag, ✓ add / ✕ show another */
+.notif-close { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.notif-close:hover { color: var(--text); background: rgba(255,255,255,.06); }
 .fy-thumb { outline: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent); outline-offset: 3px; }
 .recs-thumb-wrap.fy-thumb-wrap { margin: 0 4px; }
 .fy-badge { position: absolute; top: 5px; left: 5px; z-index: 2; padding: 2px 7px; border-radius: 999px; background: rgba(12,12,16,.8); color: #e6dcff; font-size: 9.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.5; pointer-events: none; }
@@ -8182,7 +8184,7 @@ function toggleHeaderProfileMenu(force) {
   }
 }
 function closeHeaderProfileMenu() { toggleHeaderProfileMenu(false); }
-document.addEventListener('click', e => { const w = document.getElementById('hdr-profile'); if (w && !w.contains(e.target)) closeHeaderProfileMenu(); });
+document.addEventListener('pointerdown', e => { const w = document.getElementById('hdr-profile'); if (w && !w.contains(e.target)) closeHeaderProfileMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('hdr-profile-menu')?.hidden) { closeHeaderProfileMenu(); document.getElementById('hdr-profile-btn')?.focus(); } });
 // The header search icon just brings you to the existing search field.
 // Phones: the search field stays hidden until the search icon is tapped; then it opens, focused.
@@ -9418,9 +9420,12 @@ function toggleNotificationsDropdown() {
   if (notifDropdownOpen) loadNotifications();
 }
 
-document.addEventListener('click', (e) => {
+// pointerdown, not click: iPhone Safari doesn't send "click" for taps on plain page areas, so tapping
+// outside the panel never closed it there, and on phones the open panel covers the Feed / My Profile tabs.
+document.addEventListener('pointerdown', (e) => {
   if (notifDropdownOpen && !e.target.closest('#notif-dropdown') && !e.target.closest('#notif-bell-btn')) closeNotificationsDropdown();
 });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && notifDropdownOpen) closeNotificationsDropdown(); });
 
 async function loadNotifications() {
   const el = document.getElementById('notif-dropdown');
@@ -9587,7 +9592,7 @@ function renderNotificationsDropdown(rows) {
     return;
   }
   el.innerHTML = `
-    <div style="padding:12px 16px;font-size:12.5px;font-weight:700;color:var(--text);border-bottom:1px solid var(--border);">Notifications</div>
+    <div style="padding:6px 6px 6px 16px;font-size:12.5px;font-weight:700;color:var(--text);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">Notifications<button type="button" class="notif-close" onclick="closeNotificationsDropdown()" aria-label="Close notifications"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     ${rows.map(n => {
       const who = esc(firstNameOnly(n.profiles?.display_name) || n.profiles?.username || 'Someone');
       const uname = n.profiles?.username || '';
