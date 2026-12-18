@@ -9276,7 +9276,7 @@ async function resolveViewedProfile() {
   }
 
   if (currentUser) {
-    viewedProfile = { id: currentUser.id, username: currentProfile?.username, display_name: currentProfile?.display_name, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
+    viewedProfile = { id: currentUser.id, username: currentProfile?.username, display_name: currentProfile?.display_name, avatar_url: currentProfile?.avatar_url, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
     isOwnProfile = true;
   } else {
     viewedProfile = null;
@@ -12483,7 +12483,7 @@ let onboardingOwnProfileLoad = null;
 function ensureOnboardingOwnProfile() {
   if (!currentUser || viewedProfile?.id === currentUser.id) return;
   const userId = currentUser.id;
-  viewedProfile = { id: userId, username: currentProfile?.username, display_name: currentProfile?.display_name, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
+  viewedProfile = { id: userId, username: currentProfile?.username, display_name: currentProfile?.display_name, avatar_url: currentProfile?.avatar_url, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
   isOwnProfile = true;
   profileFavoritesLoaded = false;
   try { updateProfileHeaderAndBanner(); } catch (_) {}
@@ -16052,7 +16052,7 @@ window.addEventListener('popstate', () => { if (urlSyncReady) routeFromUrl(); })
 async function goToMyProfileView() {
   if (!currentUser) { openAuthModal('signin'); return; }
   if (!isOwnProfile || !viewedProfile || !profileFavoritesLoaded) {
-    viewedProfile = { id: currentUser.id, username: currentProfile?.username, display_name: currentProfile?.display_name, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
+    viewedProfile = { id: currentUser.id, username: currentProfile?.username, display_name: currentProfile?.display_name, avatar_url: currentProfile?.avatar_url, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
     isOwnProfile = true;
     switchTab('profile');   // a profile opens on What's New / Next
     await checkFollowStatus();
