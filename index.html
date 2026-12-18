@@ -13523,6 +13523,7 @@ async function initAuth() {
     const { data: { session } } = await sb.auth.getSession();
     currentUser = session?.user || null;
     await loadCurrentProfile();
+    try { ensureForYou(); } catch (_) {}   // start building suggestions now, so they're ready when What's Next opens
   } catch (e) {
     // Network/CORS failure (e.g. opening this file locally instead of the real deployed
     // domain) shouldn't be able to take down the rest of the page — fall back to "signed out"
@@ -13589,6 +13590,7 @@ async function initAuth() {
     profileFavoritesLoaded = false;
     clearTasteConstellation();
     await loadCurrentProfile();
+    try { ensureForYou(); } catch (_) {}
     await resolveViewedProfile();
     await resolveOnboardingProgress();
     await checkFollowStatus();
@@ -24373,21 +24375,41 @@ function fyStripPicks() {
   for (const p of forYou.items) { const g = fyGroupLabel(p); if (g && !seen.has(g)) { seen.add(g); out.push(p); } if (out.length === 2) break; }
   return out;
 }
-async function loadForYou(refresh = false) {
+// Starts loading suggestions once per signed-in account: at sign-in, or when What's Next first draws.
+function ensureForYou() {
+  if (!sb || !currentUser || forYou.uid === currentUser.id) return;
+  forYou = { uid: currentUser.id, items: [], loading: false, lastRefill: 0, detailId: null, seenAsk: null };
+  loadForYou();
+}
+// A first batch comes back in about a second marked "partial" (saved lookups and TasteList matches);
+// the full batch, with OpenAI's picks, is saved a few seconds later, so check back and swap it in.
+const FY_PARTIAL_CHECKS = [5000, 6000, 8000, 10000];
+async function loadForYou(refresh = false, check = 0) {
   if (!sb || !currentUser || forYou.loading) return;
   const uid = currentUser.id;
   forYou.loading = true;
   if (refresh) forYou.lastRefill = Date.now();
+  let again = false;
   try {
     const { data, error } = await sb.functions.invoke('recommendations', { body: refresh ? { refresh: true } : {} });
     if (error || currentUser?.id !== uid) return;
-    const keepArt = new Map(forYou.items.map(p => [p.item_key, p.art]));
-    forYou.uid = uid;
-    forYou.items = (data?.picks || []).filter(p => fyType(p) && !fyOnWhatsNext(p)).map(p => ({ ...p, art: keepArt.get(p.item_key) || '' }));
-    if (isOwnProfile && viewedProfile?.id === uid) renderFriendRecs();
-    loadForYouArt();
+    const picks = data?.picks || [];
+    // While checking back, keep what's on screen until the full batch (one with OpenAI's picks) is in.
+    const full = !check || picks.some(p => (p.sources || []).includes('openai'));
+    if (full || !forYou.items.length) {
+      const keepArt = new Map(forYou.items.map(p => [p.item_key, p.art]));
+      forYou.uid = uid;
+      forYou.items = picks.filter(p => fyType(p) && !fyOnWhatsNext(p)).map(p => ({ ...p, art: keepArt.get(p.item_key) || '' }));
+      if (isOwnProfile && viewedProfile?.id === uid) renderFriendRecs();
+      if (forYou.detailId && !forYou.items.some(p => p.id === forYou.detailId)) closeRecDetail();
+      loadForYouArt();
+    }
+    again = (data?.partial || (check && !full)) && check < FY_PARTIAL_CHECKS.length;
   } catch (_) { /* suggestions are optional; What's Next works without them */ }
-  finally { forYou.loading = false; }
+  finally {
+    forYou.loading = false;
+    if (again) setTimeout(() => { if (currentUser?.id === uid) loadForYou(false, check + 1); }, FY_PARTIAL_CHECKS[check]);
+  }
 }
 // Ask for a fresh queue when a category runs out or few picks are left (the engine relearns from the latest ✓/✕).
 function fyTopUp() {
@@ -24571,7 +24593,11 @@ async function acceptForYou(id, btn) {
     showToast(data === 'already' ? `${p.title} is already on your What’s Next.` : `Added ${p.title} to your What’s Next.`);
     await loadFriendRecsFromSupabase(currentUser.id);
     renderFriendRecs(); loadForYouArt(); fyTopUp();
-  } catch (e) { btn.disabled = false; btn.removeAttribute('aria-busy'); showToast('Couldn’t add it: ' + (e.message || 'please try again')); }
+  } catch (e) {
+    btn.disabled = false; btn.removeAttribute('aria-busy');
+    if (/not found/i.test(e.message || '')) { showToast('That suggestion was just updated. Here are the latest.'); forYou.uid = null; ensureForYou(); return; }
+    showToast('Couldn’t add it: ' + (e.message || 'please try again'));
+  }
 }
 async function dismissForYou(id, btn) {
   const p = forYou.items.find(x => x.id === id); if (!p || !currentUser) return;
@@ -24598,7 +24624,7 @@ function renderFriendRecs() {
   // Always available to the owner — adding a recommendation shouldn't require finding Edit first.
   const own = !!currentUser && isOwnProfile && viewedProfile?.id === currentUser.id;
   if (own && (recInbox.uid !== currentUser.id)) { recInbox = { uid: currentUser.id, items: [] }; loadRecInbox(); }
-  if (own && forYou.uid !== currentUser.id) { forYou = { uid: currentUser.id, items: [], loading: false, lastRefill: 0, detailId: null, seenAsk: null }; loadForYou(); }
+  if (own) ensureForYou();
   const inbox = own ? recInboxHtml() : '';
   const fyThumbs = own && fyOwnView() ? fyStripPicks().map(fyThumbHtml).join('') : '';
   const visitorCtl = '';
