@@ -8717,7 +8717,8 @@ async function invitePicksWithArt(info,max){
  const arts=await Promise.all(picks.map(invitePickArt));
  return picks.map((p,i)=>({...p,art:arts[i]})).filter(p=>p.art).slice(0,max);
 }
-function friendInviteMessage(){return 'I’ve been sharing my favorite books, shows, movies and music on TasteList. Come see mine and show me yours?';}
+let friendInviteCardFile=null, friendInviteRender=0;
+function friendInviteMessage(){return '';}
 function inviteFallbackImage(name){
  const join=name?`Join ${name} on TasteList`:'Join me on TasteList';
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><defs><radialGradient id="glow"><stop stop-color="#442676"/><stop offset="1" stop-color="#101012"/></radialGradient></defs><rect width="1200" height="630" fill="#101012"/><ellipse cx="1100" cy="600" rx="660" ry="500" fill="url(#glow)"/><image href="${esc(TL_LOGO_SRC)}" x="72" y="100" width="280" height="60"/><text x="72" y="280" fill="#F5EBDD" font-family="Georgia,serif" font-size="72">You are what</text><text x="72" y="365" fill="#F5EBDD" font-family="Georgia,serif" font-size="72">you love.</text><text x="72" y="455" fill="#C4A5FA" font-family="Arial,sans-serif" font-size="30">${esc(join)}</text><text x="72" y="510" fill="#A6A3AA" font-family="Arial,sans-serif" font-size="24">tastelist.app</text></svg>`;
@@ -8727,6 +8728,9 @@ function inviteFallbackImage(name){
 async function inviteFriendToTasteList(){
  if(!currentUser)return;
  const dlg=document.getElementById('friend-invite-dialog');if(!dlg)return;
+ const revision=++friendInviteRender, uid=currentUser.id;
+ friendInviteCardFile=null;
+ const shareButton=document.getElementById('fi-share');shareButton.disabled=true;
  const name=firstNameOnly(currentProfile?.display_name)||currentProfile?.username||'';
  document.getElementById('fi-preview-title').textContent=name?`Join ${name} on TasteList`:'Join me on TasteList';
  document.getElementById('fi-preview-img').src=inviteFallbackImage(name);
@@ -8742,15 +8746,30 @@ async function inviteFriendToTasteList(){
  document.getElementById('fi-fallback').hidden=!!navigator.share;
  dlg.showModal();
  try{
-  const url=await friendInviteLink();document.getElementById('fi-link').value=url;
-  refreshInviteCard().catch(()=>{});
+  const url=await friendInviteLink();
+  if(revision!==friendInviteRender||currentUser?.id!==uid)return;
+  document.getElementById('fi-link').value=url;
+  try{await setInviteCard(await drawInviteCard(name,[]),revision,uid);}catch(_){}
+  if(revision!==friendInviteRender||currentUser?.id!==uid)return;
+  shareButton.disabled=false;
+  refreshInviteCard(revision,uid).catch(()=>{});
  }catch(e){document.getElementById('fi-link').value='';document.getElementById('fi-status').textContent=e.message||'Could not create an invitation. Please try again.';}
 }
 async function friendInvitePrimary(){
  const url=document.getElementById('fi-link').value,msg=(document.getElementById('fi-message').value||'').trim();
  if(!/^https:/.test(url))return;
  if(navigator.share){
-  try{await navigator.share({text:msg,url});logInviteEvent(friendInviteState?.token,'share','native');}catch(e){if(e.name!=='AbortError')friendInviteCopy(true);}
+  const data={url};if(msg)data.text=msg;
+  // The image is prepared before the tap to preserve native sharing's user activation.
+  const file=friendInviteCardFile;
+  if(file&&navigator.canShare?.({files:[file]}))data.files=[file];
+  try{
+   await navigator.share(data);
+   logInviteEvent(friendInviteState?.token,'share',data.files?'native_card':'native');
+   document.getElementById('fi-status').textContent=data.files?'':'This browser shared the link only; image sharing is unavailable.';
+  }catch(e){
+   if(e.name!=='AbortError')document.getElementById('fi-status').textContent='Could not open sharing. Try again, or use Copy link.';
+  }
   return;
  }
  friendInviteCopy(true);
@@ -8777,17 +8796,27 @@ async function friendInviteCopy(withMessage){
 }
 // The personal preview card: logo, "You are what you love.", "Join <name> on TasteList" and
 // artwork from their public favorites. Private profiles (or too few covers) use the branded image.
-async function refreshInviteCard(){
- const st=friendInviteState;if(!st||!sb||!currentUser)return;
- const info=await loadInviteInfo(st.token);st.info=info;
- const path=`${currentUser.id}/invite-card.png`;
+async function setInviteCard(canvas,revision,uid){
+ if(!canvas)return null;
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+ if(!blob||revision!==friendInviteRender||currentUser?.id!==uid)return null;
+ const src=canvas.toDataURL('image/png');
+ friendInviteCardFile=new File([blob],'TasteList-invitation.png',{type:'image/png'});
+ document.getElementById('fi-preview-img').src=src;
+ return blob;
+}
+async function refreshInviteCard(revision,uid){
+ const st=friendInviteState;if(!st||!sb||currentUser?.id!==uid)return;
+ const info=await loadInviteInfo(st.token);
+ if(revision!==friendInviteRender||currentUser?.id!==uid)return;
+ st.info=info;
+ const path=`${uid}/invite-card.png`;
  if(!info?.is_public){Promise.resolve().then(()=>sb.storage.from('avatars').remove([path])).catch(()=>{});return;}
  const picks=await invitePicksWithArt(info,4);
- if(picks.length<3)return;
- const canvas=await drawInviteCard(info.first_name||'',picks);if(!canvas)return;
- const img=document.getElementById('fi-preview-img');
- try{img.src=canvas.toDataURL('image/png');}catch(_){return;}   // a cover that couldn't be read leaves the branded image
- canvas.toBlob(blob=>{if(blob)Promise.resolve().then(()=>sb.storage.from('avatars').upload(path,blob,{upsert:true,contentType:'image/png',cacheControl:'300'})).catch(()=>{});},'image/png');
+ if(picks.length<3||revision!==friendInviteRender||currentUser?.id!==uid)return;
+ const canvas=await drawInviteCard(info.first_name||'',picks);
+ const blob=await setInviteCard(canvas,revision,uid);
+ if(blob)Promise.resolve().then(()=>sb.storage.from('avatars').upload(path,blob,{upsert:true,contentType:'image/png',cacheControl:'300'})).catch(()=>{});
 }
 function inviteRoundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
 async function drawInviteCard(name,picks){
@@ -8797,7 +8826,7 @@ async function drawInviteCard(name,picks){
  const g=ctx.createRadialGradient(W*.85,H*1.1,40,W*.85,H*1.1,W*.7);g.addColorStop(0,'rgba(124,77,255,.32)');g.addColorStop(1,'rgba(16,16,18,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
  const imgs=await Promise.all(picks.map(p=>loadShareImage(p.art).catch(()=>null)));
  const shown=picks.map((p,i)=>({p,img:imgs[i]})).filter(x=>x.img);
- if(shown.length<3)return null;
+ if(picks.length&&shown.length<3)return null;
  // Covers fanned on the right, the way the app shows a row of picks.
  const n=Math.min(4,shown.length),cw=200,ch=300,rot=n===4?[-9,-3,3,9]:[-7,0,7];
  shown.slice(0,n).forEach(({p,img},i)=>{
@@ -28076,7 +28105,7 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 <dialog id="creator-picks-dialog" style="width:min(640px,calc(100% - 32px));max-height:85vh;overflow:auto;border:1px solid var(--border);border-radius:20px;padding:28px;background:var(--surface);color:var(--text)" oncancel="event.preventDefault();closeCreatorPicks()"><div style="display:flex;align-items:center;justify-content:space-between"><h2 id="creator-picks-title"></h2><button aria-label="Close" onclick="closeCreatorPicks()">×</button></div><p id="creator-picks-lede" style="color:var(--muted)">Search, select your favorites, and put them in your order.</p><div id="creator-picks-selected"></div><form onsubmit="event.preventDefault();searchCreatorPicks()" style="display:flex;gap:8px;margin:20px 0"><input id="creator-picks-query" aria-label="Search titles" placeholder="Search titles…" style="flex:1;min-width:0;padding:12px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px"><button type="submit" class="ob-button ob-secondary">Search</button></form><div id="creator-picks-results"></div><p id="creator-picks-error" role="alert" style="color:#f2a69a"></p><div class="creator-picks-footer"><button id="creator-picks-save" class="ob-button ob-primary" onclick="saveCreatorPicks()">Save favorites</button></div></dialog>
 <dialog id="friend-invite-dialog" aria-labelledby="fi-title" oncancel="event.preventDefault();this.close()"><div class="fi-head"><h2 id="fi-title">Invite friends</h2><button type="button" class="fi-x" autofocus aria-label="Close" onclick="document.getElementById('friend-invite-dialog').close()">✕</button></div>
 <div class="fi-preview"><img id="fi-preview-img" alt="" onload="this.parentElement.classList.remove('no-img')" onerror="this.parentElement.classList.add('no-img')"><div class="fi-preview-text"><strong id="fi-preview-title"></strong></div></div>
-<details id="fi-message-editor"><summary>Edit message</summary><label class="fi-label" for="fi-message">Your invitation</label><textarea id="fi-message" rows="3"></textarea></details>
+<details id="fi-message-editor"><summary>Add a message (optional)</summary><label class="fi-label" for="fi-message">Your invitation</label><textarea id="fi-message" rows="3" placeholder="Add a personal note…"></textarea></details>
 <div class="fi-linkrow" hidden><input id="fi-link" readonly aria-label="Your invite link" onclick="this.select()"></div>
 <div class="taste-share-actions fi-actions"><button type="button" id="fi-share" class="ob-button ob-primary" onclick="friendInvitePrimary()">Share</button><button type="button" class="ob-button ob-secondary" onclick="friendInviteCopy(false)">Copy link</button></div>
 <div class="fi-apps" id="fi-fallback" hidden>
