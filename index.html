@@ -4778,8 +4778,16 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 .ob-cat-fan{position:absolute;left:0;right:0;top:44px;height:104px;pointer-events:none}
 .ob-cat-cover{position:absolute;left:50%;top:0;width:54px;aspect-ratio:2/3;margin-left:-27px;border-radius:5px;overflow:hidden;border:1px solid #ffffff20;background:linear-gradient(145deg,#383044,#1b1c21);box-shadow:0 10px 22px #000a;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
 .ob-cat.is-square .ob-cat-cover{width:64px;margin-left:-32px;aspect-ratio:1/1;top:12px}
-.ob-cat-cover img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .4s}
-.ob-cat-cover.has-art img,.ob-cat-cover img[src]:not([data-wait]){opacity:1}
+.ob-cat-cover img{width:100%;height:100%;object-fit:cover;display:block;animation:obCoverIn .45s ease both}
+.ob-cat-cover:not(:has(img)){background:linear-gradient(110deg,#262724 30%,#34322f 50%,#262724 70%);background-size:220% 100%;animation:obCoverShimmer 1.4s linear infinite}
+.ob-cat-cover.is-empty{display:none}
+.ob-cat-cover.is-blank{animation:none;background:linear-gradient(145deg,#383044,#1b1c21)}
+.ob-cat.covers-2 .ob-cat-cover[data-n="0"]{transform:translateX(-20px) rotate(-7deg)}
+.ob-cat.covers-2 .ob-cat-cover[data-n="1"]{transform:translateX(16px) translateY(-4px) rotate(3deg)}
+.ob-cat.covers-2[aria-pressed="true"] .ob-cat-cover[data-n="0"]{transform:translateX(-26px) rotate(-10deg)}
+.ob-cat.covers-2[aria-pressed="true"] .ob-cat-cover[data-n="1"]{transform:translateX(22px) translateY(-8px) rotate(5deg)}
+@keyframes obCoverIn{from{opacity:0}to{opacity:1}}
+@keyframes obCoverShimmer{from{background-position:120% 0}to{background-position:-120% 0}}
 .ob-cat-cover[data-n="0"]{transform:translateX(-36px) rotate(-9deg);z-index:1}
 .ob-cat-cover[data-n="1"]{transform:translateY(-6px);z-index:3}
 .ob-cat-cover[data-n="2"]{transform:translateX(36px) rotate(9deg);z-index:2}
@@ -12604,36 +12612,82 @@ const OB_CAT_LOOK = {
  book:{sub:'Books and authors',icon:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>'},
  podcast:{sub:'Podcast series',icon:'<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8.5 21h7"/>'}
 };
+// Several candidates per category: a tile shows the first three that actually load. Books use fixed
+// editions (Open Library by ISBN), so a search can't land on an odd translation.
+const OL_ISBN = isbn => `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
 const OB_CAT_COVERS = {
- music:[['album','GNX',2024,'Kendrick Lamar'],['album','Hit Me Hard and Soft',2024,'Billie Eilish'],['album','Brat',2024,'Charli XCX']],
- tv:[['tv','The Bear',2022],['tv','Severance',2022],['tv','The White Lotus',2021]],
- movie:[['movie','Sinners',2025],['movie','Anora',2024],['movie','Dune: Part Two',2024]],
- book:[['book','James',2024,'Percival Everett'],['book','Intermezzo',2024,'Sally Rooney'],['book','The Women',2024,'Kristin Hannah']],
- podcast:[['podcast','The Daily'],['podcast','Call Her Daddy'],['podcast','Good Hang with Amy Poehler']]
+ music:[['album','GNX',2024,'Kendrick Lamar'],['album','Hit Me Hard and Soft',2024,'Billie Eilish'],['album','Brat',2024,'Charli XCX'],['album','Short n\' Sweet',2024,'Sabrina Carpenter'],['album','SOS',2022,'SZA']],
+ tv:[['tv','The Bear',2022],['tv','Severance',2022],['tv','The White Lotus',2021],['tv','Succession',2018],['tv','Fleabag',2016]],
+ movie:[['movie','Sinners',2025],['movie','Anora',2024],['movie','Dune: Part Two',2024],['movie','Past Lives',2023],['movie','Oppenheimer',2023]],
+ book:[{url:OL_ISBN('9780385550369'),seed:['book','James',2024,'Percival Everett']},{url:OL_ISBN('9780374602635'),seed:['book','Intermezzo',2024,'Sally Rooney']},
+  {url:OL_ISBN('9780593321201'),seed:['book','Tomorrow, and Tomorrow, and Tomorrow',2022,'Gabrielle Zevin']},{url:OL_ISBN('9781649374042'),seed:['book','Fourth Wing',2023,'Rebecca Yarros']},
+  {url:OL_ISBN('9780593593806'),seed:['book','Lessons in Chemistry',2022,'Bonnie Garmus']}],
+ podcast:[['podcast','The Daily'],['podcast','Call Her Daddy'],['podcast','SmartLess'],['podcast','This American Life'],['podcast','Radiolab'],['podcast','Good Hang with Amy Poehler']]
 };
-const obCatArt = new Map();   // "cat|n" → cover URL, kept across redraws
+const OB_CAT_SLOT_ORDER = [1, 0, 2];   // first cover found goes in front, then left, then right
+const OB_CAT_ART_KEY = 'tl_ob_cat_art_v2';
+const obCatArt = new Map();   // "cat|slot" → cover URL, kept across redraws
 let obCatArtStarted = false;
+const obCatDone = {};   // cat → how many covers it ended up with
+(function(){ try { const saved = JSON.parse(localStorage.getItem(OB_CAT_ART_KEY) || 'null');
+  if (saved && Date.now() - saved.t < 14 * 864e5) Object.entries(saved.art || {}).forEach(([cat, urls]) => urls.forEach((u, n) => obCatArt.set(cat + '|' + OB_CAT_SLOT_ORDER[n], u))); } catch (_) {} })();
 function obCatTile(c, on, i){
  const look=OB_CAT_LOOK[c.id]||{sub:''};
  const square=c.id==='music'||c.id==='podcast';
+ const done=obCatDone[c.id];
  const covers=[0,1,2].map(n=>{const url=obCatArt.get(c.id+'|'+n);
-  return `<i class="ob-cat-cover" data-cat="${c.id}" data-n="${n}">${url?`<img src="${esc(url)}" alt="" loading="lazy" onerror="this.remove()">`:''}</i>`;}).join('');
- return `<button type="button" class="ob-cat ob-cat-${c.id}${square?' is-square':''}" style="--i:${i}" aria-pressed="${on}" onclick="obToggleCategory('${c.id}')">`
+  return `<i class="ob-cat-cover${!url&&done!==undefined?(done?' is-empty':' is-blank'):''}" data-cat="${c.id}" data-n="${n}">${url?`<img src="${esc(url)}" alt="" onerror="this.parentNode.classList.add('is-empty');this.remove()">`:''}</i>`;}).join('');
+ return `<button type="button" class="ob-cat ob-cat-${c.id}${square?' is-square':''}${done!==undefined&&done<3?' covers-'+done:''}" style="--i:${i}" aria-pressed="${on}" onclick="obToggleCategory('${c.id}')">`
   +`<span class="ob-cat-fan" aria-hidden="true">${covers}</span>`
   +`<span class="ob-cat-text"><strong>${c.label}</strong><small>${look.sub}</small></span>`
   +`<span class="ob-cat-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>`;
 }
-// Fetch a few covers per category once, then drop them into the tiles without redrawing the page.
+// Fetch covers once per visit: try each category's candidates in turn, keep the first three images that
+// really load, and drop them into the tiles without redrawing. Apple's catalog throttles bursts, so its
+// lookups are spaced out and retried once. Results are remembered for two weeks.
+function obPreloadImage(url){return new Promise(res=>{if(!url)return res(false);const img=new Image();img.onload=()=>res(img.naturalWidth>1);img.onerror=()=>res(false);img.src=url;setTimeout(()=>res(false),8000);});}
+function obPlaceCatCover(cat, slot, url){
+ document.querySelectorAll(`.ob-cat-cover[data-cat="${cat}"][data-n="${slot}"]`).forEach(el=>{
+  el.classList.remove('is-empty');if(el.querySelector('img'))return;
+  const img=new Image();img.alt='';img.src=url;img.onerror=()=>{img.remove();el.classList.add('is-empty');};el.appendChild(img);});
+}
+function obMarkCatDone(cat, filled){
+ obCatDone[cat]=filled;
+ if(filled<3)document.querySelectorAll(`.ob-cat-${cat}`).forEach(el=>el.classList.add('covers-'+filled));
+ // Nothing loaded at all: keep three plain poster shapes rather than an empty tile.
+ OB_CAT_SLOT_ORDER.slice(filled).forEach(slot=>document.querySelectorAll(`.ob-cat-cover[data-cat="${cat}"][data-n="${slot}"]`).forEach(el=>{if(!el.querySelector('img'))el.classList.add(filled?'is-empty':'is-blank');}));
+ document.querySelectorAll(`.ob-cat-${cat}`).forEach(el=>el.classList.add('art-done'));
+}
 function obLoadCatArt(){
  if(obCatArtStarted)return;obCatArtStarted=true;
- Object.entries(OB_CAT_COVERS).forEach(([cat,seeds])=>seeds.forEach(async(seed,n)=>{
-  try{
-   const item=await resolveOnboardingStarter(seed);const url=item&&onboardingArt(item);if(!url)return;
-   obCatArt.set(cat+'|'+n,url);
-   document.querySelectorAll(`.ob-cat-cover[data-cat="${cat}"][data-n="${n}"]`).forEach(el=>{
-    if(el.querySelector('img'))return;const img=new Image();img.alt='';img.onerror=()=>img.remove();img.onload=()=>el.classList.add('has-art');img.src=url;el.appendChild(img);});
-  }catch(_){}
- }));
+ const cached=Object.keys(OB_CAT_COVERS).every(cat=>OB_CAT_SLOT_ORDER.every(slot=>obCatArt.has(cat+'|'+slot)));
+ if(cached){Object.keys(OB_CAT_COVERS).forEach(cat=>obMarkCatDone(cat,3));return;}
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const found={};
+ const apple={music:0,podcast:900};   // stagger the two Apple-backed categories
+ Promise.all(Object.entries(OB_CAT_COVERS).map(async([cat,list])=>{
+  const urls=found[cat]=[];
+  if(apple[cat]!==undefined)await wait(apple[cat]);
+  for(const entry of list){
+   if(urls.length>=3)break;
+   let url=entry.url||'';
+   if(url&&!(await obPreloadImage(url)))url='';
+   if(!url){
+    const seed=entry.seed||entry;
+    for(let attempt=0;attempt<2&&!url;attempt++){
+     try{const item=await resolveOnboardingStarter(seed);url=(item&&onboardingArt(item))||'';}catch(_){url='';}
+     if(url&&!(await obPreloadImage(url)))url='';
+     if(!url&&attempt===0&&apple[cat]!==undefined)await wait(1200);
+    }
+   }
+   if(!url||urls.includes(url))continue;
+   const slot=OB_CAT_SLOT_ORDER[urls.length];urls.push(url);obCatArt.set(cat+'|'+slot,url);obPlaceCatCover(cat,slot,url);
+   if(apple[cat]!==undefined)await wait(250);
+  }
+  obMarkCatDone(cat,urls.length);
+ })).then(()=>{
+  try{if(Object.values(found).every(u=>u.length>=3))localStorage.setItem(OB_CAT_ART_KEY,JSON.stringify({t:Date.now(),art:found}));}catch(_){}
+ });
 }
 
 function obCategory(state=onboardingVisualState()){return OB_CATEGORIES.find(c=>c.id===state.categories?.[state.categoryIndex||0]);}
