@@ -4767,6 +4767,35 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 .sl-composer > .tl-comment-spoiler-btn:hover { color:var(--text); border-color:var(--accent); }
 .sl-composer > .tl-comment-spoiler-btn { margin-left:auto; } /* when the buttons wrap under the box on phones, they sit on the right */
 </style>
+<style>
+.ob-category-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:560px;margin:32px auto}.ob-category-options button{display:flex;justify-content:space-between;align-items:center;min-height:70px;font-size:18px}.ob-category-options button[aria-pressed="true"],.ob-journey-modes button[aria-pressed="true"]{border-color:var(--accent);background:rgba(124,77,255,.15)}.ob-journey-modes{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:24px 0}.ob-category-footer{display:flex;flex-wrap:wrap;gap:14px;align-items:center}.ob-category-footer button{min-height:44px}.ob-category-footer #ob-footer-feedback{flex-basis:100%}.ob-category-footer #ob-footer-feedback[hidden]{display:none}.ob-deck>.ob-primary{display:block;margin:18px auto}.ob-category-options button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}@media(max-width:600px){.ob-category-options{gap:10px;margin:24px 0}.ob-category-options button{padding:16px;font-size:16px}.ob-journey-modes{justify-content:flex-start;gap:8px}.ob-category-footer .obf-status{flex-basis:100%}.ob-category-footer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}.ob-category-footer .ob-button{flex:1}}
+</style>
+
+<style id="ob-cat-tiles">
+.ob-category-options .ob-cat{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:22px;min-height:150px;padding:18px;border-radius:22px;border:1px solid rgba(255,255,255,.08);background:linear-gradient(155deg,color-mix(in srgb,var(--c1) 38%,#141218) -20%,#141218 60%);color:#f5f1ea;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s,box-shadow .3s,background .3s;animation:obCatIn .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*60ms)}
+.ob-category-options .ob-cat:nth-child(5){grid-column:1/-1;min-height:104px;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px}
+.ob-cat-music{--c1:#8b5cf6;--c2:#f472b6}.ob-cat-tv{--c1:#22d3ee;--c2:#6366f1}.ob-cat-movie{--c1:#f59e0b;--c2:#ef4444}.ob-cat-book{--c1:#84cc16;--c2:#14b8a6}.ob-cat-podcast{--c1:#fb7185;--c2:#f97316}
+.ob-cat-glow{position:absolute;inset:auto -30% -60% auto;width:120%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,var(--c2),transparent);opacity:.1;z-index:-1;transition:opacity .35s,transform .5s}
+.ob-cat-mark{position:absolute;right:-14px;bottom:-16px;width:96px;height:96px;fill:none;stroke:#fff;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.06;z-index:-1;transform:rotate(-12deg);transition:opacity .3s,transform .5s cubic-bezier(.2,.8,.2,1)}
+.ob-cat-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:linear-gradient(140deg,var(--c1),var(--c2));box-shadow:0 6px 18px -6px var(--c1)}
+.ob-cat-icon svg,.ob-cat-check svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ob-cat-text{display:flex;flex-direction:column;gap:3px}
+html body .ob-category-options .ob-cat .ob-cat-text strong{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important;font-weight:500;font-size:26px;letter-spacing:-.03em;line-height:1}
+.ob-cat-text small{font-size:12.5px;color:rgba(245,241,234,.6)}
+.ob-cat-check{position:absolute;top:14px;right:14px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);transition:all .25s cubic-bezier(.2,.8,.2,1)}
+.ob-cat-check svg{width:15px;height:15px;stroke-width:2.6;stroke:#15111c;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .3s .05s}
+.ob-category-options .ob-cat:hover{border-color:rgba(255,255,255,.18)}
+.ob-category-options .ob-cat:active{transform:scale(.97)}
+.ob-category-options .ob-cat[aria-pressed="true"]{border-color:color-mix(in srgb,var(--c2) 70%,transparent);background:linear-gradient(155deg,var(--c1) -10%,#16121c 75%);box-shadow:0 14px 40px -18px var(--c1),inset 0 0 0 1px color-mix(in srgb,var(--c2) 35%,transparent);transform:translateY(-2px)}
+.ob-cat[aria-pressed="true"] .ob-cat-glow{opacity:.45;transform:scale(1.15)}
+.ob-cat[aria-pressed="true"] .ob-cat-mark{opacity:.14;transform:rotate(-4deg) scale(1.08)}
+.ob-cat[aria-pressed="true"] .ob-cat-check{background:#f5f1ea;border-color:#f5f1ea;transform:scale(1.08)}
+.ob-cat[aria-pressed="true"] .ob-cat-check svg{stroke-dashoffset:0}
+.ob-category-options .ob-cat:focus-visible{outline:2px solid var(--c2);outline-offset:3px}
+@keyframes obCatIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@media(max-width:600px){.ob-category-options .ob-cat{min-height:138px;padding:16px}.ob-category-options .ob-cat:nth-child(5){min-height:92px}.ob-category-options .ob-cat .ob-cat-text strong{font-size:25px}}
+@media(prefers-reduced-motion:reduce){.ob-category-options .ob-cat,.ob-cat-glow,.ob-cat-mark,.ob-cat-check,.ob-cat-check svg{animation:none;transition:none}}
+</style>
 </head>
 <body>
 <div id="list-route-loader" role="status" aria-live="polite"><span class="list-route-spinner" aria-hidden="true"></span><span>Opening list…</span></div>
@@ -12288,7 +12317,7 @@ function obDeckBackLink(state) {
     ? `<button type="button" class="ob-deck-back" onclick="setObMode('deck')">← Back to quick picks</button>` : '';
 }
 function setObMode(mode) {
-  const state = onboardingVisualState(); state.mode = mode;
+  const state = onboardingVisualState();if(state.saving)return; state.mode = mode;
   if (mode === 'search') obLogEvent('search_mode');
   const el = document.getElementById('view-onboarding-container'); if (el) el.dataset.signature = '';
   renderOnboardingJourney();
@@ -12297,11 +12326,20 @@ function setObMode(mode) {
 async function loadObDeck() {
   const state = onboardingVisualState();
   if (state.deck && (state.deck.loaded || state.deck.loading)) { renderObDeck(); return; }
+  const category=obCategory(state);
   state.deck = { items: [], index: 0, loading: true, loaded: false, loved: [], last: null };
+  const deck=state.deck;if(category){state.decks=state.decks||{};state.decks[category.id]=deck;}
   renderObDeck();
   let rows = [];
   try { const { data } = await sb.rpc('onboarding_deck', { p_limit: 240 }); rows = data || []; } catch (_) {}
-  if (onboardingVisualState() !== state) return;
+  if (onboardingVisualState() !== state||state.deck!==deck) {deck.loading=false;return;}
+  if(category)rows=rows.filter(r=>obKindMatches(r.kind,category.filter));
+  if(category&&!rows.length){
+    const seeds=[...new Map(ONBOARDING_STARTERS.flat().filter(seed=>obKindMatches(seed[0],category.filter)).map(seed=>[JSON.stringify(seed),seed])).values()].slice(0,12);
+    const suggestions=await Promise.allSettled(seeds.map(resolveOnboardingStarter));
+    if(onboardingVisualState()!==state||state.deck!==deck){deck.loading=false;return;}
+    rows=suggestions.filter(r=>r.status==='fulfilled'&&r.value).map(({value:p})=>({kind:p.kind,title:p.title,creator:p.artist||p.author||'',year:p.year,art:p.art,tmdb_id:p.id,_item:p}));
+  }
   // Order: titles several people love come first; after that, favorites from people you follow are
   // at most one card in three, so the deck reflects everyone on TasteList rather than one profile.
   // Then the kinds are mixed so the same kind rarely comes up twice in a row.
@@ -12367,7 +12405,7 @@ function obDeckHtml(state, ready) {
 function renderObDeck() {
   const el = document.getElementById('ob-deck'); if (!el) return;
   const state = onboardingVisualState(), d = state.deck;
-  const ready = profileFavoritesLoaded && viewedProfile?.id === currentUser?.id;
+  const ready = profileFavoritesLoaded && viewedProfile?.id === currentUser?.id && !state.saving;
   if (!d || d.loading) { el.innerHTML = `<div class="ob-deck-card is-loading"><div class="ob-deck-art"></div><p>Finding favorites from your friends…</p></div>`; return; }
   const match = obTopMatch(d.loved);
   const matchHtml = match ? `<p class="ob-deck-match"><span aria-hidden="true">♥</span> You and ${esc(match.f)} share ${match.c} ${match.c === 1 ? 'favorite' : 'favorites'}</p>` : '';
@@ -12382,7 +12420,7 @@ function renderObDeck() {
     return;
   }
   if (!r) {
-    el.innerHTML = `${matchHtml}<div class="ob-deck-done"><h2>That’s the whole stack!</h2><p>${d.loved.length ? `You picked ${d.loved.length}. Add anything else you love with search.` : 'Search for a few things you love instead.'}</p><button type="button" class="ob-button" onclick="setObMode('search')">Search for more</button></div>`;
+    el.innerHTML = `${matchHtml}<div class="ob-deck-done"><h2>${d.items.length?"That’s the whole stack!":"No prompts available yet."}</h2><p>${d.loved.length ? `You picked ${d.loved.length}. Add anything else you love with search.` : 'Search for a few things you love instead.'}</p><button type="button" class="ob-button" onclick="setObMode('search')">Search for more</button></div>`;
     return;
   }
   const art = r._art;
@@ -12399,18 +12437,20 @@ function renderObDeck() {
     </div>
     <div class="ob-deck-actions">
       <button type="button" class="ob-deck-btn is-nope" onclick="obDeckAnswer('dislike')" ${!ready ? 'disabled' : ''} aria-label="${esc(r.title)}: not for me"><span class="ob-deck-ico" aria-hidden="true">👎</span><span class="ob-deck-lbl">Not for me</span></button>
-      <button type="button" class="ob-deck-btn is-skip" onclick="obDeckAnswer(false)" ${!ready ? 'disabled' : ''} aria-label="Skip ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5v13l9-6.5z"/><path d="M18 5.5v13"/></svg></span><span class="ob-deck-lbl">Skip</span></button>
-      <button type="button" class="ob-deck-btn is-love" onclick="obDeckAnswer(true)" ${!ready ? 'disabled' : ''} aria-label="Love ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true">♥</span><span class="ob-deck-lbl">Love it</span></button>
+      <button type="button" class="ob-deck-btn is-skip" onclick="obDeckAnswer(false)" ${!ready ? 'disabled' : ''} aria-label="Skip ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5v13l9-6.5z"/><path d="M18 5.5v13"/></svg></span><span class="ob-deck-lbl">Neutral / skip</span></button>
+      <button type="button" class="ob-deck-btn is-love" onclick="obDeckAnswer('like')" ${!ready ? 'disabled' : ''} aria-label="Like ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true">♥</span><span class="ob-deck-lbl">Like</span></button>
     </div>
-    <p class="ob-deck-left">${remaining} left · ← skip · → love it · ↓ not for me</p>`;
+    <button type="button" class="ob-button ob-primary" onclick="obDeckAnswer(true)" ${!ready?'disabled':''}>Add to favorites</button><p class="ob-deck-left">${remaining} left · ← skip · → like · ↓ not for me</p>`;
   if (art === undefined) obDeckArt(r).then(() => { if (d.items[d.index] === r) renderObDeck(); });
   bindObDeckSwipe(document.getElementById('ob-deck-card'));
 }
 function obDeckItem(r) {
+  if(r._item)return {...r._item};
   const art = r._art || r.art || '';
   if (r.kind === 'movie' || r.kind === 'tv') return { kind: r.kind, title: r.title, id: r.tmdb_id, year: r.year || '', poster: r._poster || '', art, label: OB_DECK_KIND_LABEL[r.kind] };
   if (r.kind === 'book') return { kind: 'book', title: r.title, author: r.creator || '', year: r.year || '', art, label: 'Book' };
   if (r.kind === 'album') return { kind: 'album', title: r.title, artist: r.creator || '', year: r.year || '', art, label: 'Album' };
+  if (['podcast','episode','song'].includes(r.kind)) return {...r,id:r.id||r.external_id,art,label:r.kind};
   if (r.kind === 'author') return { kind: 'author', title: r.title, art, label: 'Author' };
   return { kind: 'artist', title: r.title, art, label: 'Artist' };
 }
@@ -12424,8 +12464,10 @@ function obRememberDislike(r) {
 let obDislikeTable = null;   // false once we learn the taste_dislikes table isn't there yet
 async function obDeckAnswer(love) {
   const state = onboardingVisualState(), d = state.deck, r = d?.items[d.index];
-  if (!r || !currentUser || d.busy) return;
+  if (!r || !currentUser || d.busy || state.saving || !profileFavoritesLoaded || viewedProfile?.id!==currentUser.id) return;
   // love === 'dislike' is "Not for me": recorded (so later suggestions can steer away), nothing added to favorites.
+  const liked=love==='like';
+  if(liked){try{const key='tl_ob_likes:'+currentUser.id;const likes=new Set(JSON.parse(localStorage.getItem(key)||'[]'));likes.add(obDeckKey(r));localStorage.setItem(key,JSON.stringify([...likes]));}catch(_){}obLogEvent('deck_like',r.kind+':'+r.title);love=false;}
   const nope = love === 'dislike'; if (nope) love = false;
   const card = document.getElementById('ob-deck-card');
   card?.classList.add(love ? 'fly-right' : nope ? 'fly-down' : 'fly-left');
@@ -12438,8 +12480,9 @@ async function obDeckAnswer(love) {
     d.last = f ? `You and ${esc(f)} both love <strong>${esc(r.title)}</strong>!` : `Added <strong>${esc(r.title)}</strong>`;
     const uid = currentUser.id;
     if (!onboardingPicks().length) obLogEvent('first_pick', r.kind);
-    saveOnboardingItem(obDeckItem(r), uid).then(() => { if (currentUser?.id === uid) { scheduleTasteConstellation?.(); renderOnboardingJourney(); updateOnboardingFooter(state); } })
-      .catch(e => { d.loved = d.loved.filter(x => x !== r); d.last = `Couldn’t save ${esc(r.title)}. Try again.`; d.index = Math.max(0, d.items.indexOf(r)); renderObDeck(); });
+    d.busy=true;state.saving=true;updateOnboardingFooter(state);
+    await saveOnboardingItem(obDeckItem(r), uid).then(() => { if (currentUser?.id === uid) { scheduleTasteConstellation?.(); renderOnboardingJourney(); updateOnboardingFooter(state); } })
+      .catch(e => { d.loved = d.loved.filter(x => x !== r); d.last = `Couldn’t save ${esc(r.title)}. Try again.`; d.index = Math.max(0, d.items.indexOf(r)); renderObDeck(); }).finally(()=>{d.busy=false;state.saving=false;updateOnboardingFooter(state);});
   }
   setTimeout(() => { renderObDeck(); prefetchObDeckArt(); updateOnboardingFooter(state); }, card ? 180 : 0);
 }
@@ -12448,13 +12491,13 @@ function bindObDeckSwipe(card) {
   let x0 = null, dx = 0;
   card.addEventListener('pointerdown', e => { x0 = e.clientX; dx = 0; card.setPointerCapture?.(e.pointerId); card.style.transition = 'none'; });
   card.addEventListener('pointermove', e => { if (x0 === null) return; dx = e.clientX - x0; card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`; card.classList.toggle('lean-love', dx > 40); card.classList.toggle('lean-skip', dx < -40); });
-  const end = () => { if (x0 === null) return; x0 = null; card.style.transition = ''; card.style.transform = ''; card.classList.remove('lean-love', 'lean-skip'); if (Math.abs(dx) > 90) obDeckAnswer(dx > 0); };
+  const end = () => { if (x0 === null) return; x0 = null; card.style.transition = ''; card.style.transform = ''; card.classList.remove('lean-love', 'lean-skip'); if (Math.abs(dx) > 90) obDeckAnswer(dx > 0?'like':false); };
   card.addEventListener('pointerup', end); card.addEventListener('pointercancel', end);
 }
 document.addEventListener('keydown', e => {
   if (/input|textarea|select/i.test(e.target?.tagName || '')) return;
   if (!document.getElementById('ob-deck-card')) { if (e.key === 'ArrowRight' && document.querySelector('.ob-deck-break')) { e.preventDefault(); obDeckMore(); } return; }
-  if (e.key === 'ArrowRight') { e.preventDefault(); obDeckAnswer(true); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); obDeckAnswer('like'); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); obDeckAnswer(false); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); obDeckAnswer('dislike'); }
 });
@@ -12538,54 +12581,82 @@ function ensureOnboardingOwnProfile() {
   }, 0);
 }
 
+const OB_CATEGORIES = [
+ {id:'music',label:'Music',filter:'music',hint:'Search artists or albums…'},
+ {id:'tv',label:'TV',filter:'tv',hint:'Search TV shows…'},
+ {id:'movie',label:'Movies',filter:'movie',hint:'Search movies…'},
+ {id:'book',label:'Books',filter:'book',hint:'Search books or authors…'},
+ {id:'podcast',label:'Podcasts',filter:'podcast',hint:'Search podcasts…'}
+];
+const OB_CAT_LOOK = {
+ music:{sub:'Artists, albums, songs',icon:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'},
+ tv:{sub:'Shows you binged',icon:'<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M8 2.5l4 3.5 4-3.5"/>'},
+ movie:{sub:'Films that stuck',icon:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>'},
+ book:{sub:'Books and authors',icon:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>'},
+ podcast:{sub:'Voices in your ears',icon:'<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8.5 21h7"/>'}
+};
+function obCatTile(c, on, i){
+ const look=OB_CAT_LOOK[c.id]||{sub:'',icon:''};
+ return `<button type="button" class="ob-cat ob-cat-${c.id}" style="--i:${i}" aria-pressed="${on}" onclick="obToggleCategory('${c.id}')">`
+  +`<span class="ob-cat-glow" aria-hidden="true"></span>`
+  +`<svg class="ob-cat-mark" aria-hidden="true" viewBox="0 0 24 24">${look.icon}</svg>`
+  +`<span class="ob-cat-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${look.icon}</svg></span>`
+  +`<span class="ob-cat-text"><strong>${c.label}</strong><small>${look.sub}</small></span>`
+  +`<span class="ob-cat-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>`;
+}
+function obCategory(state=onboardingVisualState()){return OB_CATEGORIES.find(c=>c.id===state.categories?.[state.categoryIndex||0]);}
+function obRedraw(){const el=document.getElementById('view-onboarding-container');if(el)el.dataset.signature='';renderOnboardingJourney();}
+function obToggleCategory(id){
+ const st=onboardingVisualState();if(st.saving||!OB_CATEGORIES.some(c=>c.id===id))return;
+ st.categories=st.categories||[];
+ st.categories=st.categories.includes(id)?st.categories.filter(c=>c!==id):[...st.categories,id];obRedraw();
+}
+function obStartCategories(){
+ const st=onboardingVisualState();if(!st.categories?.length)return;
+ st.choosing=false;st.categoryIndex=0;obActivateCategory();
+}
+function obActivateCategory(){
+ const st=onboardingVisualState(),cat=obCategory(st);if(!cat)return;
+ clearTimeout(st.timer);st.request++;st.query='';st.results=[];st.loading=false;st.error='';st.added=null;
+ st.filter=cat.filter;st.manualFilter=true;st.autoFilter=false;st.mode='search';
+ st.decks=st.decks||{};st.deck=st.decks[cat.id]||null;
+ saveOnboardingProgress('pending',0);obRedraw();
+ document.getElementById('onboarding-title')?.focus();
+}
+async function obMoveCategory(action){
+ const st=onboardingVisualState();if(st.saving||st.deck?.busy)return;
+ if(st.pending.length){await saveOnboardingSelection();if(st.pending.length||st.error)return;}
+ st.added=null;
+ if(action==='finish'){await finishOnboardingToProfile();return;}
+ if(action==='choose'){st.choosing=true;obRedraw();return;}
+ if((st.categoryIndex||0)+1<st.categories.length){st.categoryIndex=(st.categoryIndex||0)+1;obActivateCategory();}
+ else {saveOnboardingProgress('pending',1);obRedraw();}
+}
 function renderOnboardingJourney() {
-  const el = document.getElementById('view-onboarding-container');
-  if (!el || currentTopView !== 'onboarding' || !shouldShowOnboarding()) return;
-  const state = onboardingVisualState();
-  const step = Math.min(onboardingState.step, 1); // Older step-3 sessions land on the combined review.
-  const picks = onboardingPicks();
-  const ready = profileFavoritesLoaded && viewedProfile?.id === currentUser?.id;
-  if (!ready) ensureOnboardingOwnProfile();
-  // While typing, refresh only results. Background artwork updates must not replace the input.
-  const signature = JSON.stringify([currentUser.id,step,ready,state.added?.title,state.added ? onboardingArt(state.added) : '',picks.map(p=>[p.title,onboardingArt(p)])]);
-  if (el.dataset.signature === signature) return;
-  const input = document.getElementById('ob-search');
-  const focused = input && document.activeElement === input;
-  const cursor = focused ? input.selectionStart : null;
-  el.dataset.signature = signature;
-  const btn = (label, fn, primary=false, disabled=false) => `<button type="button" class="ob-button ${primary?'ob-primary':''}" onclick="${fn}" ${disabled?'disabled':''}>${label}</button>`;
-  const cards = picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong><small>${esc(p.medium)}</small></div>`).join('');
-  let body,footer;
-  if (step === 0 && state.added) {
-    body = `<div class="ob-added"><div class="ob-celebrate">${onboardingArtwork(state.added)}<i></i><i></i><i></i><i></i></div><h1 id="onboarding-title" tabindex="-1">Added to your list!</h1><strong>${esc(state.added.title)}</strong><p>${esc(state.added.label)}</p>${(state.added.songArtists||[]).length?`<div class="ob-song-prompt"><p>Add their favorite songs too?</p>${state.added.songArtists.map(n=>`<button type="button" class="ob-song-link" onclick="openSongsForArtistName('${jsStr(n)}')">♪ Pick your favorite ${esc(n)} songs →</button>`).join('')}</div>`:''}${btn('Add another','onboardingAddAnother()')}</div>`;
-    footer = `${btn('← Back','onboardingAddAnother()')}${btn('Next →','advanceOnboarding(1)',true)}`;
-  } else if (step === 0 && obDeckMode(state) === 'deck') {
-    body = obDeckHtml(state, ready);
-    footer = `<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" type="button" class="ob-button ob-primary obf-primary" onclick="obFooterPrimary()" disabled>Continue</button>`;
-  } else if (step === 0) {
-    body = `${obDeckBackLink(state)}<div class="ob-intro"><p class="ob-eyebrow">Welcome to TasteList</p><p class="ob-intro-text">Discover people through what they love. Build your taste profile, explore friends’ favorites, and find your next obsession.</p></div>
-      <div class="ob-heading"><h1 id="onboarding-title" tabindex="-1" aria-live="polite" aria-atomic="true">${esc(onboardingQuestion().q)}</h1><p id="ob-question-hint">${esc(onboardingQuestion().hint)}</p><button id="ob-question-switch" type="button" class="ob-question-switch" onclick="cycleOnboardingQuestion()">Different question <span aria-hidden="true">↻</span></button></div>
-      <label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="Search songs, artists, movies, shows, books and podcasts" placeholder="Search anything…" value="${esc(state.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label>
-      <div class="ob-secondary-actions"><details class="ob-import-more"><summary><span>Import picks</span></summary><div class="ob-import is-compact" role="group" aria-label="Import picks from another app"><button type="button" onclick="openTasteImport('letterboxd','onboarding')" ${!ready?'disabled':''}>From Letterboxd</button><span aria-hidden="true">·</span><button type="button" onclick="openTasteImport('goodreads','onboarding')" ${!ready?'disabled':''}>From Goodreads</button></div></details></div>
-
-      <p id="ob-list-destination" class="ob-multiselect-hint" hidden></p><div id="ob-results" aria-live="polite"></div>
-      <section id="ob-starters" aria-label="Suggested picks" aria-live="polite"></section>
-      <div id="ob-feedback" class="ob-feedback" role="status">${!ready?'Loading your favorites…':''}</div>`;
-    // One status, one primary action: Add (while picks are selected) or Continue (once some are saved).
-    footer = `<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" type="button" class="ob-button ob-primary obf-primary" onclick="obFooterPrimary()" disabled>Continue</button>`;
-  } else {
-    const n = picks.length;
-    body = `<div class="ob-heading ob-done-head"><h1 id="onboarding-title" tabindex="-1">Your taste profile is taking shape.</h1><p>Here’s the beginning of your cultural fingerprint.</p></div>
-      <section class="ob-done" aria-label="Your favorites so far"><p class="ob-done-count">${n} ${n===1?'favorite':'favorites'} added</p><div class="ob-done-gallery" data-count="${Math.min(n,4)}">${cards}</div><button type="button" class="ob-done-add" onclick="onboardingAddAnother()"><span aria-hidden="true">+</span> Add another favorite</button></section>`;
-    footer = `<div class="ob-done-actions">${btn('See my profile →','finishOnboardingToProfile()',true)}<button type="button" class="ob-text-link" onclick="focusPeopleSearch()">Find friends first</button></div>`;
-  }
-  el.innerHTML = `<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList"><div class="ob-step"><div class="ob-progress" aria-label="Step ${step+1} of 2">${[0,1].map(i=>`<span class="${i<=step?'filled':''}"></span>`).join('')}</div><span>Step ${step+1} of 2</span></div><button type="button" class="ob-exit" onclick="finishOnboarding('skipped')">Skip for now</button></header><main class="ob-content">${body}</main><footer class="ob-footer${step===0&&!state.added?' obf':step===1?' ob-done-footer':''}"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
-  if (step===0 && !state.added && obDeckMode(state) === 'deck') { obLogEvent('start'); loadObDeck(); updateOnboardingFooter(state); }
-  else if (step===0 && !state.added) {
-    loadOnboardingStarters();
-    renderOnboardingSearchResults();
-    if (focused) {const next=document.getElementById('ob-search');next?.focus();try{next?.setSelectionRange(cursor,cursor)}catch(_){}}
-  }
+ const el=document.getElementById('view-onboarding-container');
+ if(!el||currentTopView!=='onboarding'||!shouldShowOnboarding())return;
+ const st=onboardingVisualState(),picks=onboardingPicks();
+ const ready=profileFavoritesLoaded&&viewedProfile?.id===currentUser?.id;
+ if(!ready)ensureOnboardingOwnProfile();
+ const choose=st.choosing!==false||!st.categories?.length,review=!choose&&onboardingState.step===1,cat=obCategory(st);
+ const sig=JSON.stringify([choose,review,st.categories,st.categoryIndex,st.mode,ready,picks.map(p=>[p.title,onboardingArt(p)])]);
+ if(el.dataset.signature===sig)return;el.dataset.signature=sig;
+ let body='',footer='';
+ if(choose){
+  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>Start with any. You can add the others later.</p></div><div class="ob-category-options" role="group" aria-label="Choose categories">${OB_CATEGORIES.map((c,i)=>obCatTile(c,!!st.categories?.includes(c.id),i)).join('')}</div>`;
+  const nCat=st.categories?.length||0;
+  footer=`<button class="ob-button ob-primary" onclick="obStartCategories()" ${!nCat?'disabled':''}>${nCat?`Continue with ${nCat} →`:'Pick at least one'}</button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
+ }else if(review){
+  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'A little more you.':'Make yourself at home.'}</h1><p>You can keep adding favorites whenever something comes to mind.</p></div><div class="ob-pick-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
+  footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my profile →</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
+ }else{
+  const deck=st.mode==='deck';
+  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label} · ${(st.categoryIndex||0)+1} of ${st.categories.length}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'React to explore. Only “Add to favorites” saves a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
+  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
+  footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
+ }
+ el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList"><button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button></header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
+ if(!choose&&!review){if(st.mode==='deck')loadObDeck();else renderOnboardingSearchResults();updateOnboardingFooter(st);}
 }
 
 // Type words at the end of a search act as a filter: "diplomat book", "dune movie", "the bear show".
@@ -12599,6 +12670,7 @@ const OB_TYPE_WORDS = [
 // Does an item belong to the active type filter? ('screen' = movies & TV; podcasts include episodes)
 function obKindMatches(kind, filter) {
   if (!filter || filter === 'all' || kind === filter) return true;
+  if (filter === 'music') return ['artist','album','song'].includes(kind);
   if (filter === 'screen') return kind === 'movie' || kind === 'tv';
   if (filter === 'podcast') return kind === 'episode';
   if (filter === 'book') return kind === 'author';   // the Books chip includes authors
@@ -12629,7 +12701,7 @@ function onOnboardingSearch(query) {
   // A little longer pause: each search asks several catalogs, and Apple's throttles bursts of requests.
   if(query.trim().length>=2)state.timer=setTimeout(()=>runOnboardingSearch(),400);
 }
-function clearOnboardingSearch(){const input=document.getElementById('ob-search');if(input)input.value='';const st=onboardingVisualState();st.filter='all';st.manualFilter=false;st.autoFilter=false;onOnboardingSearch('');}
+function clearOnboardingSearch(){const input=document.getElementById('ob-search');if(input)input.value='';const st=onboardingVisualState();st.filter=obCategory(st)?.filter||'all';st.manualFilter=!!obCategory(st);st.autoFilter=false;onOnboardingSearch('');}
 function suggestOnboardingSearch(query){const input=document.getElementById('ob-search');if(input)input.value=query;onOnboardingSearch(query);input?.focus();}
 function filterOnboardingSearch(filter){const state=onboardingVisualState();
   if(filter!=='all'&&filter===state.filter)filter='all';   // tapping the selected chip again turns the filter off
@@ -12812,7 +12884,7 @@ async function runOnboardingSearch() {
  if(q.length<2)return;
  const parsed=parseOnboardingQuery(state.query);
  const filter=state.filter&&state.filter!=='all'?state.filter:'all';
- const kinds=filter==='all'?OB_SEARCH_KINDS:filter==='screen'?['movie','tv']:filter==='book'?['book','author']:[filter];
+ const kinds=filter==='all'?OB_SEARCH_KINDS:filter==='music'?['artist','album']:filter==='screen'?['movie','tv']:filter==='book'?['book','author']:[filter];
  const useParsed=!!parsed.kind&&parsed.kind===filter;
  const queries=useParsed?[parsed.q,parsed.full]:[parsed.full];
  const rankQ=useParsed?parsed.q:q;
@@ -12865,7 +12937,7 @@ function renderOnboardingSearchResults() {
   const state=onboardingVisualState(),el=document.getElementById('ob-results');if(!el)return;
   document.querySelectorAll('[data-ob-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.obFilter===state.filter)));
   const qNow=state.query.trim(), parsedNow=parseOnboardingQuery(qNow), f=state.filter||'all';
-  const chips=qNow.length>=2?`<div class="ob-type-filters" role="group" aria-label="Filter by type">${['all',...['artist','album','movie','tv','book','podcast']].map(k=>`<button type="button" data-ob-filter="${k}" aria-pressed="${k===f}" onclick="filterOnboardingSearch('${k}')">${OB_FILTER_LABELS[k]}</button>`).join('')}</div>`
+  const chips=!obCategory(state)&&qNow.length>=2?`<div class="ob-type-filters" role="group" aria-label="Filter by type">${['all',...['artist','album','movie','tv','book','podcast']].map(k=>`<button type="button" data-ob-filter="${k}" aria-pressed="${k===f}" onclick="filterOnboardingSearch('${k}')">${OB_FILTER_LABELS[k]}</button>`).join('')}</div>`
     +(state.autoFilter&&parsedNow.kind?`<p class="ob-type-note">Showing ${esc(parsedNow.kind==='tv'?'TV shows':parsedNow.kind==='screen'?'movies and TV':OB_FILTER_LABELS[parsedNow.kind].toLowerCase())} for “${esc(parsedNow.q)}” · <button type="button" class="ob-type-note-link" onclick="filterOnboardingSearch('all')">Search everything instead</button></p>`:''):'';
   el.innerHTML=chips+(state.loading&&!state.results.length?'<p class="ob-search-status">Finding matches…</p>':state.results.length?`<div class="ob-results-grid">${state.results.map((item,i)=>!obKindMatches(item.kind,state.filter)?'':`<button type="button" class="ob-result ${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))?'selected':''}" aria-pressed="${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))}" data-key="${esc(onboardingSelectionKey(item))}" onclick="selectOnboardingResultByKey(this.dataset.key)" ${state.saving?'disabled':''}>${onboardingArtwork(item)}<strong>${esc(item.title)}</strong><small>${esc(item.label)}${item.year?' · '+esc(item.year):''}${item.artist&&item.kind==='album'?' · '+esc(item.artist):item.author?' · '+esc(item.author):''}</small>${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))?'<span class="ob-selected-mark" aria-hidden="true">✓</span>':'<span class="ob-select-circle" aria-hidden="true">+</span>'}</button>`).join('')}</div>`:state.query.trim().length===1?'<p class="ob-search-status">Type at least 2 letters to see suggestions.</p>':state.query.trim()?(state.searchFailed?'<p class="ob-search-status">Search isn’t responding right now.</p>':'<p class="ob-search-status">No matches yet. Try the full name, or add the creator’s name.</p>'):'');
   if(state.searchFailed&&!state.loading)el.innerHTML+='<button type="button" class="ob-button" onclick="runOnboardingSearch()">Retry search</button>';
@@ -12903,27 +12975,16 @@ function updateOnboardingFooterHighlight(state) {
 }
 // Footer: what's selected or saved, and the one next step.
 function updateOnboardingFooter(state) {
-  const total = state.pending.length + onboardingPicks().length;
-  const count = document.getElementById('ob-selection-count'), hint = document.getElementById('ob-footer-hint'), button = document.getElementById('ob-add-button');
-  if (count) count.textContent = total ? `${total} ${total === 1 ? 'pick' : 'picks'} selected` : '';
-  if (hint) hint.textContent = !total ? 'Choose your first favorite.' : total < 5 ? `${5 - total} more to unlock your taste profile` : 'Your taste profile is unlocked ✨';
-  if (button) {
-    button.disabled = state.saving || !total;
-    button.setAttribute('aria-busy', String(!!state.saving));
-    button.textContent = state.saving ? 'Saving…' : 'Continue →';
-    button.setAttribute('aria-label', state.saving ? 'Saving your picks' : 'Continue');
-  }
+ const count=document.getElementById('ob-selection-count'),hint=document.getElementById('ob-footer-hint'),button=document.getElementById('ob-add-button');
+ const n=state.pending.length,next=OB_CATEGORIES.find(c=>c.id===state.categories?.[(state.categoryIndex||0)+1]);
+ if(count)count.textContent=n?`${n} selected`:`${onboardingPicks().length} favorites saved`;
+ if(hint)hint.textContent=n?'These will be added to Favorites.':'Add as many or as few as you like.';
+ if(button){button.disabled=state.saving||!!state.deck?.busy;button.textContent=state.saving?'Saving…':n?`Add ${n} to favorites`:next?`Continue to ${next.label} →`:'Review favorites →';}
 }
-// Continue saves anything selected, then moves on (no extra "added" screen in between).
-async function obFooterPrimary() {
-  const state = onboardingVisualState();
-  if (state.saving) return;
-  if (state.pending.length) {
-    await saveOnboardingSelection();
-    if (state.error || state.pending.length) return;     // keep them here to retry what didn't save
-    state.added = null;
-  }
-  advanceOnboarding(1);
+async function obFooterPrimary(){
+ const st=onboardingVisualState();if(st.saving||st.deck?.busy)return;
+ if(st.pending.length){await saveOnboardingSelection();st.added=null;updateOnboardingFooter(st);return;}
+ await obMoveCategory('next');
 }
 function onboardingSelectionKey(item) {
   return JSON.stringify([item.kind, item.kind==='artist'?item.title.trim().toLowerCase():item.id ?? item.title, item.kind==='book'?item.author:item.kind==='album'?item.artist:'']);
