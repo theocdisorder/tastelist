@@ -25133,11 +25133,26 @@ function fyCreditHtml(p) {
 }
 const FY_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const FY_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-function fyActionsHtml(p, row) {
-  const id = esc(jsStr(p.id));
-  return `<span class="fy-actions${row ? ' fy-actions-row' : ''}">
-    <button type="button" class="fy-yes" onclick="event.stopPropagation();acceptForYou('${id}',this)" aria-label="Add ${esc(p.title)} to What’s Next" title="Add to What’s Next">${FY_CHECK}</button>
-    <button type="button" class="fy-no" onclick="event.stopPropagation();dismissForYou('${id}',this)" aria-label="Not for me: ${esc(p.title)}. Show another suggestion" title="Not for me, show another">${FY_X}</button>
+const FY_PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+// The three answers to a suggestion: + add it to What's Next, ✓ seen it (then: loved / liked / not
+// really), × not for me. A short legend explains the icons the first few times suggestions show.
+const FY_LEGEND_KEY = 'tl_fy_legend_shown';
+let fyLegendCounted = false;
+function fyLegendHtml() {
+  let n = 0; try { n = +localStorage.getItem(FY_LEGEND_KEY) || 0; } catch (_) { return ''; }
+  if (n >= 3) return '';
+  if (!fyLegendCounted) { fyLegendCounted = true; try { localStorage.setItem(FY_LEGEND_KEY, String(n + 1)); } catch (_) {} }
+  return `<p class="fy-legend"><span><i aria-hidden="true">${FY_PLUS}</i>Add</span><span><i aria-hidden="true">${FY_CHECK}</i>Seen it</span><span><i aria-hidden="true">${FY_X}</i>Not for me</span></p>`;
+}
+function fyLegendDone() { try { localStorage.setItem(FY_LEGEND_KEY, '99'); } catch (_) {} document.querySelectorAll('.fy-legend').forEach(el => el.remove()); }
+function openForYouSeen(id) { fyLegendDone(); openForYouDetail(id); forYou.seenAsk = id; renderForYouDetail(); }
+function fyActionsHtml(p, row, labelled = false) {
+  const id = esc(jsStr(p.id)), seen = `Already ${fySeenWord(p)} it`;
+  const lab = t => labelled ? `<span>${t}</span>` : '';
+  return `<span class="fy-actions${row ? ' fy-actions-row' : ''}${labelled ? ' fy-actions-labelled' : ''}">
+    <button type="button" class="fy-yes" onclick="event.stopPropagation();fyLegendDone();acceptForYou('${id}',this)" aria-label="Add ${esc(p.title)} to What’s Next" title="Add to What’s Next">${FY_PLUS}${lab('Add')}</button>
+    <button type="button" class="fy-seen" onclick="event.stopPropagation();openForYouSeen('${id}')" aria-label="${esc(seen)}: ${esc(p.title)}" title="${esc(seen)}">${FY_CHECK}${lab('Seen it')}</button>
+    <button type="button" class="fy-no" onclick="event.stopPropagation();fyLegendDone();dismissForYou('${id}',this)" aria-label="Not for me: ${esc(p.title)}. Show another suggestion" title="Not for me, show another">${FY_X}${lab('Not for me')}</button>
   </span>`;
 }
 // Collapsed What's Next row: a cover-sized tile.
@@ -25205,8 +25220,8 @@ function renderForYouDetail() {
       </div>
     </div>
     <div id="rec-detail-summary" class="rec-detail-summary${sum ? '' : ' is-loading'}" aria-live="polite">${sum
-      ? `<p>${esc(shortSummary(sum.text))}</p>${sum.url ? `<a href="${esc(sum.url)}" target="_blank" rel="noopener">From ${esc(sum.source)} ↗</a>` : `<span>From ${esc(sum.source)}</span>`}`
-      : (sum === false ? '<p class="rec-detail-empty">No summary found for this one.</p>' : '<p>Loading summary…</p>')}</div>
+      ? `<p>${esc(shortSummary(sum.text))}</p><div class="rec-detail-links">${sum.url ? `<a href="${esc(sum.url)}" target="_blank" rel="noopener">From ${esc(sum.source)} ↗</a>` : `<span>From ${esc(sum.source)}</span>`}${fyDetailLinksHtml(p, sum.source !== 'TMDB')}</div>`
+      : (sum === false ? `<p class="rec-detail-empty">No summary found for this one.</p><div class="rec-detail-links">${fyDetailLinksHtml(p, true)}</div>` : '<p>Loading summary…</p>')}</div>
     ${p.reason || fyFromLastFm(p) ? `<div class="rec-detail-section">
       <div class="rec-detail-label">Why it’s suggested</div>
       ${p.reason ? `<p class="fy-detail-reason">${esc(p.reason)}</p>` : ''}
@@ -25223,7 +25238,16 @@ function renderForYouDetail() {
           </div>
           <p class="fy-seen-note" id="fy-seen-note">Loved it also adds it to your Favorites.</p>
         </div>`
-      : `${fyActionsHtml(p, true)}<button type="button" class="fy-seen-link" onclick="forYou.seenAsk='${esc(jsStr(p.id))}';renderForYouDetail()">Already ${fySeenWord(p)} it</button>`}</div>`;
+      : fyActionsHtml(p, true, true)}</div>`;
+}
+// Ratings and links, the same as every other title card: Rotten Tomatoes / IMDb / TMDB for movies and
+// shows, Goodreads / Libby for books, Listen for music.
+function fyDetailLinksHtml(p, withTmdb = true) {
+  const r = fyAsRec(p);
+  if (p.kind === 'movie' || p.kind === 'tv') return rtSlotHtml(p.kind, r.tmdbId || r._tmdbId, r.title, withTmdb);
+  if (p.kind === 'book') return bookLinksHtml(r.title, p.creator || '');
+  if (p.kind === 'album' || p.kind === 'artist') return postMusicLinkHtml({ kind: p.kind, title: r.title, artist: p.kind === 'album' ? (p.creator || '') : '' });
+  return '';
 }
 // "Already watched/read/heard it": answered, so it leaves the suggestions without going on What's Next.
 // Loved it / liked it (status 'known') teach the engine like a ✓; not really (status 'not_for_me') like a ✕.
@@ -25309,7 +25333,7 @@ function renderFriendRecs() {
   if (!FRIEND_RECOMMENDATIONS.length) {
     const hc = document.getElementById('recs-head-controls');if(hc)hc.innerHTML=isOwnProfile ? whatsNextHeaderActions() : visitorCtl;
     syncNextUtility();
-    el.innerHTML=inbox+(fyThumbs?`<div class="recs-row" aria-label="Suggested for you">${fyThumbs}</div>`:'')+(inbox||fyThumbs?'':compactProfileEmpty('next'));
+    el.innerHTML=inbox+(fyThumbs?`<div class="recs-row" aria-label="Suggested for you">${fyThumbs}</div>${fyLegendHtml()}`:'')+(inbox||fyThumbs?'':compactProfileEmpty('next'));
     return;
   }
   const headCtl = document.getElementById('recs-head-controls');
@@ -25340,7 +25364,7 @@ function renderFriendRecs() {
     <div class="recs-toolbar">
       <button type="button" class="ed-link" onclick="openRecsExpanded()">See all ${FRIEND_RECOMMENDATIONS.length}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
-    ${strip}`;
+    ${strip}${fyThumbs ? fyLegendHtml() : ''}`;
   if (document.getElementById('recs-expanded')?.classList.contains('open')) renderRecsExpanded();
 }
 
@@ -29293,6 +29317,29 @@ html body .auth-error-action{min-height:0!important;min-width:0!important}
 .passkey-remove.is-armed{border-color:#F97360;color:#F97360}
 html body .passkey-add{display:flex!important;align-items:center;justify-content:center;gap:8px;width:100%;background:#cbb0f4!important;color:#15121b!important;border:1px solid #d7c1fa!important}
 @media(prefers-reduced-motion:reduce){.passkey-offer{transition:none}}
+</style>
+
+<style id="fy-three-actions">
+/* Suggested tiles: one slim bar along the cover's bottom edge with + / ✓ / ×, and a soft lavender outline. */
+html body .fy-thumb,html body .fy-tile .sl-art{outline:1.5px dashed rgba(203,176,244,.6)!important;outline-offset:3px}
+html body .fy-badge{background:rgba(12,12,16,.72);color:#e7dafc;font-weight:600}
+html body .fy-thumb-wrap{position:relative}
+html body .fy-actions:not(.fy-actions-row){left:0!important;right:0!important;bottom:0!important;gap:0!important;height:30px;display:flex;justify-content:stretch;border-radius:0 0 var(--recs-r,8px) var(--recs-r,8px);overflow:hidden;background:rgba(14,14,18,.74);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1px solid rgba(255,255,255,.12)}
+html body .fy-actions:not(.fy-actions-row) button{flex:1 1 0;width:auto!important;height:100%!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;background-clip:border-box!important;box-shadow:none!important;color:rgba(255,255,255,.9)}
+html body .fy-actions:not(.fy-actions-row) button+button{border-left:1px solid rgba(255,255,255,.12)!important}
+html body .fy-actions:not(.fy-actions-row) button svg{width:14px;height:14px;stroke-width:2.6}
+html body .fy-actions:not(.fy-actions-row) .fy-yes{color:#d9c6ff}
+html body .fy-actions:not(.fy-actions-row) button:hover,html body .fy-actions:not(.fy-actions-row) button:active{background:rgba(255,255,255,.1)!important}
+@media (pointer:coarse){html body .fy-actions:not(.fy-actions-row){height:34px}}
+html body .fy-actions-row .fy-seen{background:transparent;color:var(--muted);border:1px solid color-mix(in srgb,var(--muted) 40%,transparent)}
+html body .fy-actions-row .fy-yes{background:#cbb0f4;color:#15121b;border:1px solid #d7c1fa}
+html body .fy-actions-labelled{gap:8px;flex-wrap:wrap}
+html body .fy-actions-labelled button{width:auto!important;height:38px!important;padding:0 14px!important;border-radius:20px!important;gap:6px;font:inherit;font-size:13px;font-weight:600}
+html body .fy-actions-labelled button svg{width:15px;height:15px}
+.fy-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 2px 0;font-size:12px;color:#a6a3a1}
+.fy-legend span{display:inline-flex;align-items:center;gap:5px}
+.fy-legend i{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:#ffffff12}
+.fy-legend svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 </style>
 </body>
 </html>
