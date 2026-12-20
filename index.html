@@ -8718,13 +8718,22 @@ async function invitePicksWithArt(info,max){
  return picks.map((p,i)=>({...p,art:arts[i]})).filter(p=>p.art).slice(0,max);
 }
 function friendInviteMessage(){return 'I’ve been sharing my favorite books, shows, movies and music on TasteList. Come see mine and show me yours?';}
+function inviteFallbackImage(name){
+ const join=name?`Join ${name} on TasteList`:'Join me on TasteList';
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><defs><radialGradient id="glow"><stop stop-color="#442676"/><stop offset="1" stop-color="#101012"/></radialGradient></defs><rect width="1200" height="630" fill="#101012"/><ellipse cx="1100" cy="600" rx="660" ry="500" fill="url(#glow)"/><image href="${esc(TL_LOGO_SRC)}" x="72" y="100" width="280" height="60"/><text x="72" y="280" fill="#F5EBDD" font-family="Georgia,serif" font-size="72">You are what</text><text x="72" y="365" fill="#F5EBDD" font-family="Georgia,serif" font-size="72">you love.</text><text x="72" y="455" fill="#C4A5FA" font-family="Arial,sans-serif" font-size="30">${esc(join)}</text><text x="72" y="510" fill="#A6A3AA" font-family="Arial,sans-serif" font-size="24">tastelist.app</text></svg>`;
+ return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+}
+
 async function inviteFriendToTasteList(){
  if(!currentUser)return;
  const dlg=document.getElementById('friend-invite-dialog');if(!dlg)return;
  const name=firstNameOnly(currentProfile?.display_name)||currentProfile?.username||'';
  document.getElementById('fi-preview-title').textContent=name?`Join ${name} on TasteList`:'Join me on TasteList';
- document.getElementById('fi-preview-img').src='https://tastelist.app/og-invite.png';
+ document.getElementById('fi-preview-img').src=inviteFallbackImage(name);
+ document.getElementById('fi-preview-img').alt='You are what you love. '+(name?`Join ${name} on TasteList.`:'Join me on TasteList.');
  document.getElementById('fi-message').value=friendInviteMessage();
+ document.getElementById('fi-message-editor').open=false;
+ document.getElementById('fi-link').closest('.fi-linkrow').hidden=true;
  document.getElementById('fi-status').textContent='';
  document.getElementById('fi-link').value='Creating your link…';
  // Like sharing a post: one Share button opens the device's share sheet (Messages, WhatsApp, …).
@@ -8764,9 +8773,9 @@ async function friendInviteCopy(withMessage){
  try{await navigator.clipboard.writeText(withMessage&&msg?`${msg} ${url}`:url);
   document.getElementById('fi-status').textContent=withMessage?'Invite copied. Paste it into a message.':'Link copied.';
   logInviteEvent(friendInviteState?.token,'share',withMessage?'copy_message':'copy_link');}
- catch(_){const i=document.getElementById('fi-link');i.focus();i.select();document.getElementById('fi-status').textContent='Select the link and copy it.';}
+ catch(_){const i=document.getElementById('fi-link');i.closest('.fi-linkrow').hidden=false;i.focus();i.select();document.getElementById('fi-status').textContent='Select the link and copy it.';}
 }
-// The personal preview card: logo, "Good taste is better shared.", "Join <name> on TasteList" and
+// The personal preview card: logo, "You are what you love.", "Join <name> on TasteList" and
 // artwork from their public favorites. Private profiles (or too few covers) use the branded image.
 async function refreshInviteCard(){
  const st=friendInviteState;if(!st||!sb||!currentUser)return;
@@ -8805,7 +8814,7 @@ async function drawInviteCard(name,picks){
  const logo=await new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=TL_LOGO_SRC;});
  if(logo){const h=52,w=logo.width*(h/logo.height);ctx.drawImage(logo,72,128,w,h);}
  ctx.fillStyle='#F5EBDD';ctx.font='500 64px Newsreader, Georgia, serif';ctx.textBaseline='alphabetic';
- ctx.fillText('Good taste is',72,268);ctx.fillText('better shared.',72,338);
+ ctx.fillText('You are what',72,268);ctx.fillText('you love.',72,338);
  ctx.fillStyle='#C4A5FA';ctx.font='600 30px Inter, sans-serif';
  const join=name?`Join ${name} on TasteList`:'Join me on TasteList';ctx.fillText(join.length>30?join.slice(0,29)+'…':join,72,418);
  ctx.fillStyle='#A6A3AA';ctx.font='400 24px Inter, sans-serif';ctx.fillText('tastelist.app',72,470);
@@ -8828,7 +8837,7 @@ async function maybeRenderInviteLanding(){
  const joinLabel=name?`Join ${esc(name)} on TasteList`:'Create your TasteList';
  const who=ok?`<div class="il-who">${profileAvatarHtml({display_name:info.first_name,username:info.username,avatar_url:info.avatar_url},44)}<span>${esc(name)} invited you.</span></div>`
   :`<p class="il-note">${info?.reason==='expired'?'This invite link has expired, but you can still join.':'This invite link isn’t valid anymore, but you can still join.'}</p>`;
- box.innerHTML=`<section class="il-hero">${who}<h1>Good taste is better shared.</h1><p class="il-copy">Your favorite books, movies, shows and music. All in one place, with friends.</p>
+ box.innerHTML=`<section class="il-hero">${who}<h1>You are what you love.</h1><p class="il-copy">Your favorite books, movies, shows and music. All in one place, with friends.</p>
   <button type="button" class="il-cta" onclick="openAuthModal('signup')">${joinLabel}</button>
   ${ok?`<p class="il-fine">You’ll follow ${esc(name)} when you join.</p>`:''}</section>
   <section class="il-glimpse" id="il-glimpse" hidden></section>
@@ -28065,16 +28074,16 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
 </div>
 
 <dialog id="creator-picks-dialog" style="width:min(640px,calc(100% - 32px));max-height:85vh;overflow:auto;border:1px solid var(--border);border-radius:20px;padding:28px;background:var(--surface);color:var(--text)" oncancel="event.preventDefault();closeCreatorPicks()"><div style="display:flex;align-items:center;justify-content:space-between"><h2 id="creator-picks-title"></h2><button aria-label="Close" onclick="closeCreatorPicks()">×</button></div><p id="creator-picks-lede" style="color:var(--muted)">Search, select your favorites, and put them in your order.</p><div id="creator-picks-selected"></div><form onsubmit="event.preventDefault();searchCreatorPicks()" style="display:flex;gap:8px;margin:20px 0"><input id="creator-picks-query" aria-label="Search titles" placeholder="Search titles…" style="flex:1;min-width:0;padding:12px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px"><button type="submit" class="ob-button ob-secondary">Search</button></form><div id="creator-picks-results"></div><p id="creator-picks-error" role="alert" style="color:#f2a69a"></p><div class="creator-picks-footer"><button id="creator-picks-save" class="ob-button ob-primary" onclick="saveCreatorPicks()">Save favorites</button></div></dialog>
-<dialog id="friend-invite-dialog" autofocus aria-labelledby="fi-title" oncancel="event.preventDefault();this.close()"><div class="fi-head"><h2 id="fi-title">Invite friends</h2><button type="button" class="fi-x" aria-label="Close" onclick="document.getElementById('friend-invite-dialog').close()">✕</button></div>
-<div class="fi-preview" aria-hidden="true"><img id="fi-preview-img" alt="" onload="this.parentElement.classList.remove('no-img')" onerror="this.parentElement.classList.add('no-img')"><div class="fi-preview-text"><strong id="fi-preview-title"></strong><span>Share what you love, discover what your friends are loving and never forget a recommendation.</span></div></div>
-<label class="fi-label" for="fi-message">Message</label><textarea id="fi-message" rows="3"></textarea>
-<div class="fi-linkrow"><input id="fi-link" readonly aria-label="Your invite link" onclick="this.select()"></div>
+<dialog id="friend-invite-dialog" aria-labelledby="fi-title" oncancel="event.preventDefault();this.close()"><div class="fi-head"><h2 id="fi-title">Invite friends</h2><button type="button" class="fi-x" autofocus aria-label="Close" onclick="document.getElementById('friend-invite-dialog').close()">✕</button></div>
+<div class="fi-preview"><img id="fi-preview-img" alt="" onload="this.parentElement.classList.remove('no-img')" onerror="this.parentElement.classList.add('no-img')"><div class="fi-preview-text"><strong id="fi-preview-title"></strong></div></div>
+<details id="fi-message-editor"><summary>Edit message</summary><label class="fi-label" for="fi-message">Your invitation</label><textarea id="fi-message" rows="3"></textarea></details>
+<div class="fi-linkrow" hidden><input id="fi-link" readonly aria-label="Your invite link" onclick="this.select()"></div>
 <div class="taste-share-actions fi-actions"><button type="button" id="fi-share" class="ob-button ob-primary" onclick="friendInvitePrimary()">Share</button><button type="button" class="ob-button ob-secondary" onclick="friendInviteCopy(false)">Copy link</button></div>
 <div class="fi-apps" id="fi-fallback" hidden>
  <button type="button" class="fi-app is-sms" onclick="friendInviteVia('sms')"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.5 3 2 6.8 2 11.4c0 2.6 1.4 4.9 3.7 6.4-.2 1.3-.8 2.6-1.8 3.6 2 0 3.8-.7 5.1-1.8.9.2 1.9.3 3 .3 5.5 0 10-3.8 10-8.5S17.5 3 12 3z"/></svg>Messages</button>
  <button type="button" class="fi-app is-wa" onclick="friendInviteVia('whatsapp')"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.6-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.2.2-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3z"/></svg>WhatsApp</button>
 </div>
-<p class="fi-fine">Friends who join with your link follow you automatically.</p>
+<p class="fi-fine">Friends who join will automatically follow you.</p>
 <p id="fi-status" role="status"></p></dialog>
 <dialog id="invite-existing-dialog" autofocus aria-labelledby="ie-title" oncancel="event.preventDefault();this.close()"><div id="ie-avatar"></div><h2 id="ie-title"></h2><p id="ie-note"></p><button type="button" id="ie-follow" class="fi-primary"></button><button type="button" class="fi-later" onclick="document.getElementById('invite-existing-dialog').close()">Not now</button></dialog>
 <dialog id="taste-share-dialog" aria-labelledby="taste-share-title" oncancel="event.preventDefault();closeTasteShare()" style="width:min(680px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:24px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px"><h2 id="taste-share-title">Share your TasteList</h2><button aria-label="Close sharing" onclick="closeTasteShare()" class="ob-text-link">✕</button></div><div id="taste-share-format" class="taste-share-format" role="group" aria-label="Image size"><button type="button" data-fmt="post" aria-pressed="true" onclick="setTasteShareFormat('post')">Post <small>4:5</small></button><button type="button" data-fmt="story" aria-pressed="false" onclick="setTasteShareFormat('story')">Story <small>9:16</small></button></div>
@@ -28410,6 +28419,27 @@ async function sharedInboxSave(){
  .global-header .hdr-icon-btn:focus-visible,.global-header #notif-bell-btn:focus-visible{outline:2px solid #cbb0f4;outline-offset:-3px}
  .global-header #notif-badge{top:2px!important;right:2px!important}
 }
+</style>
+<style id="invite-simplified">
+#friend-invite-dialog{box-sizing:border-box;width:min(420px,calc(100% - 24px));max-height:88dvh;padding:20px;outline:none}
+#friend-invite-dialog .fi-head{margin-bottom:14px}
+#friend-invite-dialog .fi-head h2{font-size:24px}
+#friend-invite-dialog .fi-x{width:44px;height:44px;flex:none}
+#friend-invite-dialog .fi-preview{max-width:280px;margin:0 auto 12px;background:none;border-radius:10px}
+#friend-invite-dialog .fi-preview-text{display:none}
+#friend-invite-dialog .fi-preview.no-img .fi-preview-text{display:block;text-align:center;padding:12px}
+#friend-invite-dialog .fi-preview-text span{display:none}
+#fi-message-editor{margin:0 0 16px}
+#fi-message-editor summary{width:fit-content;min-height:40px;display:flex;align-items:center;cursor:pointer;font-size:13px;color:#C4A5FA}
+#fi-message-editor summary::before{content:'+';margin-right:7px}
+#fi-message-editor[open] summary::before{content:'−'}
+#fi-message{box-sizing:border-box;font-size:16px;min-height:110px}
+#friend-invite-dialog .fi-linkrow[hidden]{display:none!important}
+#friend-invite-dialog .fi-actions{display:flex;flex-wrap:nowrap;gap:10px;margin:0}
+#friend-invite-dialog .fi-actions .ob-button{flex:1;min-width:0!important;min-height:44px;padding:10px 12px;font-size:14px}
+#friend-invite-dialog .fi-fine{font-size:12px;line-height:1.5;color:#A6A3AA;text-align:center;margin:14px 0 0}
+#fi-status:empty{display:none}
+#fi-message-editor summary:focus-visible{outline:2px solid #C4A5FA;outline-offset:3px;border-radius:4px}
 </style>
 </body>
 </html>
