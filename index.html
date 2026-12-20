@@ -4587,6 +4587,8 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 .rt-score{color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
 .rt-aud{color:var(--muted);white-space:nowrap}
 .imdb-dot{display:inline-block;width:9px;height:9px;border-radius:2px;background:#f5c518;flex-shrink:0}
+/* The summary card gives its spans a top margin; the rating marks must not inherit it (RT already opted out). */
+.rt-link .rt-dot,.rt-link .imdb-dot{margin:0!important;align-self:center}
 .rating-unavailable,.rating-loading{font-size:12px;color:var(--muted)}
 .rating-retry{background:none;border:0;font:inherit;cursor:pointer;padding:0;text-decoration:underline}
 </style><style>
