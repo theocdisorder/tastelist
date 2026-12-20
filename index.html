@@ -8017,7 +8017,8 @@ function renderTasteListCollaborators(list) {
  }).join('');
  // The owner can add someone right from the member row (same search as "Invite & share").
  const add=list.isOwner?`<button type="button" class="sl-member-chip sl-member-add" onclick="event.stopPropagation();inviteCollaborator('${esc(jsStr(list.id))}')" aria-label="Add people to this list"><span aria-hidden="true">+</span>Add people</button>`:'';
- el.innerHTML=`<div class="sl-member-row"><span>${ids.length} ${ids.length===1?'member':'members'}</span>${chips}${add}${tasteListPrivacyControl(list)}</div>`;
+ // A solo list doesn't need "1 member · You (Owner)": the row starts showing people once someone joins.
+ el.innerHTML=`<div class="sl-member-row">${ids.length>1?`<span>${ids.length} members</span>${chips}`:''}${add}${tasteListPrivacyControl(list)}</div>`;
 }
 function isTasteListMember(list){return !!currentUser&&!!list&&(list.user_id===currentUser.id||(list.collaborators||[]).some(c=>c.user_id===currentUser.id));}
 function tasteListPrivacyControl(list) {
@@ -8102,6 +8103,28 @@ async function renameTasteListInline() {
   if (!titleEl || !list || !canEditTasteList || titleEl.querySelector('input')) return;
   const value = await inlineEditTitle(titleEl, list.title || '');
   if (value) await renameTasteList(currentTasteListId, value);
+}
+async function editTasteListSubtitleInline() {
+  const subEl = document.getElementById('taste-list-subtitle');
+  const list = allTasteLists.find(l => l.id === currentTasteListId);
+  if (!subEl || !list || !canEditTasteList || subEl.querySelector('input')) return;
+  subEl.classList.remove('is-placeholder');
+  const value = await inlineEditTitle(subEl, list.subtitle || '', { maxLength: 240, label: 'List description', placeholder: 'What’s this list about?' });
+  if (value === null || value === (list.subtitle || '')) { renderTasteListHeader(tripPlaylistFlatItems || []); return; }
+  if (!(await requireFreshSession())) { alert(SESSION_EXPIRED_MESSAGE); return; }
+  const before = list.subtitle || '';
+  list.subtitle = value;
+  renderTasteListHeader(tripPlaylistFlatItems || []);
+  try {
+    const { data, error } = await sb.rpc('set_taste_list_subtitle', { p_list: list.id, p_subtitle: value });
+    if (error) throw error;
+    list.subtitle = data ?? value;
+    renderTasteListsPicker();
+  } catch (e) {
+    list.subtitle = before;
+    showToast('Couldn’t save the description: ' + (e.message || 'please try again'));
+  }
+  if (currentTasteListId === list.id) renderTasteListHeader(tripPlaylistFlatItems || []);
 }
 async function renameTasteList(listId, newTitle) {
   const targetId = listId || currentTasteListId;
@@ -11967,7 +11990,7 @@ async function submitNewList(event){
 
 
 // ── Rename in place: the list title turns into a text field (Enter saves, Esc cancels) ──
-function inlineEditTitle(titleEl, current, { maxLength = 120 } = {}) {
+function inlineEditTitle(titleEl, current, { maxLength = 120, label = 'List name', placeholder = '' } = {}) {
   return new Promise(resolve => {
     if (!titleEl) { resolve(null); return; }
     const header = titleEl.closest('.music-section-header, .extra-heading');
@@ -11975,7 +11998,7 @@ function inlineEditTitle(titleEl, current, { maxLength = 120 } = {}) {
     const original = titleEl.innerHTML;
     const input = document.createElement('input');
     input.type = 'text'; input.className = 'inline-title-input'; input.value = current; input.maxLength = maxLength;
-    input.setAttribute('aria-label', 'List name');
+    input.setAttribute('aria-label', label); if (placeholder) input.placeholder = placeholder;
     titleEl.innerHTML = ''; titleEl.appendChild(input);
     input.focus(); input.select();
     let done = false;
@@ -19633,22 +19656,34 @@ function renderTasteListHeader(flat) {
     byline.innerHTML = `${avatar}<div><div class="sl-byline-name">${owner?.username ? `<a href="javascript:void(0)" onclick="goToProfile('${esc(owner.username)}')" style="color:inherit;text-decoration:none;">${esc(name)}</a>` : esc(name)}</div><div class="sl-byline-meta">${meta}</div></div>`;
   }
   const actions = document.getElementById('sl-actions');
-  if (actions) actions.innerHTML = (canEditTasteList ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="${editMode?'Done editing':'Edit list'}" title="${editMode?'Done editing':'Edit list'}" aria-pressed="${editMode}" onclick="toggleEditMode()">${listActionIcon(editMode?'done':'edit')}</button>` : '')
+  const yearList = !!(list?.isOwner && list.title === YR_TITLE);
+  if (actions) actions.innerHTML = (canEditTasteList && (!yearList || editMode) ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="${editMode?'Done editing':'Edit items'}" title="${editMode?'Done editing':'Edit items'}" aria-pressed="${editMode}" onclick="toggleEditMode()">${listActionIcon(editMode?'done':'edit')}</button>` : '')
     + (list?.isOwner ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="Delete list" title="Delete list" onclick="deleteSharedTasteList('${jsStr(list.id)}')">${listActionIcon('trash')}</button>` : '')
     + (canEditTasteList ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="Change cover photo" title="Change cover photo" onclick="document.getElementById('shared-cover-input').click()">${listActionIcon('camera')}</button>` : '')
-    + (list?.isOwner && list.title === YR_TITLE ? `<button type="button" class="sl-btn yr-edit-btn" onclick="openYearList()">✦ Edit picks</button>` : '')
-    + (list ? (list.isOwner
-        ? `<button type="button" class="sl-btn" onclick="inviteCollaborator('${jsStr(list.id)}')">Invite &amp; share</button>`
-        : `<button type="button" class="sl-btn" onclick="openSharedListShare()">Share list ↗</button>`) : '');
-  // While editing, the title itself is the rename control (no separate Rename button).
+    + (yearList ? `<button type="button" class="sl-btn yr-edit-btn" onclick="openYearList()">✦ Edit picks</button>` : '')
+    // Sharing shows the list (a view link). Letting people edit it is "Add people" in the member row.
+    + (list ? `<button type="button" class="sl-btn" onclick="openSharedListShare({ view: true })">Share ↗</button>` : '');
+  // The title and description are edited in place: tap either one (no separate Rename button).
   const titleNode = document.getElementById('taste-list-title');
   if (titleNode) {
-    const renamable = editMode && canEditTasteList;
+    const renamable = canEditTasteList;
     titleNode.classList.toggle('is-renamable', renamable);
     titleNode.title = renamable ? 'Click to rename' : '';
     titleNode.tabIndex = renamable ? 0 : -1;
     titleNode.onclick = renamable ? renameTasteListInline : null;
     titleNode.onkeydown = renamable ? e => { if (e.key === 'Enter' && e.target === titleNode) { e.preventDefault(); renameTasteListInline(); } } : null;
+  }
+  const subNode = document.getElementById('taste-list-subtitle');
+  if (subNode && list && !subNode.querySelector('input')) {
+    const editable = canEditTasteList;
+    subNode.textContent = list.subtitle || (editable ? 'Add a description' : '');
+    subNode.style.display = list.subtitle || editable ? '' : 'none';
+    subNode.classList.toggle('is-editable', editable);
+    subNode.classList.toggle('is-placeholder', editable && !list.subtitle);
+    subNode.tabIndex = editable ? 0 : -1;
+    subNode.title = editable ? 'Tap to edit the description' : '';
+    subNode.onclick = editable ? editTasteListSubtitleInline : null;
+    subNode.onkeydown = editable ? e => { if (e.key === 'Enter' && e.target === subNode) { e.preventDefault(); editTasteListSubtitleInline(); } } : null;
   }
   // Adding sits with the content it adds to, just above the items (the empty list has its own prompts).
   const toolbar = document.getElementById('sl-list-toolbar');
@@ -26134,11 +26169,12 @@ function sharedShareGroups(items){
  const groups=new Map();for(const p of items){if(!groups.has(p.cat))groups.set(p.cat,{label:tasteTypeMeta(p.cat)?.label||p.cat||'Picks',items:[]});const g=groups.get(p.cat);if(g.items.length<4)g.items.push(p);}
  return [...groups.values()].slice(0,4);
 }
-async function openSharedListShare(){
+async function openSharedListShare(opts={}){
  const list=allTasteLists.find(l=>l.id===currentTasteListId);if(!list)return;
  const revision=++sharedShareRevision;
  let inviteUrl='';
- if(list.isOwner){
+ // opts.view: share a link to look at the list. Without it the owner's link invites people to join and edit.
+ if(list.isOwner&&!opts.view){
   const {data,error}=await sb.rpc('create_taste_list_invite_code',{target_list:list.id});
   if(error||!data){showToast('Could not create an invitation. Check that the invitation SQL setup has been run.');return;}
   if(revision!==sharedShareRevision)return;
@@ -26147,7 +26183,7 @@ async function openSharedListShare(){
  sharedShareState={id:list.id,title:list.title||'Shared TasteList',url:inviteUrl||sharedListUrl(list.id),file:null};
  document.getElementById('shared-share-title').textContent=sharedShareState.title;
  document.getElementById('shared-share-reset').hidden=!list.isOwner;
- document.getElementById('shared-share-note').textContent=inviteUrl?'New friends start at TasteList’s homepage, create an account, and go through onboarding before joining. Anyone with the link can join; it expires in 30 days.':list.is_public?'Anyone who can see your profile can open this list.':'Only members can open this list.';
+ document.getElementById('shared-share-note').textContent=inviteUrl?'New friends start at TasteList’s homepage, create an account, and go through onboarding before joining. Anyone with the link can join; it expires in 30 days.':list.is_public?'Anyone with the link can see this list. Only you'+((list.collaborators||[]).length?' and the people on it':'')+' can edit it.':'This list is private, so only '+((list.collaborators||[]).length?'its members':'you')+' can open the link. Switch it to Public to share it.';
  document.getElementById('shared-share-status').textContent='';
  document.getElementById('shared-share-preview').innerHTML='';document.getElementById('shared-share-download').disabled=true;
  document.getElementById('shared-share-native').textContent=navigator.share?'Share':'Copy link';
@@ -29343,6 +29379,15 @@ html body .fy-actions-labelled button svg{width:15px;height:15px}
 .fy-legend span{display:inline-flex;align-items:center;gap:5px}
 .fy-legend i{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:#ffffff12}
 .fy-legend svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+</style>
+
+<style id="list-inline-edit">
+#taste-list-title.is-renamable{outline:1px dashed transparent!important;outline-offset:6px}
+#taste-list-title.is-renamable:hover,#taste-list-title.is-renamable:focus-visible{outline-color:rgba(203,176,244,.55)!important}
+.sl-desc.is-editable{cursor:text;border-radius:8px;outline:1px dashed transparent;outline-offset:4px}
+.sl-desc.is-editable:hover,.sl-desc.is-editable:focus-visible{outline-color:rgba(203,176,244,.55)}
+.sl-desc.is-placeholder{color:#8d8a86;font-style:italic}
+.sl-desc .inline-title-input{width:100%;max-width:520px;font:inherit;color:#f4f0e9;background:rgba(255,255,255,.06);border:1px solid #55524d;border-radius:8px;padding:6px 10px}
 </style>
 </body>
 </html>
