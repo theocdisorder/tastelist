@@ -13744,6 +13744,7 @@ function enhanceStreamLinks(root = document) {
 function relabelListenButtons() {
   const svc = getMusicService();
   document.querySelectorAll('.listen-btn span').forEach(sp => { sp.textContent = sp.parentElement.dataset.postMusic ? postMusicLabel(sp.parentElement.dataset) : svc ? MUSIC_SERVICES[svc].name : 'Listen'; });
+  document.querySelectorAll('.listen-btn[data-post-music]').forEach(b => { const t = postMusicTitle(b.dataset); b.title = t; b.setAttribute('aria-label', t); });
 }
 let listenChooserFor = null;
 function listenOpen(btn, ev) {
@@ -20774,7 +20775,7 @@ function commentTitleCardHtml(a, comment) {
   summaryFeedRows.set(rowId, { id: rowId, label: a.title, type, sub: commentAttachKindLabel(a), art_url: onboardingArt(a) || a.art || '', tmdb_id: typeof a.id === 'number' ? a.id : undefined, catalog_item: { kind: 'attached_status_display', attachment: a } });
   const wn = whatsNextButtonHtml({ title: a.title, kind: a.kind === 'episode' ? 'podcast' : a.kind, art: onboardingArt(a) || a.art || '', tmdbId: ['movie', 'tv'].includes(a.kind) ? a.id : null, fromId: comment.user_id, fromName: comment.author });
   const listen = listenLinkHtml(a);
-  return `<div class="cm-card" onclick="event.stopPropagation()"><button type="button" class="cm-card-main" onclick="openFeedItemSummary('${esc(jsStr(rowId))}')" aria-label="About ${esc(a.title)}">${commentAttachThumb(a, 40)}<span class="cm-card-text"><strong>${esc(a.title)}</strong><small>${esc([commentAttachKindLabel(a), a.artist || a.author, a.year || a.season?.year].filter(Boolean).join(' · '))}</small>${listen ? `<span class="cm-card-listen">${listen}</span>` : ''}</span></button>${wn ? `<span class="cm-card-wn">${wn}</span>` : ''}</div>`;
+  return `<div class="cm-card" onclick="event.stopPropagation()"><button type="button" class="cm-card-main" onclick="openFeedItemSummary('${esc(jsStr(rowId))}')" aria-label="About ${esc(a.title)}">${commentAttachThumb(a, 40)}<span class="cm-card-text"><strong>${esc(a.title)}</strong><small>${esc([commentAttachKindLabel(a), a.artist || a.author, a.year || a.season?.year].filter(Boolean).join(' · '))}</small></span></button>${listen ? `<span class="cm-card-listen">${listen}</span>` : ''}${wn ? `<span class="cm-card-wn">${wn}</span>` : ''}</div>`;
 }
 // "+ Title": one shared search sheet, the same search the post composer uses.
 const commentTitlePicker = { key: null, seq: 0, timer: null, results: [], q: '' };
@@ -22010,11 +22011,12 @@ function postMusicTarget(svc,d){
  const direct=postMusicDirectUrl(d[svc],svc);
  return {url:direct||MUSIC_SERVICES[svc].search(listenQuery(d)),label:(direct?'Listen on ':'Search on ')+MUSIC_SERVICES[svc].name};
 }
-function postMusicLabel(d){const svc=getMusicService();return svc?postMusicTarget(svc,d).label:'Listen';}
+function postMusicLabel(d){return 'Listen';}
+function postMusicTitle(d){const svc=getMusicService();return svc?postMusicTarget(svc,d).label:'Choose a music app to listen';}
 function postMusicLinkHtml(a){
  const d={q:[...new Set([a.title,a.artist].filter(Boolean).map(v=>v.trim()))].join(' '),apple:postMusicDirectUrl(a.appleMusicUrl||a.apple||a.url,'apple'),spotify:postMusicDirectUrl(a.spotifyUrl||a.spotify||a.url,'spotify')};
  if(!d.q)return '';
- return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><button type="button" class="post-listen listen-btn" data-post-music="true" data-kind="${esc(a.kind)}" data-q="${esc(a.kind==='artist'?(a.title||d.q):d.q)}" data-apple="${esc(d.apple)}" data-spotify="${esc(d.spotify)}" onclick="listenOpen(this,event)"><span>${esc(postMusicLabel(d))}</span> ↗</button><button type="button" class="post-listen-switch" aria-label="Choose music app" title="Choose music app" onclick="openListenChooser(this.previousElementSibling,event)">▾</button></span>`;
+ return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><button type="button" class="post-listen listen-btn" data-post-music="true" data-kind="${esc(a.kind)}" data-q="${esc(a.kind==='artist'?(a.title||d.q):d.q)}" data-apple="${esc(d.apple)}" data-spotify="${esc(d.spotify)}" title="${esc(postMusicTitle(d))}" aria-label="${esc(postMusicTitle(d))}" onclick="listenOpen(this,event)"><span>${esc(postMusicLabel(d))}</span> ↗</button><button type="button" class="post-listen-switch" aria-label="Choose music app" title="Choose music app" onclick="openListenChooser(this.previousElementSibling,event)">▾</button></span>`;
 }
 function listenLinkHtml(a){
  if(a&&['song','album','artist'].includes(a.kind))return postMusicLinkHtml(a);
@@ -22022,15 +22024,15 @@ function listenLinkHtml(a){
  const raw = a?.episode?.url || a?.url || '';
  const fromYouTube = podcastHostService(raw) === 'youtube';
  if (a && fromYouTube && /^https:\/\//i.test(raw) && !(a.catalogId || /^apple:/.test(String(a.id || '')))) {
-   return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><a class="post-listen" href="${esc(raw)}" target="_blank" rel="noopener">Listen on YouTube ↗</a></span>`;
+   return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><a class="post-listen" href="${esc(raw)}" target="_blank" rel="noopener" title="Listen on YouTube" aria-label="Listen on YouTube">Listen ↗</a></span>`;
  }
  const d = podcastListenData(a); if (!d || (!d.url && !d.show && !d.ep)) return '';
  const svc = podcastTargetService(d);
  const attrs = Object.entries(d).map(([k, v]) => `data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}="${esc(v)}"`).join(' ');   // dataset reads them back as appleShow, appleEp
- return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><button type="button" class="post-listen" ${attrs} onclick="openPodcastListen(this,event)">Listen on <span class="pl-name">${esc(PODCAST_SERVICES[svc].name)}</span> ↗</button><button type="button" class="post-listen-switch" aria-label="Choose podcast app" title="Choose podcast app" onclick="openPodcastChooser(this.previousElementSibling,event)">▾</button></span>`;
+ return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><button type="button" class="post-listen" ${attrs} title="Listen on ${esc(PODCAST_SERVICES[svc].name)}" aria-label="Listen on ${esc(PODCAST_SERVICES[svc].name)}" onclick="openPodcastListen(this,event)">Listen ↗</button><button type="button" class="post-listen-switch" aria-label="Choose podcast app" title="Choose podcast app" onclick="openPodcastChooser(this.previousElementSibling,event)">▾</button></span>`;
 }
 function relabelPodcastButtons() {
-  document.querySelectorAll('.post-listen[data-show]').forEach(b => { const n = b.querySelector('.pl-name'); if (n) n.textContent = PODCAST_SERVICES[podcastTargetService(b.dataset)].name; });
+  document.querySelectorAll('.post-listen[data-show]').forEach(b => { const t = 'Listen on ' + PODCAST_SERVICES[podcastTargetService(b.dataset)].name; b.title = t; b.setAttribute('aria-label', t); });
 }
 // A link for that app: the poster's own link when it's already that app; an exact Apple Podcasts
 // page when we know the Apple IDs; otherwise a search in that app for the episode (or show).
@@ -29008,6 +29010,19 @@ html body .photo-viewer-figure figcaption strong{font-family:var(--ob-serif,'New
 body.photo-viewer-open{overflow:hidden}
 @keyframes photoViewerIn{from{opacity:0;transform:scale(.6)}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.photo-viewer,.photo-viewer-figure img{transition:none;animation:none}}
+</style>
+
+<style id="comment-card-tidy">
+/* Comment title card: cover, then title / details / Listen stacked beside it; bookmark on the right. */
+html body .cm-card{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:8px;row-gap:0;padding:8px 10px 8px 8px}
+html body .cm-card>.cm-card-main{grid-column:1;grid-row:1;min-width:0}
+html body .cm-card>.cm-card-listen{grid-column:1;grid-row:2;padding-left:50px;margin-top:-4px;line-height:1}
+html body .cm-card>.cm-card-wn{grid-column:2;grid-row:1/3;align-self:center}
+html body .cm-card .post-listen-wrap{margin:0;gap:0}
+html body .cm-card .post-listen{color:#cbb0f4;font-size:12px;min-height:28px!important;display:inline-flex;align-items:center}
+html body .cm-card .post-listen-switch{min-height:28px!important;padding:0 6px;font-size:10px;opacity:.7}
+html body .cm-card-text strong,html body .cm-card-text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+html body .cm-card-main{align-items:flex-start}
 </style>
 </body>
 </html>
