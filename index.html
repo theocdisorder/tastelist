@@ -8831,6 +8831,31 @@ function closeAuthModal() {
   document.getElementById('auth-modal').style.display = 'none';
   inviteSignupPending = false;
 }
+// Plain-language sign-in errors. Supabase answers "Invalid login credentials" both when no account
+// uses that email and when the password is wrong (it won't say which, so nobody can look up who has
+// an account), so the message covers both and offers the likely next step.
+function friendlyAuthError(e, mode) {
+  const msg = String(e?.message || '');
+  if (/invalid login credentials/i.test(msg))
+    return { text: 'No account matches that email and password. New to TasteList?', action: "switchAuthMode('signup')", actionLabel: 'Create an account' };
+  if (/email not confirmed/i.test(msg))
+    return { text: 'Confirm your email first: open the email from TasteList and tap the link, then sign in.' };
+  if (/already registered|already exists/i.test(msg))
+    return { text: 'There’s already an account with this email.', action: "switchAuthMode('signin')", actionLabel: 'Sign in instead' };
+  if (/password should be at least|weak password/i.test(msg))
+    return { text: 'Choose a longer password (at least 6 characters).' };
+  if (/rate limit|too many/i.test(msg))
+    return { text: 'Too many tries in a row. Wait a minute and try again.' };
+  if (/invalid.*email|unable to validate email/i.test(msg))
+    return { text: 'That email address doesn’t look right. Check it and try again.' };
+  return { text: msg || 'Something went wrong.' };
+}
+// Switch between Sign in and Create account, keeping the email that was typed.
+function switchAuthMode(mode) {
+  authMode = mode; updateAuthModalMode();
+  const errEl = document.getElementById('auth-modal-error'); if (errEl) errEl.style.display = 'none';
+  const pw = document.getElementById('auth-password'); if (pw) { pw.setAttribute('autocomplete', mode === 'signin' ? 'current-password' : 'new-password'); pw.focus(); }
+}
 function toggleAuthMode() {
   authMode = authMode === 'signin' ? 'signup' : 'signin';
   updateAuthModalMode();
@@ -8896,7 +8921,10 @@ async function submitAuthForm() {
   } catch (e) {
     errEl.style.color = '#F97360';
     errEl.style.background = 'rgba(249,115,96,0.1)';
-    errEl.textContent = e.message || 'Something went wrong.';
+    const friendly = friendlyAuthError(e, mode);
+    if (friendly.action) {
+      errEl.innerHTML = `${esc(friendly.text)} <button type="button" class="auth-error-action" onclick="${friendly.action}">${esc(friendly.actionLabel)}</button>`;
+    } else errEl.textContent = friendly.text;
     errEl.style.display = 'block';
   } finally {
     passwordAuthBusy = false;
@@ -29037,6 +29065,11 @@ html body .cm-card-main{align-items:flex-start}
 .avatar-link:hover>span{filter:brightness(1.1)}
 .avatar-link:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
 html body .avatar-link,html body .activity-card a.avatar-link[href^="?u="]{display:inline-flex!important;padding:0!important;margin:0!important;min-width:0!important;min-height:0!important}
+</style>
+
+<style id="auth-error-action">
+.auth-error-action{display:inline;margin:0 0 0 2px;padding:0;border:0;background:none;color:#cbb0f4;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+html body .auth-error-action{min-height:0!important;min-width:0!important}
 </style>
 </body>
 </html>
