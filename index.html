@@ -4772,29 +4772,38 @@ button.tmh-tile { padding: 0; border: 0; background: none; color: inherit; font:
 </style>
 
 <style id="ob-cat-tiles">
-.ob-category-options .ob-cat{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:22px;min-height:150px;padding:18px;border-radius:22px;border:1px solid rgba(255,255,255,.08);background:linear-gradient(155deg,color-mix(in srgb,var(--c1) 38%,#141218) -20%,#141218 60%);color:#f5f1ea;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s,box-shadow .3s,background .3s;animation:obCatIn .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*60ms)}
-.ob-category-options .ob-cat:nth-child(5){grid-column:1/-1;min-height:104px;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px}
-.ob-cat-music{--c1:#8b5cf6;--c2:#f472b6}.ob-cat-tv{--c1:#22d3ee;--c2:#6366f1}.ob-cat-movie{--c1:#f59e0b;--c2:#ef4444}.ob-cat-book{--c1:#84cc16;--c2:#14b8a6}.ob-cat-podcast{--c1:#fb7185;--c2:#f97316}
-.ob-cat-glow{position:absolute;inset:auto -30% -60% auto;width:120%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,var(--c2),transparent);opacity:.1;z-index:-1;transition:opacity .35s,transform .5s}
-.ob-cat-mark{position:absolute;right:-14px;bottom:-16px;width:96px;height:96px;fill:none;stroke:#fff;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.06;z-index:-1;transform:rotate(-12deg);transition:opacity .3s,transform .5s cubic-bezier(.2,.8,.2,1)}
-.ob-cat-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:linear-gradient(140deg,var(--c1),var(--c2));box-shadow:0 6px 18px -6px var(--c1)}
-.ob-cat-icon svg,.ob-cat-check svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.ob-cat-text{display:flex;flex-direction:column;gap:3px}
-html body .ob-category-options .ob-cat .ob-cat-text strong{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important;font-weight:500;font-size:26px;letter-spacing:-.03em;line-height:1}
-.ob-cat-text small{font-size:12.5px;color:rgba(245,241,234,.6)}
-.ob-cat-check{position:absolute;top:14px;right:14px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);transition:all .25s cubic-bezier(.2,.8,.2,1)}
-.ob-cat-check svg{width:15px;height:15px;stroke-width:2.6;stroke:#15111c;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .3s .05s}
-.ob-category-options .ob-cat:hover{border-color:rgba(255,255,255,.18)}
-.ob-category-options .ob-cat:active{transform:scale(.97)}
-.ob-category-options .ob-cat[aria-pressed="true"]{border-color:color-mix(in srgb,var(--c2) 70%,transparent);background:linear-gradient(155deg,var(--c1) -10%,#16121c 75%);box-shadow:0 14px 40px -18px var(--c1),inset 0 0 0 1px color-mix(in srgb,var(--c2) 35%,transparent);transform:translateY(-2px)}
-.ob-cat[aria-pressed="true"] .ob-cat-glow{opacity:.45;transform:scale(1.15)}
-.ob-cat[aria-pressed="true"] .ob-cat-mark{opacity:.14;transform:rotate(-4deg) scale(1.08)}
-.ob-cat[aria-pressed="true"] .ob-cat-check{background:#f5f1ea;border-color:#f5f1ea;transform:scale(1.08)}
-.ob-cat[aria-pressed="true"] .ob-cat-check svg{stroke-dashoffset:0}
-.ob-category-options .ob-cat:focus-visible{outline:2px solid var(--c2);outline-offset:3px}
-@keyframes obCatIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
-@media(max-width:600px){.ob-category-options .ob-cat{min-height:138px;padding:16px}.ob-category-options .ob-cat:nth-child(5){min-height:92px}.ob-category-options .ob-cat .ob-cat-text strong{font-size:25px}}
-@media(prefers-reduced-motion:reduce){.ob-category-options .ob-cat,.ob-cat-glow,.ob-cat-mark,.ob-cat-check,.ob-cat-check svg{animation:none;transition:none}}
+/* Category tiles in the onboarding palette: warm charcoal, hairline borders, serif labels, a small fan of
+   posters like the landing collage, and lavender only for what's picked. */
+.ob-category-options .ob-cat{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:0;min-height:208px;padding:16px;border-radius:16px;border:1px solid #343432;background:radial-gradient(ellipse at 70% 0,#2a2a26,#151614 70%);color:#f4f0e9;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .25s,background .25s,transform .15s;animation:obCatIn .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*50ms)}
+.ob-cat-fan{position:absolute;left:0;right:0;top:44px;height:104px;pointer-events:none}
+.ob-cat-cover{position:absolute;left:50%;top:0;width:54px;aspect-ratio:2/3;margin-left:-27px;border-radius:5px;overflow:hidden;border:1px solid #ffffff20;background:linear-gradient(145deg,#383044,#1b1c21);box-shadow:0 10px 22px #000a;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.ob-cat.is-square .ob-cat-cover{width:64px;margin-left:-32px;aspect-ratio:1/1;top:12px}
+.ob-cat-cover img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .4s}
+.ob-cat-cover.has-art img,.ob-cat-cover img[src]:not([data-wait]){opacity:1}
+.ob-cat-cover[data-n="0"]{transform:translateX(-36px) rotate(-9deg);z-index:1}
+.ob-cat-cover[data-n="1"]{transform:translateY(-6px);z-index:3}
+.ob-cat-cover[data-n="2"]{transform:translateX(36px) rotate(9deg);z-index:2}
+.ob-cat-text{position:relative;display:flex;flex-direction:column;gap:4px;z-index:4}
+html body .ob-category-options .ob-cat .ob-cat-text strong{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important;font-weight:500;font-size:24px;letter-spacing:-.035em;line-height:1;color:#f4f0e9}
+.ob-cat-text small{font-size:12px;color:#a6a3a1;line-height:1.35}
+.ob-cat-check{position:absolute;top:12px;right:12px;z-index:5;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid #6b6862;background:#151614cc;transition:background .2s,border-color .2s,transform .2s}
+.ob-cat-check svg{width:14px;height:14px;fill:none;stroke:#15121b;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .15s}
+.ob-category-options .ob-cat:hover{border-color:#55524d}
+.ob-category-options .ob-cat:active{transform:scale(.98)}
+.ob-category-options .ob-cat[aria-pressed="true"]{border-color:#cbb0f4;background:radial-gradient(ellipse at 70% 0,#2f2840,#16141b 72%)}
+.ob-cat[aria-pressed="true"] .ob-cat-cover[data-n="0"]{transform:translateX(-44px) translateY(-2px) rotate(-12deg)}
+.ob-cat[aria-pressed="true"] .ob-cat-cover[data-n="1"]{transform:translateY(-10px) scale(1.04)}
+.ob-cat[aria-pressed="true"] .ob-cat-cover[data-n="2"]{transform:translateX(44px) translateY(-2px) rotate(12deg)}
+.ob-cat[aria-pressed="true"] .ob-cat-check{background:#cbb0f4;border-color:#cbb0f4;transform:scale(1.05)}
+.ob-cat[aria-pressed="true"] .ob-cat-check svg{opacity:1}
+.ob-category-options .ob-cat:focus-visible{outline:2px solid #d4bafa;outline-offset:3px}
+/* Podcasts: one full-width row, covers on the right. */
+.ob-category-options .ob-cat:nth-child(5){grid-column:1/-1;min-height:112px;justify-content:center}
+.ob-cat:nth-child(5) .ob-cat-fan{left:auto;right:56px;width:130px;top:50%;height:70px;margin-top:-35px}
+.ob-cat.is-square:nth-child(5) .ob-cat-cover{width:54px;margin-left:-27px;top:8px}
+.ob-cat:nth-child(5) .ob-cat-check{top:50%;margin-top:-12px}
+@keyframes obCatIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.ob-category-options .ob-cat,.ob-cat-cover{animation:none;transition:none}}
 </style>
 </head>
 <body>
@@ -12583,27 +12592,50 @@ function ensureOnboardingOwnProfile() {
 
 const OB_CATEGORIES = [
  {id:'music',label:'Music',filter:'music',hint:'Search artists or albums…'},
- {id:'tv',label:'TV',filter:'tv',hint:'Search TV shows…'},
+ {id:'tv',label:'TV',filter:'tv',hint:'Search shows or comedians…'},
  {id:'movie',label:'Movies',filter:'movie',hint:'Search movies…'},
  {id:'book',label:'Books',filter:'book',hint:'Search books or authors…'},
  {id:'podcast',label:'Podcasts',filter:'podcast',hint:'Search podcasts…'}
 ];
 const OB_CAT_LOOK = {
- music:{sub:'Artists, albums, songs',icon:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'},
- tv:{sub:'Shows you binged',icon:'<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M8 2.5l4 3.5 4-3.5"/>'},
- movie:{sub:'Films that stuck',icon:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>'},
+ music:{sub:'Artists and albums',icon:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'},
+ tv:{sub:'Shows and comedians',icon:'<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M8 2.5l4 3.5 4-3.5"/>'},
+ movie:{sub:'Films and docs',icon:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>'},
  book:{sub:'Books and authors',icon:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>'},
- podcast:{sub:'Voices in your ears',icon:'<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8.5 21h7"/>'}
+ podcast:{sub:'Podcast series',icon:'<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8.5 21h7"/>'}
 };
+const OB_CAT_COVERS = {
+ music:[['album','GNX',2024,'Kendrick Lamar'],['album','Hit Me Hard and Soft',2024,'Billie Eilish'],['album','Brat',2024,'Charli XCX']],
+ tv:[['tv','The Bear',2022],['tv','Severance',2022],['tv','The White Lotus',2021]],
+ movie:[['movie','Sinners',2025],['movie','Anora',2024],['movie','Dune: Part Two',2024]],
+ book:[['book','James',2024,'Percival Everett'],['book','Intermezzo',2024,'Sally Rooney'],['book','The Women',2024,'Kristin Hannah']],
+ podcast:[['podcast','The Daily'],['podcast','Call Her Daddy'],['podcast','Good Hang with Amy Poehler']]
+};
+const obCatArt = new Map();   // "cat|n" → cover URL, kept across redraws
+let obCatArtStarted = false;
 function obCatTile(c, on, i){
- const look=OB_CAT_LOOK[c.id]||{sub:'',icon:''};
- return `<button type="button" class="ob-cat ob-cat-${c.id}" style="--i:${i}" aria-pressed="${on}" onclick="obToggleCategory('${c.id}')">`
-  +`<span class="ob-cat-glow" aria-hidden="true"></span>`
-  +`<svg class="ob-cat-mark" aria-hidden="true" viewBox="0 0 24 24">${look.icon}</svg>`
-  +`<span class="ob-cat-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${look.icon}</svg></span>`
+ const look=OB_CAT_LOOK[c.id]||{sub:''};
+ const square=c.id==='music'||c.id==='podcast';
+ const covers=[0,1,2].map(n=>{const url=obCatArt.get(c.id+'|'+n);
+  return `<i class="ob-cat-cover" data-cat="${c.id}" data-n="${n}">${url?`<img src="${esc(url)}" alt="" loading="lazy" onerror="this.remove()">`:''}</i>`;}).join('');
+ return `<button type="button" class="ob-cat ob-cat-${c.id}${square?' is-square':''}" style="--i:${i}" aria-pressed="${on}" onclick="obToggleCategory('${c.id}')">`
+  +`<span class="ob-cat-fan" aria-hidden="true">${covers}</span>`
   +`<span class="ob-cat-text"><strong>${c.label}</strong><small>${look.sub}</small></span>`
   +`<span class="ob-cat-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>`;
 }
+// Fetch a few covers per category once, then drop them into the tiles without redrawing the page.
+function obLoadCatArt(){
+ if(obCatArtStarted)return;obCatArtStarted=true;
+ Object.entries(OB_CAT_COVERS).forEach(([cat,seeds])=>seeds.forEach(async(seed,n)=>{
+  try{
+   const item=await resolveOnboardingStarter(seed);const url=item&&onboardingArt(item);if(!url)return;
+   obCatArt.set(cat+'|'+n,url);
+   document.querySelectorAll(`.ob-cat-cover[data-cat="${cat}"][data-n="${n}"]`).forEach(el=>{
+    if(el.querySelector('img'))return;const img=new Image();img.alt='';img.onerror=()=>img.remove();img.onload=()=>el.classList.add('has-art');img.src=url;el.appendChild(img);});
+  }catch(_){}
+ }));
+}
+
 function obCategory(state=onboardingVisualState()){return OB_CATEGORIES.find(c=>c.id===state.categories?.[state.categoryIndex||0]);}
 function obRedraw(){const el=document.getElementById('view-onboarding-container');if(el)el.dataset.signature='';renderOnboardingJourney();}
 function obToggleCategory(id){
@@ -12644,14 +12676,14 @@ function renderOnboardingJourney() {
  let body='',footer='';
  if(choose){
   body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>Start with any. You can add the others later.</p></div><div class="ob-category-options" role="group" aria-label="Choose categories">${OB_CATEGORIES.map((c,i)=>obCatTile(c,!!st.categories?.includes(c.id),i)).join('')}</div>`;
-  const nCat=st.categories?.length||0;
-  footer=`<button class="ob-button ob-primary" onclick="obStartCategories()" ${!nCat?'disabled':''}>${nCat?`Continue with ${nCat} →`:'Pick at least one'}</button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
+  const nCat=st.categories?.length||0;setTimeout(obLoadCatArt,0);
+  footer=`<button class="ob-button ob-primary" onclick="obStartCategories()" ${!nCat?'disabled':''}>Continue →</button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
  }else if(review){
   body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'A little more you.':'Make yourself at home.'}</h1><p>You can keep adding favorites whenever something comes to mind.</p></div><div class="ob-pick-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
   footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my profile →</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
  }else{
   const deck=st.mode==='deck';
-  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label} · ${(st.categoryIndex||0)+1} of ${st.categories.length}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'React to explore. Only “Add to favorites” saves a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
+  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label} · ${(st.categoryIndex||0)+1} of ${st.categories.length}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'React to explore. Only “Add to favorites” saves a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
   body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
   footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
  }
@@ -12674,6 +12706,7 @@ function obKindMatches(kind, filter) {
   if (filter === 'screen') return kind === 'movie' || kind === 'tv';
   if (filter === 'podcast') return kind === 'episode';
   if (filter === 'book') return kind === 'author';   // the Books chip includes authors
+  if (filter === 'tv') return kind === 'comedian';   // comedians live under TV
   return false;
 }
 function parseOnboardingQuery(raw) {
@@ -12884,7 +12917,7 @@ async function runOnboardingSearch() {
  if(q.length<2)return;
  const parsed=parseOnboardingQuery(state.query);
  const filter=state.filter&&state.filter!=='all'?state.filter:'all';
- const kinds=filter==='all'?OB_SEARCH_KINDS:filter==='music'?['artist','album']:filter==='screen'?['movie','tv']:filter==='book'?['book','author']:[filter];
+ const kinds=filter==='all'?OB_SEARCH_KINDS:filter==='music'?['artist','album']:filter==='screen'?['movie','tv']:filter==='book'?['book','author']:filter==='tv'?['tv','comedian']:[filter];   // comedians live under TV
  const useParsed=!!parsed.kind&&parsed.kind===filter;
  const queries=useParsed?[parsed.q,parsed.full]:[parsed.full];
  const rankQ=useParsed?parsed.q:q;
