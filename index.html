@@ -8195,6 +8195,13 @@ function profileAvatarHtml(profile,size=36) {
 }
 
 function personAvatarHtml(p,size=36){return profileAvatarHtml(p,size);}
+// A profile photo next to someone's name opens their profile too, just like the name.
+function profileAvatarLinkHtml(profile,size=36,username) {
+ const u=String(username||profile?.username||'').trim(), img=profileAvatarHtml(profile,size);
+ if(!u)return img;
+ const name=firstNameOnly(profile?.display_name||'')||u;
+ return `<a class="avatar-link" href="?u=${encodeURIComponent(u)}" aria-label="${esc(name)}’s profile" onclick="event.stopPropagation();event.preventDefault();goToProfile('${esc(jsStr(u))}')">${img}</a>`;
+}
 function inviteRowHtml(p, actionHtml) {
   return `<div role="listitem" style="display:flex;align-items:center;gap:12px;padding:8px 4px;border-radius:12px;">
     ${personAvatarHtml(p)}
@@ -19401,7 +19408,7 @@ function renderTasteListHeader(flat) {
     const times = flat.map(i => i.createdAt ? new Date(i.createdAt).getTime() : 0).filter(Boolean);
     const updated = new Date(Math.max(list.created_at ? new Date(list.created_at).getTime() : 0, ...times));
     const meta = [`${flat.length} item${flat.length === 1 ? '' : 's'}`, isNaN(updated) || updated.getTime() === 0 ? '' : `Updated ${updated.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`].filter(Boolean).join(' <span style="opacity:.5;margin:0 4px;">•</span> ');
-    const avatar = profileAvatarHtml(owner,44);
+    const avatar = profileAvatarLinkHtml(owner,44);
     byline.innerHTML = `${avatar}<div><div class="sl-byline-name">${owner?.username ? `<a href="javascript:void(0)" onclick="goToProfile('${esc(owner.username)}')" style="color:inherit;text-decoration:none;">${esc(name)}</a>` : esc(name)}</div><div class="sl-byline-meta">${meta}</div></div>`;
   }
   const actions = document.getElementById('sl-actions');
@@ -20976,7 +20983,7 @@ function commentItemHtml(c, type, id) {
     ? `<a class="cmx-name" href="?u=${encodeURIComponent(c.profile.username)}">${esc(c.author)}</a>`
     : `<span class="cmx-name">${esc(c.author)}</span>`;
   const when = new Date(c.created_at);
-  return `<li class="cmx-item">${profileAvatarHtml(p, 30)}<div class="cmx-main">
+  return `<li class="cmx-item">${profileAvatarLinkHtml(p, 30, c.profile?.username)}<div class="cmx-main">
     <div class="cmx-meta">${name}<span class="cmx-time"${isNaN(when) ? '' : ` title="${esc(when.toLocaleString())}"`}>${esc(discussionCommentTime(c.created_at))}</span>${commentEditedHtml(c)}${commentMenuHtml(c, type, id)}</div>
     ${COMMENT_EDITING.has(c.id) ? commentEditFormHtml(c) : `${c.body ? commentBodyHtml(c) : ''}${commentTitleCardHtml(c.attachment, c)}<div class="cmx-actions">${commentReactionHtml(c)}</div>`}
   </div></li>`;
@@ -23339,7 +23346,7 @@ function ciPostHtml(row, profile = false) {
   // Feed: the automatic heading reads "Currently into"; a heading the person wrote stays as written.
   const ciHeading = String(row.catalog_item?.heading || '').trim();
   const feedControls = !profile && controls ? fpMoreHtml(controls.replace(/^<div class="feed-post-owner">/, '').replace(/<\/div>$/, '')) : '';
-  return `<article class="feed-text-post ci-post${profile ? '' : ' fp'}${!profile && items.length === 1 ? ' is-single' : ''}" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarHtml(row.profiles, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${privateBadgeHtml(row)}</div>`}${profile ? controls : feedControls}</header>
+  return `<article class="feed-text-post ci-post${profile ? '' : ' fp'}${!profile && items.length === 1 ? ' is-single' : ''}" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarLinkHtml(row.profiles, 38, username)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${privateBadgeHtml(row)}</div>`}${profile ? controls : feedControls}</header>
     <h3 class="ci-post-heading">${esc(profile ? (ciHeading || CI_DEFAULT_HEADING) : (ciHeading && ciHeading !== CI_DEFAULT_HEADING ? ciHeading : 'Currently into'))}</h3>${note}${gallery}${taggedLineHtml(row.tags, row.user_id && row.user_id === currentUser?.id ? row.id : null)}
     <footer class="post-foot">${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button>${postShareBtnHtml(row)}</footer>
     <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
@@ -23487,7 +23494,7 @@ function feedTextPostHtml(row,profile=false){
  const panelId=profile?`inline-comments-profile-${row.id}`:`inline-comments-activity_feed-${row.id}`;
  const commentsOpen=(profile?openProfileCommentPanels:openFeedCommentPanels).has(row.id);
  const who=row.profiles?.display_name||row.profiles?.username||'TasteList member',username=row.profiles?.username||'';
- return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id,{links:noteLinksOf(row)})}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
+ return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarLinkHtml(row.profiles,38,username)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id,{links:noteLinksOf(row)})}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
 }
 
 // ── Currently into in the feed: compact status cards ──
@@ -23565,7 +23572,7 @@ function feedStatusHtml(g) {
   const ids = rows.map(r => jsStr(String(r.id))).join(',');
   const eyeOff = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3.2 4.3M6.6 6.6C4.4 8 2.8 10.2 2 12c1 2.5 5 7 10 7 1.6 0 3.1-.4 4.4-1.1"/></svg>';
   const more = g.user_id === currentUser?.id ? fpMoreHtml(`<button type="button" class="list-icon-control" aria-label="Hide from the Feed" onclick="fsHideFromFeed('${ids}')">${eyeOff}</button>${single ? `<button type="button" class="list-icon-control" aria-label="Delete from Currently into" onclick="fsRemoveFromCi('${jsStr(String(r0.id))}')">${listActionIcon('trash')}</button>` : ''}`) : '';
-  return `<article class="feed-text-post ci-post fp feed-status-card${single ? ' is-single' : ''}"${single ? ` data-ci-id="${esc(String(r0.id))}"` : ''}><header>${profileAvatarHtml(p, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(p.username || '')}')">${esc(name)}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml({ created_at: new Date(g.t).toISOString() })}</div>${more}</header>
+  return `<article class="feed-text-post ci-post fp feed-status-card${single ? ' is-single' : ''}"${single ? ` data-ci-id="${esc(String(r0.id))}"` : ''}><header>${profileAvatarLinkHtml(p, 38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(p.username || '')}')">${esc(name)}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml({ created_at: new Date(g.t).toISOString() })}</div>${more}</header>
     <h3 class="ci-post-heading">Currently into</h3>${gallery}${foot}</article>`;
 }
 function fsDropFromFeed(idList) {
@@ -24140,7 +24147,7 @@ function publicActivityCardHtml(row,profile=false) {
       ${profile && ownerMenu ? `<div class="pc-more">${ownerMenu}</div>` : ''}
       ${profile ? `<h3 class="activity-title"${ownerControls?' style="padding-right:84px;"':''}><button type="button" class="activity-summary-title" onclick="event.stopPropagation();openFeedItemSummary('${jsStr(String(row.id))}')">${esc(row.label)}</button></h3>
       <div class="activity-meta">${row.sub ? `<span style="color:${meta.color}">${row._editableStatus ? esc(row.sub) : postSubHtml(row, row.sub)}</span>` : ''}${row.sub && row.activity_date ? '<span aria-hidden="true">·</span>' : ''}${row.activity_date ? `<span>${shortActivityDate(postedDateOf(row))}</span>` : ''}${consumedOnHtml(row) ? `<span aria-hidden="true">·</span>${consumedOnHtml(row)}` : ''}${privateBadgeHtml(row)}</div>` : `
-      <div class="activity-byline fp-head">${profileAvatarHtml({...row.profiles,id:row.profiles?.id||row.user_id},38)}<div class="fp-who">
+      <div class="activity-byline fp-head">${profileAvatarLinkHtml({...row.profiles,id:row.profiles?.id||row.user_id},38,uname)}<div class="fp-who">
         <a class="fp-name" href="?u=${encodeURIComponent(uname)}" onclick="event.stopPropagation();goToProfile('${jsStr(uname)}');return false">${esc(whoDisplay)}</a><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row) ? `<span class="fp-consumed">· ${consumedOnHtml(row)}</span>` : ''}${privateBadgeHtml(row)}
       </div>${feedOwner}</div>
       <div style="font-size:15px;font-weight:700;color:var(--text);margin-top:10px;line-height:1.3;overflow-wrap:anywhere;"><button type="button" class="activity-summary-title" onclick="event.stopPropagation();openFeedItemSummary('${jsStr(String(row.id))}')">${esc(row.label)}</button></div>
@@ -29023,6 +29030,13 @@ html body .cm-card .post-listen{color:#cbb0f4;font-size:12px;min-height:28px!imp
 html body .cm-card .post-listen-switch{min-height:28px!important;padding:0 6px;font-size:10px;opacity:.7}
 html body .cm-card-text strong,html body .cm-card-text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 html body .cm-card-main{align-items:flex-start}
+</style>
+
+<style id="avatar-links">
+.avatar-link{display:inline-flex;flex-shrink:0;border-radius:50%;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.avatar-link:hover>span{filter:brightness(1.1)}
+.avatar-link:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+html body .avatar-link,html body .activity-card a.avatar-link[href^="?u="]{display:inline-flex!important;padding:0!important;margin:0!important;min-width:0!important;min-height:0!important}
 </style>
 </body>
 </html>
