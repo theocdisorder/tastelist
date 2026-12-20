@@ -5014,7 +5014,7 @@ async function landingArtistArtFallback(imgEl, artistName) {
 <!-- Profile identity: shared by every profile tab, above the tabs. -->
 <section id="profile-header" class="profile-header" aria-label="Profile">
     <div class="profile-identity">
-      <button type="button" id="profile-avatar-btn" class="profile-avatar-btn" onclick="openAvatarPicker()" aria-label="Profile photo" tabindex="-1">
+      <button type="button" id="profile-avatar-btn" class="profile-avatar-btn" onclick="profileAvatarTap()" aria-label="Profile photo" tabindex="-1">
       <img
            id="profile-avatar"
            alt="Tuni S."
@@ -10062,6 +10062,50 @@ function possessiveName(name) {
 // Resized in the browser (square, centered) before upload. Saved to the "avatars" storage bucket
 // when it exists; otherwise a small compressed copy is stored on the profile itself so it still works.
 let avatarBusy = false;
+// Tapping a profile photo opens it large, like other social apps. Your own photo opens the same
+// view with "Change photo"; with no photo yet, tapping your own goes straight to choosing one.
+function syncAvatarButton() {
+  const btn = document.getElementById('profile-avatar-btn'); if (!btn) return;
+  const mine = !!currentUser && isOwnProfile && viewedProfile?.id === currentUser.id;
+  const photo = !!profileAvatarSource(viewedProfile) && document.getElementById('profile-avatar')?.style.display !== 'none';
+  btn.classList.toggle('is-owner', mine);
+  btn.classList.toggle('has-photo', photo);
+  btn.tabIndex = mine || photo ? 0 : -1;
+  const label = photo ? (mine ? 'View or change your profile photo' : 'View profile photo') : (mine ? 'Add a profile photo' : 'Profile photo');
+  btn.setAttribute('aria-label', label); btn.title = photo || mine ? label : '';
+}
+function profileAvatarTap() {
+  const mine = !!currentUser && isOwnProfile && viewedProfile?.id === currentUser.id;
+  const img = document.getElementById('profile-avatar');
+  const src = img && img.style.display !== 'none' ? img.getAttribute('src') : '';
+  if (src) openPhotoViewer(src, { name: firstNameOnly(viewedProfile?.display_name) || viewedProfile?.username || '', rotate: img.style.transform, canChange: mine });
+  else if (mine) openAvatarPicker();
+}
+let photoViewerReturn = null;
+function openPhotoViewer(src, { name = '', rotate = '', canChange = false } = {}) {
+  closePhotoViewer();
+  photoViewerReturn = document.activeElement;
+  const v = document.createElement('div');
+  v.id = 'photo-viewer'; v.className = 'photo-viewer'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true');
+  v.setAttribute('aria-label', name ? name + '’s profile photo' : 'Profile photo');
+  v.innerHTML = `<button type="button" class="photo-viewer-close" aria-label="Close">×</button>
+    <figure class="photo-viewer-figure"><span class="photo-viewer-frame"${rotate ? ` style="transform:${esc(rotate)}"` : ''}><img src="${esc(src)}" alt="${esc(name ? name + '’s profile photo' : 'Profile photo')}"></span>
+    ${name || canChange ? `<figcaption>${name ? `<strong>${esc(name)}</strong>` : ''}${canChange ? '<button type="button" class="photo-viewer-change">Change photo</button>' : ''}</figcaption>` : ''}</figure>`;
+  v.addEventListener('click', e => {
+    if (e.target.closest('.photo-viewer-change')) { closePhotoViewer(); openAvatarPicker(); return; }
+    if (e.target.closest('.photo-viewer-close') || !e.target.closest('.photo-viewer-frame, figcaption')) closePhotoViewer();
+  });
+  document.body.appendChild(v); document.body.classList.add('photo-viewer-open');
+  requestAnimationFrame(() => v.classList.add('is-open'));
+  v.querySelector('.photo-viewer-close').focus({ preventScroll: true });
+}
+function closePhotoViewer() {
+  const v = document.getElementById('photo-viewer'); if (!v) return;
+  v.remove(); document.body.classList.remove('photo-viewer-open');
+  try { photoViewerReturn?.focus?.({ preventScroll: true }); } catch (_) {}
+  photoViewerReturn = null;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('photo-viewer')) { e.stopPropagation(); closePhotoViewer(); } }, true);
 function openAvatarPicker() {
   if (!currentUser || !isOwnProfile || viewedProfile?.id !== currentUser.id || avatarBusy) return;
   document.getElementById('profile-avatar-input')?.click();
@@ -10085,7 +10129,7 @@ async function uploadProfileAvatar(input) {
   avatarBusy = true; btn?.classList.add('is-busy'); btn?.setAttribute('aria-busy', 'true');
   try {
     if (!(await requireFreshSession()) || currentUser?.id !== userId) throw Error('Please sign in again.');
-    const { canvas, blob } = await squareImage(file, 512);
+    const { canvas, blob } = await squareImage(file, 1080);   // big enough to look sharp when the photo is opened full size
     if (!blob) throw Error('That photo couldn’t be processed.');
     let url = '';
     const path = `${userId}/${crypto.randomUUID()}.jpg`;
@@ -10133,12 +10177,13 @@ function updateProfileHeaderAndBanner() {
   const avatarBlank = document.getElementById('profile-avatar-blank');
   if (avatarImg && avatarBlank) {
     const src=profileAvatarSource(viewedProfile);
-    avatarImg.onerror=()=>{avatarImg.style.display='none';avatarBlank.style.display='';};
+    avatarImg.onerror=()=>{avatarImg.style.display='none';avatarBlank.style.display='';syncAvatarButton();};
     avatarBlank.textContent=initials(viewedProfile?.display_name||viewedProfile?.username||'?');
     avatarImg.style.display=src?'':'none';avatarBlank.style.display=src?'none':'';
     avatarImg.style.transform=src===TRANSFERRED_SREYA_AVATAR?'rotate(180deg)':'';
     if(src)avatarImg.src=src;else avatarImg.removeAttribute('src');
   }
+  syncAvatarButton();
 
   // The page title/heading were hardcoded to "Sreya's Taste List" regardless of whose profile
   // was actually loaded — fix that up to reflect the real viewed profile (and the browser tab
@@ -10158,13 +10203,7 @@ function updateProfileHeaderAndBanner() {
   const editBtn = document.getElementById('edit-name-btn');
   if (editBtn) editBtn.style.display = isOwnProfile ? 'inline-flex' : 'none';
   const avatarBtn = document.getElementById('profile-avatar-btn');
-  if (avatarBtn) {
-    const mine = !!currentUser && isOwnProfile && viewedProfile?.id === currentUser.id;
-    avatarBtn.classList.toggle('is-owner', mine);
-    avatarBtn.tabIndex = mine ? 0 : -1;
-    avatarBtn.setAttribute('aria-label', mine ? 'Change profile photo' : 'Profile photo');
-    avatarBtn.title = mine ? 'Change profile photo' : '';
-  }
+  syncAvatarButton();
 
   const locationEl = document.getElementById('profile-card-location');
   if (locationEl && viewedProfile) {
@@ -28949,6 +28988,26 @@ html body .note-link-chip button{min-height:0!important;min-width:0!important}
 .nl-text{min-width:0;display:flex;flex-direction:column}.nl-text strong{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nl-text small{font-size:11.5px;color:#a6a3a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .note-link-empty{margin:0;padding:8px 10px;font-size:12.5px;color:#a6a3a1}
 @media (pointer:coarse){html body .note-link-chip>button:last-child{width:30px;height:30px}.note-link-chip{min-height:34px}}
+</style>
+
+<style id="photo-viewer-styles">
+.profile-avatar-btn.has-photo{cursor:zoom-in}
+.profile-avatar-btn.is-owner{cursor:pointer}
+.profile-avatar-btn.has-photo:not(.is-owner):hover>img{filter:brightness(.9)}
+.photo-viewer{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,6,8,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);opacity:0;transition:opacity .18s ease;cursor:zoom-out}
+.photo-viewer.is-open{opacity:1}
+.photo-viewer-figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:18px;cursor:default}
+.photo-viewer-frame{display:block;border-radius:50%}
+.photo-viewer-figure img{display:block;width:min(86vw,62vh,440px);height:min(86vw,62vh,440px);border-radius:50%;object-fit:cover;object-position:center top;border:2px solid rgba(255,255,255,.14);box-shadow:0 30px 80px #000c;transform-origin:center;animation:photoViewerIn .22s cubic-bezier(.2,.8,.2,1) both}
+.photo-viewer-figure figcaption{display:flex;flex-direction:column;align-items:center;gap:12px}
+html body .photo-viewer-figure figcaption strong{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important;font-weight:500;font-size:24px;letter-spacing:-.02em;color:#f4f0e9}
+.photo-viewer-change{min-height:40px;padding:9px 18px;border:1px solid #a49e95;border-radius:24px;background:transparent;color:#eee9e2;font:inherit;font-size:13px;cursor:pointer}
+.photo-viewer-change:hover{background:#ffffff12}
+.photo-viewer-close{position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(20,20,24,.7);color:#fff;font-size:24px;line-height:1;cursor:pointer}
+.photo-viewer-close:focus-visible,.photo-viewer-change:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px}
+body.photo-viewer-open{overflow:hidden}
+@keyframes photoViewerIn{from{opacity:0;transform:scale(.6)}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.photo-viewer,.photo-viewer-figure img{transition:none;animation:none}}
 </style>
 </body>
 </html>
