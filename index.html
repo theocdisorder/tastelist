@@ -6349,8 +6349,8 @@ function linkifyText(t){
   out+=`<a class="text-link" href="${esc(m[0])}" target="_blank" rel="noopener noreferrer" data-url="${esc(m[0])}" onclick="event.stopPropagation()">${esc(linkDisplay(m[0]))}</a>`;}
  return out+textWithBreaks(t.slice(last));
 }
-function spoilerHtml(text,key,{br=true}={}){
- const s=String(text||''),fmt=t=>br?linkifyText(t):esc(t);
+function spoilerHtml(text,key,{br=true,links=null}={}){
+ const used=new Set(),s=String(text||''),fmt=t=>br?(links?.length?noteLinkedHtml(t,links,used):linkifyText(t)):esc(t);
  let out='',last=0,i=0;
  for(const m of s.matchAll(SPOILER_RE)){
   out+=fmt(s.slice(last,m.index));last=m.index+m[0].length;
@@ -6405,9 +6405,243 @@ function toggleFeedSpoilerPost(btn){
  feedPostDraft.spoiler=!feedPostDraft.spoiler;
  btn.classList.toggle('is-on',feedPostDraft.spoiler);btn.setAttribute('aria-pressed',String(feedPostDraft.spoiler));
 }
-function renderActivityNote(note,key) {
+function renderActivityNote(note,key,links) {
   const {text,people}=parseActivityPeople(note);
-  return spoilerHtml(text,key||'n:'+text.slice(0,60))+(people.length?`<div class="activity-people">With ${people.map(username=>`<button type="button" data-username="${esc(username)}" onclick="event.stopPropagation();goToProfile(this.dataset.username)">@${esc(username)}</button>`).join('')}</div>`:'');
+  return spoilerHtml(text,key||'n:'+text.slice(0,60),{links})+(people.length?`<div class="activity-people">With ${people.map(username=>`<button type="button" data-username="${esc(username)}" onclick="event.stopPropagation();goToProfile(this.dataset.username)">@${esc(username)}</button>`).join('')}</div>`:'');
+}
+// ── Linked titles in posts ──
+// A post can link titles it mentions ("Sing Sing", "Hamnet") to the real movie, show, book or album.
+// The links live in catalog_item.links as [{text, kind, id, title, year, art, artist, author}], where
+// text is the exact words in the note. Tapping one opens the same detail card as any title.
+const NOTE_LINK_KINDS = ['movie', 'tv', 'book', 'album', 'artist', 'podcast'];
+const NOTE_LINK_LABEL = { movie: 'Movie', tv: 'TV show', book: 'Book', album: 'Album', artist: 'Artist', podcast: 'Podcast', song: 'Song' };
+function noteLinksOf(row) {
+  const ci = row?.catalog_item || row?.catalogItem;
+  return Array.isArray(ci?.links) ? ci.links.filter(l => l && l.text && l.title && l.kind) : [];
+}
+function noteLinkSave(item, text) {
+  const out = { text: String(text || item.title), kind: item.kind, id: item.id ?? null, title: item.title, year: String(item.year || '').slice(0, 4) };
+  const art = onboardingArt(item); if (art) out.art = art;
+  if (item.artist) out.artist = item.artist;
+  if (item.author) out.author = item.author;
+  return out;
+}
+// Plain text → HTML with the first mention of each linked title as a tappable link.
+function noteLinkedHtml(t, links, used) {
+  const s = String(t || '');
+  if (!links?.length) return linkifyText(s);
+  const todo = links.filter(l => !used.has(l.text)).sort((a, b) => b.text.length - a.text.length);
+  let best = null;
+  const urls = [...s.matchAll(TEXT_URL_RE)].map(m => [m.index, m.index + m[0].length]);
+  const firstFree = text => { for (let i = s.indexOf(text); i >= 0; i = s.indexOf(text, i + 1)) { const edge = c => !c || !/[\p{L}\p{N}]/u.test(c); if (edge(s[i - 1]) && edge(s[i + text.length]) && !urls.some(([a, b]) => i < b && i + text.length > a)) return i; } return -1; };
+  for (const l of todo) { const i = firstFree(l.text); if (i >= 0 && (!best || i < best.i)) best = { i, l }; }
+  if (!best) return linkifyText(s);
+  used.add(best.l.text);
+  const before = s.slice(0, best.i), after = s.slice(best.i + best.l.text.length);
+  const btn = `<button type="button" class="note-title-link" data-link="${esc(JSON.stringify(best.l))}" aria-label="${esc(best.l.title)}${best.l.year ? ' (' + esc(best.l.year) + ')' : ''}: ${esc(NOTE_LINK_LABEL[best.l.kind] || 'title')} details" onclick="event.stopPropagation();openNoteLink(this)">${esc(best.l.text)}</button>`;
+  return noteLinkedHtml(before, links, used) + btn + noteLinkedHtml(after, links, used);
+}
+
+// The detail card for a linked title: artwork, a short description, and quick adds.
+let noteLinkOpen = null;
+function openNoteLink(btn) {
+  let l; try { l = JSON.parse(btn.dataset.link); } catch (_) { return; }
+  const el = document.getElementById('rec-detail-body'); if (!el) return;
+  recDetailIdx = null; if (typeof forYou !== 'undefined') forYou.detailId = null;
+  const r = { title: l.title, type: l.kind === 'movie' ? 'film' : ['tv', 'book', 'podcast'].includes(l.kind) ? l.kind : 'music', tmdbId: /^\d+$/.test(String(l.id || '')) && ['movie', 'tv'].includes(l.kind) ? Number(l.id) : undefined, author: l.author || '', artist: l.artist || '' };
+  noteLinkOpen = { link: l, rec: r };
+  renderNoteLinkDetail();
+  document.getElementById('rec-detail-modal').style.display = 'flex';
+  getRecSummary(r).then(sum => { r.summary = sum || false; if (noteLinkOpen?.rec === r) renderNoteLinkDetail(); }).catch(() => { r.summary = false; if (noteLinkOpen?.rec === r) renderNoteLinkDetail(); });
+}
+function renderNoteLinkDetail() {
+  const el = document.getElementById('rec-detail-body'); if (!el || !noteLinkOpen) return;
+  const { link: l, rec: r } = noteLinkOpen, sum = r.summary;
+  const shape = ['album', 'artist', 'podcast', 'song'].includes(l.kind) ? 'square' : 'poster';
+  const creator = l.artist || l.author || '';
+  const heart = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>';
+  const mark = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+  el.innerHTML = `
+    <div class="rec-detail-head">
+      <div class="rec-detail-art-wrap wn-cover"><div class="rec-detail-art note-link-art is-${shape}">${l.art ? `<img src="${esc(l.art)}" alt="" onerror="this.remove()">` : `<span>${esc(l.title)}</span>`}</div></div>
+      <div style="min-width:0;">
+        <div class="rec-detail-kind note-link-kind">${esc(NOTE_LINK_LABEL[l.kind] || 'Title')}</div>
+        <h2 id="rec-detail-title" class="rec-detail-title">${esc(l.title)}</h2>
+        ${creator || l.year ? `<p class="rec-detail-note">${esc([creator, l.year].filter(Boolean).join(' · '))}</p>` : ''}
+      </div>
+    </div>
+    <div id="rec-detail-summary" class="rec-detail-summary${sum ? '' : ' is-loading'}" aria-live="polite">${sum
+      ? `<p>${esc(shortSummary(sum.text))}</p>${sum.url ? `<a href="${esc(sum.url)}" target="_blank" rel="noopener">From ${esc(sum.source)} ↗</a>` : `<span>From ${esc(sum.source)}</span>`}`
+      : (sum === false ? '<p class="rec-detail-empty">No summary found for this one.</p>' : '<p>Loading summary…</p>')}</div>
+    <div class="rec-detail-actions note-link-actions">
+      <button type="button" class="note-link-add" onclick="noteLinkAdd('whatsnext',this)">${mark}Add to What’s Next</button>
+      <button type="button" class="note-link-add" onclick="noteLinkAdd('favorite',this)">${heart}Add to Favorites</button>
+    </div>`;
+}
+function noteLinkAdd(dest, btn) {
+  const l = noteLinkOpen?.link; if (!l) return;
+  catalogQuickAdd({ ...l, label: NOTE_LINK_LABEL[l.kind] || '' }, dest, btn);
+}
+
+// ── Linking titles while writing ──
+// Each composer's text box gets a row under it: linked titles (tap × to unlink), suggested titles
+// spotted in the text (tap to link), and a search that opens when you type "+" and a title.
+const noteLinker = {};   // textarea id → { get(), set(links), own, sug, dismissed, timer, seq, plus }
+const noteLinkSearchCache = new Map();
+function noteLinkerBind(id, { get, set, own }) {
+  const ta = document.getElementById(id); if (!ta) return;
+  const st = noteLinker[id] || (noteLinker[id] = { sug: [], dismissed: new Set(), timer: 0, seq: 0, plus: null });
+  Object.assign(st, { get, set, own: typeof own === 'function' ? own : String(own || '') });
+  let box = document.getElementById('note-links-' + id);
+  if (!box) { box = document.createElement('div'); box.id = 'note-links-' + id; box.className = 'note-links'; ta.insertAdjacentElement('afterend', box); }
+  if (!ta.dataset.noteLinker) {
+    ta.dataset.noteLinker = '1';
+    ta.addEventListener('input', () => noteLinkerInput(id));
+    ta.addEventListener('keydown', e => noteLinkerKey(id, e));
+    ta.addEventListener('blur', () => setTimeout(() => { const s = noteLinker[id]; if (s?.plus && document.activeElement?.closest?.('#note-links-' + id) == null) { s.plus = null; renderNoteLinker(id); } }, 200));
+  }
+  renderNoteLinker(id);
+  clearTimeout(st.timer); st.timer = setTimeout(() => noteLinkerDetect(id), 300);
+}
+function noteLinksFor(id, text) {
+  const st = noteLinker[id]; if (!st) return [];
+  const t = String(text ?? document.getElementById(id)?.value ?? '');
+  return (st.get() || []).filter(l => t.includes(l.text));
+}
+function noteLinkerInput(id) {
+  const st = noteLinker[id], ta = document.getElementById(id); if (!st || !ta) return;
+  // Unlink titles whose words were edited away.
+  const kept = (st.get() || []).filter(l => ta.value.includes(l.text));
+  if (kept.length !== (st.get() || []).length) st.set(kept);
+  // "+" and a title right before the cursor opens the search.
+  const before = ta.value.slice(0, ta.selectionStart || 0);
+  const m = before.match(/(?:^|\s)\+([^\n+]{2,60})$/);
+  if (m) {
+    const q = m[1];
+    st.plus = { q, start: before.length - q.length - 1, results: st.plus?.q === q ? st.plus.results : (st.plus?.results || []), loading: true, active: 0 };
+    renderNoteLinker(id);
+    clearTimeout(st.plusTimer); st.plusTimer = setTimeout(() => noteLinkerSearch(id, q), 300);
+  } else if (st.plus) { st.plus = null; renderNoteLinker(id); }
+  else renderNoteLinker(id);
+  clearTimeout(st.timer); st.timer = setTimeout(() => noteLinkerDetect(id), 900);
+}
+function noteLinkerKey(id, e) {
+  const st = noteLinker[id]; if (!st?.plus?.results?.length) { if (e.key === 'Escape' && st?.plus) { st.plus = null; renderNoteLinker(id); } return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = st.plus.results.length; st.plus.active = (st.plus.active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; renderNoteLinker(id); }
+  else if (e.key === 'Enter') { e.preventDefault(); noteLinkerPick(id, st.plus.active); }
+  else if (e.key === 'Escape') { e.preventDefault(); st.plus = null; renderNoteLinker(id); }
+}
+async function noteLinkerSearch(id, q) {
+  const st = noteLinker[id]; if (!st?.plus || st.plus.q !== q) return;
+  const seq = ++st.seq;
+  const lists = await Promise.allSettled(NOTE_LINK_KINDS.map(k => onboardingAutocompleteProvider(k, q.trim())));
+  if (seq !== st.seq || !st.plus || st.plus.q !== q) return;
+  const all = lists.flatMap(r => r.status === 'fulfilled' ? r.value.slice(0, 4) : []);
+  const norm = catalogNorm(q);
+  all.sort((a, b) => (catalogNorm(b.title) === norm) - (catalogNorm(a.title) === norm) || (catalogNorm(b.title).startsWith(norm)) - (catalogNorm(a.title).startsWith(norm)));
+  st.plus.results = all.slice(0, 7); st.plus.loading = false; st.plus.active = 0;
+  renderNoteLinker(id);
+}
+function noteLinkerPick(id, i) {
+  const st = noteLinker[id], ta = document.getElementById(id), item = st?.plus?.results?.[i]; if (!item || !ta) return;
+  const { start, q } = st.plus, end = start + 1 + q.length;
+  ta.value = ta.value.slice(0, start) + item.title + ta.value.slice(end);
+  const caret = start + item.title.length; ta.setSelectionRange(caret, caret);
+  st.set([...(st.get() || []).filter(l => l.text !== item.title), noteLinkSave(item, item.title)]);
+  st.plus = null;
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  ta.focus();
+}
+// Words that look like titles: Capitalized Runs Of Words (small words allowed inside) or "Quoted Titles".
+const NOTE_LINK_SMALL = new Set(['of', 'the', 'and', 'a', 'an', 'in', 'on', 'to', 'for', 'at', 'with', 'from', 'by', 'or', 'de', 'la', 'le', 'du']);
+const NOTE_LINK_SKIP = new Set(['I', 'I\'m', 'I\'ve', 'I\'d', 'I\'ll', 'It', 'It\'s', 'This', 'That', 'The', 'He', 'She', 'They', 'We', 'You', 'My', 'His', 'Her', 'Our', 'Their', 'So', 'But', 'And', 'Also', 'Highly', 'Just', 'Very', 'Such', 'What', 'When', 'Where', 'Who', 'Why', 'How', 'If', 'In', 'On', 'At', 'A', 'An', 'Oh', 'OMG', 'Ok', 'Okay', 'Yes', 'No', 'Not', 'Really', 'Loved', 'Love', 'Watched', 'Read', 'Finished', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', 'Netflix', 'Hulu', 'HBO', 'Max', 'Spotify', 'Apple', 'Amazon', 'Disney', 'Oscar', 'Oscars', 'Emmy', 'Emmys']);
+function noteTitleCandidates(text) {
+  const out = new Map(), s = String(text || '').replace(/\|\|/g, ' ');
+  const cap = w => /^[A-Z0-9][\w'’.&:-]*$/.test(w) && !/^[A-Z]{2,5}$/.test(w.replace(/[^A-Za-z]/g, ''));
+  const add = (phrase, atStart) => {
+    const p = phrase.replace(/^[^\w]+|[^\w!?']+$/g, '').trim();
+    const words = p.split(/\s+/).filter(Boolean);
+    if (!p || p.length < 3 || words.length > 7) return;
+    if (words.length === 1 && (NOTE_LINK_SKIP.has(p) || atStart)) return;
+    if (NOTE_LINK_SKIP.has(words[0]) && words.length === 1) return;
+    if (/-\w+$/.test(p) && words.length === 1 && /-[a-z]/.test(p)) return;   // "Hamlet-themed"
+    out.set(p, p);
+  };
+  for (const m of s.matchAll(/["“]([^"”\n]{2,60})["”]/g)) {
+    const words = m[1].trim().split(/\s+/);
+    if (words.every((w, i) => cap(w) || (i > 0 && NOTE_LINK_SMALL.has(w.toLowerCase())))) add(m[1], false);
+  }
+  for (const sentence of s.split(/(?<=[.!?])\s+|\n+/)) {
+    const tokens = sentence.split(/(\s+|[,;()—–]|\s-\s)/).filter(t => t !== undefined);
+    let run = [], runStartsSentence = false, wordIndex = 0;
+    const flush = () => { while (run.length && NOTE_LINK_SMALL.has(run[run.length - 1].toLowerCase())) run.pop(); if (run.length) add(run.join(' '), runStartsSentence && run.length === 1); run = []; };
+    for (const tok of tokens) {
+      if (!tok.trim()) continue;
+      if (/^[,;()—–]$|^\s-\s$/.test(tok)) { flush(); continue; }
+      const w = tok.replace(/^["“'‘(]+|["”'’).!?:]+$/g, '');
+      if (cap(w) && (/^[A-Z]/.test(w) || run.length) && !(run.length === 0 && NOTE_LINK_SKIP.has(w) && wordIndex === 0)) { if (!run.length) runStartsSentence = wordIndex === 0; run.push(w); }
+      else if (run.length && NOTE_LINK_SMALL.has(w.toLowerCase())) run.push(w);
+      else flush();
+      if (/[:!?]$/.test(tok)) flush();
+      wordIndex++;
+    }
+    flush();
+  }
+  return [...out.values()].slice(0, 8);
+}
+async function noteLinkFind(phrase) {
+  const key = catalogNorm(phrase);
+  if (noteLinkSearchCache.has(key)) return noteLinkSearchCache.get(key);
+  const job = (async () => {
+    const same = it => catalogNorm(it.title) === key || catalogNorm(String(it.title).replace(/^the\s+/i, '')) === key.replace(/^the/, '');
+    // A name that's mainly a person (an actor, a director) isn't a title to link.
+    try { const res = await tmdbFetch(`/search/person?query=${encodeURIComponent(phrase)}`); if (res.ok) { const d = await res.json(); const top = d.results?.[0]; if (top && catalogNorm(top.name) === key && (top.popularity || 0) > 3) return null; } } catch (_) {}
+    for (const kinds of [['movie', 'tv'], ['book'], ['album']]) {
+      const lists = await Promise.allSettled(kinds.map(k => onboardingAutocompleteProvider(k, phrase)));
+      const hits = lists.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(same);
+      if (hits.length) return hits.sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
+    }
+    return null;
+  })();
+  noteLinkSearchCache.set(key, job);
+  return job;
+}
+async function noteLinkerDetect(id) {
+  const st = noteLinker[id], ta = document.getElementById(id); if (!st || !ta) return;
+  const seq = ++st.seq, own = catalogNorm(typeof st.own === 'function' ? st.own() : st.own), linked = new Set((st.get() || []).map(l => l.text));
+  const cands = noteTitleCandidates(ta.value).filter(c => !linked.has(c) && !st.dismissed.has(c) && catalogNorm(c) !== own);
+  const found = [];
+  await Promise.all(cands.map(async c => { const it = await noteLinkFind(c).catch(() => null); if (it) found.push({ text: c, item: it }); }));
+  if (seq !== st.seq || !document.getElementById(id)) return;
+  const order = cands; found.sort((a, b) => order.indexOf(a.text) - order.indexOf(b.text));
+  st.sug = found.filter(f => ta.value.includes(f.text) && !(st.get() || []).some(l => l.text === f.text));
+  renderNoteLinker(id);
+}
+function noteLinkerAccept(id, i) {
+  const st = noteLinker[id], f = st?.sug?.[i]; if (!f) return;
+  st.set([...(st.get() || []).filter(l => l.text !== f.text), noteLinkSave(f.item, f.text)]);
+  st.sug.splice(i, 1); renderNoteLinker(id);
+}
+function noteLinkerDismiss(id, i) { const st = noteLinker[id], f = st?.sug?.[i]; if (!f) return; st.dismissed.add(f.text); st.sug.splice(i, 1); renderNoteLinker(id); }
+function noteLinkerUnlink(id, text) { const st = noteLinker[id]; if (!st) return; st.set((st.get() || []).filter(l => l.text !== text)); st.dismissed.add(text); renderNoteLinker(id); }
+function renderNoteLinker(id) {
+  const st = noteLinker[id], box = document.getElementById('note-links-' + id), ta = document.getElementById(id); if (!st || !box || !ta) return;
+  const links = noteLinksFor(id), sug = (st.sug || []).filter(f => ta.value.includes(f.text) && !links.some(l => l.text === f.text));
+  const a = s => esc(jsStr(s)), meta = it => [it.kind === 'tv' ? 'TV' : NOTE_LINK_LABEL[it.kind], String(it.year || '').slice(0, 4)].filter(Boolean).join(' ');
+  const linkIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
+  let html = '';
+  if (st.plus) {
+    const p = st.plus;
+    html += `<div class="note-link-search" role="listbox" aria-label="Link a title">${p.results.length ? p.results.map((it, i) => `<button type="button" role="option" aria-selected="${i === p.active}" class="note-link-result${i === p.active ? ' is-active' : ''}" onmousedown="event.preventDefault()" onclick="noteLinkerPick('${esc(id)}',${i})"><span class="nl-thumb is-${['album', 'artist', 'podcast'].includes(it.kind) ? 'square' : 'poster'}">${onboardingArt(it) ? `<img src="${esc(onboardingArt(it))}" alt="" onerror="this.remove()">` : ''}</span><span class="nl-text"><strong>${esc(it.title)}</strong><small>${esc([meta(it), it.artist || it.author].filter(Boolean).join(' · '))}</small></span></button>`).join('') : `<p class="note-link-empty">${p.loading ? 'Searching…' : 'No matches yet. Keep typing.'}</p>`}</div>`;
+  }
+  if (links.length || sug.length) {
+    html += '<div class="note-link-chips">';
+    html += links.map(l => `<span class="note-link-chip is-linked">${linkIcon}<span>${esc(l.text)}</span><small>${esc(meta(l))}</small><button type="button" aria-label="Unlink ${esc(l.text)}" onclick="noteLinkerUnlink('${esc(id)}','${a(l.text)}')">×</button></span>`).join('');
+    html += sug.map((f, i) => `<span class="note-link-chip is-suggested"><button type="button" class="nl-accept" onclick="noteLinkerAccept('${esc(id)}',${i})" aria-label="Link ${esc(f.text)} to ${esc(f.item.title)}, ${esc(meta(f.item))}">+ Link <b>${esc(f.text)}</b><small>${esc(meta(f.item))}</small></button><button type="button" aria-label="Don't link ${esc(f.text)}" onclick="noteLinkerDismiss('${esc(id)}',${i})">×</button></span>`).join('');
+    html += '</div>';
+  }
+  html += `<p class="note-link-hint">${linkIcon}Type <kbd>+</kbd> and a title to link a movie, show, book or album</p>`;
+  box.innerHTML = html;
 }
 function renderActivityTypes() {
   const value=document.getElementById('activity-item-type').value;
@@ -6598,6 +6832,7 @@ function openActivityItemForm(globalIndex, rowItem) {
     const item = rowItem || ACTIVITY_FEED_ITEMS[globalIndex];
     if (item) {
       activityItemFormState.id = item.id;
+      activityItemFormState.links = noteLinksOf(item);
       activityItemFormState.tmdbId=item.tmdbId||item.tmdbTvId||null;
       activityCatalog.selected=item.catalogItem||null;
       activityCatalog.manual=!item.catalogItem;
@@ -6622,6 +6857,7 @@ function openActivityItemForm(globalIndex, rowItem) {
       }
     }
   }
+  noteLinkerBind('activity-item-note',{get:()=>activityItemFormState.links||[],set:v=>{activityItemFormState.links=v;},own:()=>document.getElementById('activity-item-label')?.value||''});
   renderActivityTypes();renderActivityTags();
   document.getElementById('activity-save-button').textContent=activityItemFormState.id?'Save changes':'Post update ↑';
   document.getElementById('activity-item-modal').style.display = 'flex';
@@ -6683,6 +6919,8 @@ async function persistActivityItemForm() {
   }
 
   let catalogItem = activityCatalog.selected ? {...activityCatalog.selected, type} : null;
+  { const noteText = String(note || ''), linked = (activityItemFormState.links || []).filter(l => noteText.includes(l.text));
+    if (catalogItem) { delete catalogItem.links; if (linked.length) catalogItem.links = linked; } }
   if (catalogItem && activityItemFormState.tmdbId && ['movie','tv'].includes(type) && !postYearInfo({catalog_item: catalogItem}).known) {
     const year = await tmdbReleaseYear(type, activityItemFormState.tmdbId);
     if (year) catalogItem = {...catalogItem, year};
@@ -6698,7 +6936,7 @@ async function persistActivityItemForm() {
       const kind=same?fc.attachment.kind:(['movie','tv','book','song','artist','podcast'].includes(type)?type:'book');
       const {status:_s,...base}=fc.attachment;
       const attachment=same?base:{kind,id:activityItemFormState.tmdbId||null,title:label,art:art||'',year:String(sel.meta||sel.year||''),label:FEED_KIND_LABEL[kind]||''};
-      const post={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:note||null,art_url:attachment.art||art||null,catalog_item:{kind:'text_post',attachment},tags:row.tags,activity_date:date,is_private:row.is_private,user_id:currentUser.id};
+      const post={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:note||null,art_url:attachment.art||art||null,catalog_item:{kind:'text_post',attachment,...(row.catalog_item?.links?{links:row.catalog_item.links}:{})},tags:row.tags,activity_date:date,is_private:row.is_private,user_id:currentUser.id};
       const ins=await sb.from('activity_feed').insert(post);if(ins.error)throw ins.error;
       await ciSetState(fc.id,'done');await ciRefreshViews(fc.userId);
       showToast(row.is_private?'Saved for you and moved out of Currently into.':'Posted and moved out of Currently into.');
@@ -8443,11 +8681,17 @@ async function searchHeaderCatalog(q, seq) {
     </div>`).join('');
 }
 async function headerCatalogAdd(i, dest, btn) {
-  let p = headerCatalog[i]; if (!p) return;
-  if (!currentUser || !sb) { promptJoinTasteList('Join TasteList to save this to your list.'); return; }
-  if (btn.classList.contains('is-done')) return;
+  const p = headerCatalog[i]; if (!p) return;
+  const saved = await catalogQuickAdd(p, dest, btn);
+  if (saved) headerCatalog[i] = saved;
+}
+// Adds a catalog title (search result, linked title in a post, …) to Favorites or What's Next.
+async function catalogQuickAdd(p, dest, btn) {
+  if (!p) return null;
+  if (!currentUser || !sb) { promptJoinTasteList('Join TasteList to save this to your list.'); return null; }
+  if (btn.classList.contains('is-done')) return null;
   const uid = currentUser.id;
-  if (isTvForSeason(p)) { const s = await withSeason(p, 'title'); if (!s) return; p = headerCatalog[i] = s; }
+  if (isTvForSeason(p)) { const s = await withSeason(p, 'title'); if (!s) return null; p = s; }
   btn.disabled = true; btn.setAttribute('aria-busy', 'true');
   try {
     if (!(await requireFreshSession()) || currentUser?.id !== uid) throw Error('Please sign in again.');
@@ -8468,6 +8712,7 @@ async function headerCatalogAdd(i, dest, btn) {
     if (viewedProfile?.id === uid) loadViewedProfileData().catch(() => {});
   } catch (e) { showToast('Couldn’t add it: ' + (e.message || 'please try again')); }
   finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+  return p;
 }
 
 // Everything people (that this viewer can see) have posted about one title, newest first.
@@ -8509,7 +8754,7 @@ async function openTitleConversation(id) {
     const isSpoiler = isSpoilerPost(r), note = String(r.note || '').trim();
     const body = !note ? `<span class="tc-empty">${esc(r.sub || 'No note')}</span>`
       : isSpoiler ? `<span class="tc-empty">Spoilers · tap to read</span>`
-      : spoilerHtml(note.length > 280 ? note.slice(0, 280).replace(/\s+\S*$/, '') + '…' : note, 'p:' + r.id);
+      : spoilerHtml(note.length > 280 ? note.slice(0, 280).replace(/\s+\S*$/, '') + '…' : note, 'p:' + r.id);   // a preview inside a tappable row: no links (a button can't hold buttons)
     const part = tvPartLabel(r.catalog_item?.attachment);
     return `<button type="button" class="tc-post" onclick="openTitleConversationPost(${i})">
       ${profileAvatarHtml({ ...r.profiles, id: r.user_id }, 34)}
@@ -10759,7 +11004,10 @@ async function loadCustomLists(userId, tab) {
       const home = {};
       data.forEach(row => { const h = home[row.category] || (home[row.category] = { movie: 0, tv: 0, first: row.type }); h[row.type === 'tv' ? 'tv' : 'movie']++; });
       const tabOf = cat => { const h = home[cat]; return h.tv > h.movie || (h.tv === h.movie && h.first === 'tv') ? 'tv' : 'movies'; };
-      data = data.filter(row => tabOf(row.category) === tab);
+      // Lists the old onboarding made from its questions ("Recent obsessions", …) mix movies and shows
+      // by design, so each title goes to its own kind there: The Bear shows under TV, not Movies.
+      const ownKind = row => row.type === 'tv' ? 'tv' : 'movies';
+      data = data.filter(row => (isOnboardingQuestionList(row.category) ? ownKind(row) : tabOf(row.category)) === tab);
     }
     data.forEach(row => {
       const cat = row.category || 'Untitled';
@@ -21118,7 +21366,7 @@ function activityCardHtml(item, globalIndex) {
   const iconType = MEDIA_ICONS[item.icon] ? item.icon : 'song';
   const iconColor = (MEDIA_ICONS[iconType] || MEDIA_ICONS.music).color;
   const typeIcon = badgeIcon(iconType, 13);
-  const note = item.note ? (isSpoilerPost(item) ? spoilerPostWrap(item.id, item.label || '', `<div class="activity-note">${renderActivityNote(item.note,'p:'+item.id)}</div>`) : `<div class="activity-note">${renderActivityNote(item.note,'p:'+item.id)}</div>`) : '';
+  const note = item.note ? (isSpoilerPost(item) ? spoilerPostWrap(item.id, item.label || '', `<div class="activity-note">${renderActivityNote(item.note,'p:'+item.id,noteLinksOf(item))}</div>`) : `<div class="activity-note">${renderActivityNote(item.note,'p:'+item.id,noteLinksOf(item))}</div>`) : '';
   const isPlaylistAnnouncement = item.type === 'list' && item.tab === 'playlist';
   const art = isPlaylistAnnouncement
     ? tripPlaylistMosaicHtml(item.label)
@@ -22288,7 +22536,7 @@ function persistFeedDraft() {
   try {
     const d = feedPostDraft; if (!d?.userId || d.id) return;
     if (!feedDraftHasContent()) { localStorage.removeItem(feedDraftKey(d.userId)); return; }
-    localStorage.setItem(feedDraftKey(d.userId), JSON.stringify({ text: d.text || '', attachment: d.attachment || null, spoiler: !!d.spoiler, private: !!d.private, date: d.date || null, tags: TAG_FIELDS.feed?.selected || [], at: Date.now() }));
+    localStorage.setItem(feedDraftKey(d.userId), JSON.stringify({ text: d.text || '', attachment: d.attachment || null, spoiler: !!d.spoiler, private: !!d.private, date: d.date || null, links: (d.links || []).filter(l => (d.text || '').includes(l.text)), tags: TAG_FIELDS.feed?.selected || [], at: Date.now() }));
   } catch (_) {}
 }
 function savedFeedDraft(uid) {
@@ -22684,7 +22932,7 @@ async function openCiComposer(opts = {}) {
     if (currentUser?.id !== uid) return;
     items = (data || []).map(r => ({ ...(r.item || {}), status: r.status, _rowId: r.id }));
   }
-  ciDraft = { uid, items, original: items.map(ciKey).join(','), text, heading: opts.post?.catalog_item?.heading || '', private: priv, showMore: priv, saving: false, editPostId: opts.post?.id || null,
+  ciDraft = { uid, items, original: items.map(ciKey).join(','), text, links: opts.post ? noteLinksOf(opts.post) : [], heading: opts.post?.catalog_item?.heading || '', private: priv, showMore: priv, saving: false, editPostId: opts.post?.id || null,
     adding: !items.length, q: '', results: [], searching: false, seq: 0, error: '' };
   ciEnsureModal().hidden = false; document.body.classList.add('fc-open');
   renderCiComposer();
@@ -22724,7 +22972,9 @@ function renderCiComposer() {
       : `<button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>${ciFreshItems(d).length && !d.private ? 'Just add it' : 'Save without posting'}</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Sharing…' : d.private ? 'Save for me' : 'Share with a note'}</button>`}</div>
    </footer>`;
   const t = document.getElementById('ci-text'); if (t && d.text) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 240) + 'px'; }
+  if (t && !d.saving) noteLinkerBind('ci-text', { get: () => d.links || [], set: v => { d.links = v; }, own: '' });
 }
+function ciLinksField(d, text) { const t = String(text || ''), l = (d.links || []).filter(x => t.includes(x.text)); return l.length ? { links: l } : {}; }
 function ciSyncButtons() {
   const d = ciDraft, b = document.getElementById('ci-share'); if (!d || !b) return;
   b.disabled = !(d.items.length > 0 && !d.saving && d.text.length <= 3000);
@@ -22784,7 +23034,7 @@ async function ciSubmit(share) {
       // What the post held before this edit, straight from the database, so we know which titles are new.
       const { data: before } = await sb.from('activity_feed').select('catalog_item').eq('id', d.editPostId).eq('user_id', uid).maybeSingle();
       if (before?.catalog_item) prev = { ...(prev || {}), catalog_item: before.catalog_item };
-      const res = await sb.from('activity_feed').update({ note: text || null, is_private: !!d.private, art_url: snapshot[0]?.art || null, sub: ciPostSub(snapshot), catalog_item: { ...(prev?.catalog_item || {}), heading: undefined, kind: 'currently_into', items: snapshot, ...headingField } }).eq('id', d.editPostId).eq('user_id', uid);
+      const res = await sb.from('activity_feed').update({ note: text || null, is_private: !!d.private, art_url: snapshot[0]?.art || null, sub: ciPostSub(snapshot), catalog_item: { ...(prev?.catalog_item || {}), heading: undefined, links: undefined, kind: 'currently_into', items: snapshot, ...headingField, ...ciLinksField(d, text) } }).eq('id', d.editPostId).eq('user_id', uid);
       if (res.error) throw res.error;
       // Titles added while editing a post also join your live Currently into list. Titles taken
       // out of an old post stay on the list (the post is a snapshot; finishing happens on the list).
@@ -22818,7 +23068,7 @@ async function ciSubmit(share) {
         // The post is about what's new: only the titles just added (the whole list only if nothing was added).
         const was = new Set(String(d.original || '').split(',').filter(Boolean)), fresh = snapshot.filter(it => !was.has(ciKey(it))), shared = fresh.length ? fresh : snapshot;
         const post = { user_id: uid, label: 'Currently into', type: 'other', sub: ciPostSub(shared), note: text || null, art_url: shared[0]?.art || null,
-          catalog_item: { kind: 'currently_into', items: shared, ...headingField }, tags: [], activity_date: localDateISO(), is_private: !!d.private };
+          catalog_item: { kind: 'currently_into', items: shared, ...headingField, ...ciLinksField(d, text) }, tags: [], activity_date: localDateISO(), is_private: !!d.private };
         const ins = await sb.from('activity_feed').insert(post); if (ins.error) throw ins.error;
       }
     }
@@ -23073,7 +23323,7 @@ function ciPostHtml(row, profile = false) {
   const controls = mine ? `<div class="feed-post-owner"><button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editCiPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>` : '';
   // Artwork-first shelf: one row of tiles that scrolls sideways (arrows on desktop, swipe on phones).
   const gallery = `<div class="cip"><div class="cip-wrap"><div class="cip-row" role="list" aria-label="${esc(String(row.catalog_item?.heading || '').trim() || CI_DEFAULT_HEADING)}" onscroll="cipSync(this)">${items.map(it => { const meta = ciMeta(it), st = CI_STATUS[it.status], col = st?.color || '#8b8b93'; const sk = titleSummaryKey('cip:' + row.id + ':' + items.indexOf(it), it, owner); return `<div class="cip-item${CI_SQUARE.includes(it.kind) ? ' is-square' : ''}" role="listitem"><button type="button" class="cip-open" aria-label="About ${esc(it.title)}" onclick="openFeedItemSummary('${esc(jsStr(sk))}')"></button><span class="cip-art" style="--sc:${col}">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cip-fallback" aria-hidden="true">${esc(it.title)}</span>${wnCorner(ciSaveHtml(it, owner))}</span>${st ? `<span class="cip-label" style="--sc:${col}">${badgeIcon(st.icon, 10)}${st.label}</span>` : ''}<strong title="${esc(it.title)}">${esc(it.title)}</strong>${meta ? `<small title="${esc(meta)}">${esc(meta)}</small>` : ''}</div>`; }).join('')}</div><button type="button" class="cip-nav cip-prev" aria-label="Scroll titles left" tabindex="-1" onclick="cipStep(this,-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="cip-nav cip-next" aria-label="Scroll titles right" tabindex="-1" onclick="cipStep(this,1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></div>`;
-  const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id)}</div>` : '';
+  const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id, { links: noteLinksOf(row) })}</div>` : '';
   // Feed: the automatic heading reads "Currently into"; a heading the person wrote stays as written.
   const ciHeading = String(row.catalog_item?.heading || '').trim();
   const feedControls = !profile && controls ? fpMoreHtml(controls.replace(/^<div class="feed-post-owner">/, '').replace(/<\/div>$/, '')) : '';
@@ -23110,7 +23360,7 @@ function editCiPost(id) {
 function renderFeedComposer(){
  const host=document.getElementById('feed-composer');if(!host)return;
  if(!currentUser){host.innerHTML='';feedComposerOpen=false;const m=document.getElementById('feed-composer-modal');if(m)m.hidden=true;document.body.classList.remove('fc-open');return;}
- if(feedPostDraft.userId!==currentUser.id){const sv=savedFeedDraft(currentUser.id);feedPostDraft={userId:currentUser.id,text:sv?.text||'',id:null,saving:false,requestId:null,attachment:sv?.attachment||null,spoiler:!!sv?.spoiler,private:!!sv?.private,date:sv?.date||null};tagFieldInit('feed',sv?.tags||[]);}
+ if(feedPostDraft.userId!==currentUser.id){const sv=savedFeedDraft(currentUser.id);feedPostDraft={userId:currentUser.id,text:sv?.text||'',id:null,saving:false,requestId:null,attachment:sv?.attachment||null,spoiler:!!sv?.spoiler,private:!!sv?.private,date:sv?.date||null,links:Array.isArray(sv?.links)?sv.links:[]};tagFieldInit('feed',sv?.tags||[]);}
  persistFeedDraft();
  // Collapsed entry on the Feed
  const draft=feedDraftHasContent(), p=feedPostDraft.attachment;
@@ -23147,6 +23397,7 @@ function renderFeedComposer(){
   </footer>`;
  sizeFeedPostInput();
  renderTagChips('feed');
+ if(feedPostDraft.attachment&&!feedPostDraft.saving)noteLinkerBind('feed-post-text',{get:()=>feedPostDraft.links||[],set:v=>{feedPostDraft.links=v;},own:feedPostDraft.attachment?.title});
  if(!feedPostDraft.attachment)renderFeedTitleFilters(document.getElementById('feed-title-query')?.value||'');
 }
 function openFeedComposer(focusId) {
@@ -23186,7 +23437,7 @@ async function publishFeedPost(){
   if(!(await requireFreshSession())||currentUser?.id!==userId)throw Error('Please sign in again to post.');
   const attachment=feedPostDraft.attachment;
   const saved=Object.fromEntries(Object.entries(attachment).filter(([k])=>!k.startsWith('_')));
-  const row={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:text,art_url:onboardingArt(attachment)||null,catalog_item:{kind:'text_post',attachment:saved,...(feedPostDraft.spoiler?{spoiler:true}:{})},tags:await tagFieldValue('feed'),activity_date:feedPostDateValue(),is_private:!!feedPostDraft.private};
+  const row={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:text,art_url:onboardingArt(attachment)||null,catalog_item:{kind:'text_post',attachment:saved,...(feedPostDraft.spoiler?{spoiler:true}:{}),...((feedPostDraft.links||[]).some(l=>text.includes(l.text))?{links:feedPostDraft.links.filter(l=>text.includes(l.text))}:{})},tags:await tagFieldValue('feed'),activity_date:feedPostDateValue(),is_private:!!feedPostDraft.private};
   let result;
   if(feedPostDraft.id)result=await sb.from('activity_feed').update(row).eq('id',feedPostDraft.id).eq('user_id',userId).select('id').single();
   else{
@@ -23207,7 +23458,7 @@ function editFeedTextPost(id){
  const r=feedRows.find(r=>r.id===id)||ACTIVITY_FEED_ITEMS.find(r=>r.id===id);
  if(!r||feedPostDraft.saving)return;
  if(feedPostDraft.text.trim()&&!confirm('Replace your current draft with this post?'))return;
- feedTitleSearch.manual=false;feedTitleSearch.seq++;feedTitleSearch.pickedFrom=null;feedPostDraft={userId:currentUser?.id,text:r.note||'',id,saving:false,requestId:null,attachment:(r.catalog_item||r.catalogItem)?.attachment||null,spoiler:isSpoilerPost(r),private:isPrivatePost(r),date:String(r.activity_date||r.activityDate||r.rawDate||'').slice(0,10)||null};tagFieldInit('feed',r.tags||[]);goToFeedView();feedComposerOpen=true;renderFeedComposer();document.getElementById('feed-post-text').focus();document.getElementById('feed-composer').scrollIntoView({behavior:'smooth'});inferFeedTitle(feedPostDraft.text);
+ feedTitleSearch.manual=false;feedTitleSearch.seq++;feedTitleSearch.pickedFrom=null;feedPostDraft={userId:currentUser?.id,text:r.note||'',id,saving:false,requestId:null,links:noteLinksOf(r),attachment:(r.catalog_item||r.catalogItem)?.attachment||null,spoiler:isSpoilerPost(r),private:isPrivatePost(r),date:String(r.activity_date||r.activityDate||r.rawDate||'').slice(0,10)||null};tagFieldInit('feed',r.tags||[]);goToFeedView();feedComposerOpen=true;renderFeedComposer();document.getElementById('feed-post-text').focus();document.getElementById('feed-composer').scrollIntoView({behavior:'smooth'});inferFeedTitle(feedPostDraft.text);
 }
 async function deleteFeedTextPost(id){
  if(!currentUser||!confirm('Delete this update?'))return;
@@ -23224,7 +23475,7 @@ function feedTextPostHtml(row,profile=false){
  const panelId=profile?`inline-comments-profile-${row.id}`:`inline-comments-activity_feed-${row.id}`;
  const commentsOpen=(profile?openProfileCommentPanels:openFeedCommentPanels).has(row.id);
  const who=row.profiles?.display_name||row.profiles?.username||'TasteList member',username=row.profiles?.username||'';
- return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id)}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
+ return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarHtml(row.profiles,38)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id,{links:noteLinksOf(row)})}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
 }
 
 // ── Currently into in the feed: compact status cards ──
@@ -23846,7 +24097,7 @@ function publicActivityCardHtml(row,profile=false) {
   summaryFeedRows.set(String(row.id),row);
   const meta = ACTIVITY_TYPE_META[row.type] || ACTIVITY_TYPE_META.movie;
   const typeIcon = badgeIcon(meta.icon, 13);
-  const noteBody = row.note ? (profile ? `<div class="activity-note">${renderActivityNote(row.note,'p:'+row.id)}</div>` : `<div class="activity-note-inline" style="font-size:14px;color:var(--text);line-height:1.55;margin-top:8px;">${renderActivityNote(row.note,'p:'+row.id)}</div>`) : '';
+  const noteBody = row.note ? (profile ? `<div class="activity-note">${renderActivityNote(row.note,'p:'+row.id,noteLinksOf(row))}</div>` : `<div class="activity-note-inline" style="font-size:14px;color:var(--text);line-height:1.55;margin-top:8px;">${renderActivityNote(row.note,'p:'+row.id,noteLinksOf(row))}</div>`) : '';
   const note = isSpoilerPost(row) ? spoilerPostWrap(row.id, [row.label, tvPartLabel(row.catalog_item?.attachment)].filter(Boolean).join(' · '), noteBody) : noteBody;
   const mosaicCells = row._mosaicArt
     ? row._mosaicArt.map(u => `<div style="background-image:url('${esc(u)}');background-size:cover;background-position:center;"></div>`).join('') +
@@ -28617,6 +28868,123 @@ async function sharedInboxSave(){
 #friend-invite-dialog .fi-fine{font-size:12px;line-height:1.5;color:#A6A3AA;text-align:center;margin:14px 0 0}
 #fi-status:empty{display:none}
 #fi-message-editor summary:focus-visible{outline:2px solid #C4A5FA;outline-offset:3px;border-radius:4px}
+</style>
+
+<style id="profile-mobile-polish">
+/* Brand color for the favorites controls at every size: lavender, not the saturated purple. */
+html body #fav-filter-bar .fav-chip[aria-pressed="true"]{background:#cbb0f4!important;color:#15121b!important;border-color:#d7c1fa!important}
+html body #fav-filter-bar .fav-cta .ed-primary{background:linear-gradient(120deg,#e0caff,#bc9eee)!important;color:#15111c!important;border:1px solid #d9befa!important}
+
+@media (max-width:600px){
+  /* ── Defining Picks: one swipeable row of equal cards ── */
+  html body #favorites-portrait .defining-picks-panel{padding-bottom:4px}
+  html body #favorites-portrait .defining-picks-heading{align-items:center;margin-bottom:14px}
+  html body #favorites-portrait .defining-picks-heading .ed-sub{font-size:12.5px}
+  html body #profile-picks .dynamic-taste-grid{display:flex!important;gap:10px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;margin:0 -18px;padding:2px 18px 8px;scrollbar-width:none;align-items:stretch;justify-content:flex-start!important;scroll-padding-left:18px}
+  html body #profile-picks .dynamic-taste-grid::-webkit-scrollbar{display:none}
+  html body #profile-picks .dynamic-taste-card{flex:0 0 40%;width:auto!important;max-width:none!important;grid-column:auto!important;justify-self:auto!important;scroll-snap-align:start;border-radius:14px;border:1px solid #343432;background:#151614;transform:none!important;box-shadow:none}
+  html body #profile-picks .dynamic-taste-grid[data-count="1"] .dynamic-taste-card{flex:0 0 52%}
+  html body #profile-picks .dynamic-taste-grid[data-count="2"] .dynamic-taste-card{flex:1 1 0}
+  html body #profile-picks .dynamic-taste-card-heading{border:0;padding:9px 10px 8px;font-size:10px;letter-spacing:.12em;gap:6px}
+  html body #profile-picks .dynamic-taste-card-heading>span{width:18px;height:18px;border-radius:6px}
+  html body #profile-picks .dynamic-taste-card-heading svg{width:11px;height:11px}
+  html body #profile-picks .dynamic-taste-art,html body #profile-picks .dynamic-taste-art[data-tab="music"],html body #profile-picks .dynamic-taste-art[data-count]{aspect-ratio:4/5!important;flex:0 0 auto;margin:0 8px;border-radius:9px;overflow:hidden}
+  html body #profile-picks .dynamic-taste-cell>span{font-size:11px;padding:6px;color:#a6a3a1}
+  html body #profile-picks .dynamic-taste-caption{padding:9px 10px 11px}
+  html body #profile-picks .dynamic-taste-caption strong{font-size:13px;font-weight:600}
+  html body #profile-picks .dynamic-taste-caption>span{font-size:11px;color:#a6a3a1}
+  /* Explore more: a quiet line of "+" links, not another row of big buttons */
+  html body #profile-picks .dynamic-taste-explore{margin-top:12px;padding-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  html body #profile-picks .dynamic-taste-explore h3{margin:0;font-size:12px}
+  html body #profile-picks .dynamic-taste-explore>div{gap:6px}
+  html body #profile-picks .dynamic-taste-explore button{min-height:0;padding:6px 11px;font-size:12px;border-style:dashed;color:#d8d3cc}
+
+  /* ── Filter chips and add button share one row ── */
+  html body #fav-filter-bar{display:flex!important;flex-direction:row!important;align-items:center;flex-wrap:nowrap;gap:8px;padding:14px 18px 4px!important}
+  html body #fav-filter-bar[hidden]{display:none!important}
+  html body #fav-filter-bar .fav-chips{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;margin:0;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent);padding-right:16px}
+  html body #fav-filter-bar .fav-chips::-webkit-scrollbar{display:none}
+  html body #fav-filter-bar .fav-chip{flex:0 0 auto;min-height:34px;padding:6px 13px;font-size:12.5px}
+  html body #fav-filter-bar .fav-cta{flex:0 0 auto!important;width:auto!important;max-width:none!important;margin:0!important;flex-direction:row;align-items:center}
+  html body #fav-filter-bar .fav-cta .list-create-import{display:none}
+  html body #fav-filter-bar .fav-cta .ed-primary{width:38px!important;min-width:0!important;height:38px;min-height:0!important;padding:0!important;border-radius:50%!important;font-size:0!important;gap:0;display:inline-flex;align-items:center;justify-content:center}
+  html body #fav-filter-bar .fav-cta .ed-primary svg{width:16px;height:16px}
+
+  /* ── Section and list headings: one quiet label, one serif title, a small edit icon ── */
+  html body #tab-favorites .fav-cat-head{padding:26px 18px 0}
+  html body #tab-favorites .fav-cat-title{font-size:10.5px;letter-spacing:.14em}
+  html body #tab-favorites .music-section-header{padding:10px 18px 8px!important;gap:6px;min-height:0}
+  html body #tab-favorites .music-section-title{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important;font-size:19px!important;font-weight:500!important;letter-spacing:-.02em!important;color:#f4f0e9!important;line-height:1.2}
+  html body #tab-favorites .list-edit-slot .list-icon-control,html body #tab-favorites .music-section-header .list-icon-control{width:30px;height:30px;border:0;background:transparent;color:#8d8a86}
+  html body #tab-favorites .list-icon-control svg{width:15px;height:15px}
+  html body #tab-favorites .music-section-divider{display:none}
+  html body #tab-favorites .extra-heading{display:flex!important;flex-direction:row!important;align-items:center;justify-content:flex-start!important;gap:6px;padding:10px 18px 8px!important}
+  html body #tab-favorites .extra-heading h3{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important;font-size:19px!important;font-weight:500!important;letter-spacing:-.02em;color:#f4f0e9!important;margin:0}
+  html body #tab-favorites .extra-heading .list-icon-control{width:30px;height:30px;border:0;background:transparent;color:#8d8a86}
+  html body #tab-favorites .ob-pick-card{background:none!important;border:0!important;padding:0!important}
+  html body #tab-favorites .ob-pick-card .ob-art{aspect-ratio:1/1!important;height:auto!important}
+  html body #tab-favorites .fav-type-section.fav-divided{border-top:1px solid #262624}
+
+  /* ── Lists: one swipeable row each, about three titles across ── */
+  html body #tab-favorites .hscroll-btn{display:none!important}
+  html body #tab-favorites .top5-section,html body #tab-favorites .extra-list{padding-left:0!important;padding-right:0!important;margin-bottom:6px}
+  html body #tab-favorites .artist-grid,html body #tab-favorites .ob-pick-grid.hrow,html body #tab-favorites .other-fav-grid{display:flex!important;flex-wrap:nowrap!important;grid-template-columns:none!important;gap:10px!important;overflow-x:auto!important;overflow-y:hidden;scroll-snap-type:x proximity;padding:2px 18px 8px!important;margin:0!important;width:auto!important;max-width:none!important;scrollbar-width:none;scroll-padding-left:18px}
+  html body #tab-favorites .artist-grid::-webkit-scrollbar,html body #tab-favorites .ob-pick-grid.hrow::-webkit-scrollbar,html body #tab-favorites .other-fav-grid::-webkit-scrollbar{display:none}
+  html body #tab-favorites .artist-grid>*,html body #tab-favorites .ob-pick-grid.hrow>*,html body #tab-favorites .other-fav-grid>*{flex:0 0 29%!important;width:auto!important;max-width:none!important;min-width:0;scroll-snap-align:start}
+  html body #tab-favorites .artist-tile{background:none!important;border:0!important;border-radius:0;box-shadow:none!important;transform:none!important}
+  html body #tab-favorites .artist-tile .tile-img-wrap{aspect-ratio:2/3!important;height:auto!important;border-radius:8px!important;border:1px solid #ffffff1a;background:linear-gradient(145deg,#2a2730,#17181b)}
+  html body #favorites-section-music .artist-tile .tile-img-wrap{aspect-ratio:1/1!important}
+  html body #favorites-section-music .artist-tile .tile-img-wrap img{object-position:center 25%}
+  html body #tab-favorites .tile-placeholder{font-size:10px;color:#6b6862}
+  html body #tab-favorites .artist-tile .tile-label{border:0!important;padding:7px 1px 0!important;font-size:12px!important;font-weight:500!important;line-height:1.3;background:none!important}
+  html body #tab-favorites .artist-tile .tile-label>div:first-child{font-size:12px!important;font-weight:500!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html body #tab-favorites .artist-tile .tile-label>div+div{font-size:11px!important;color:#8d8a86!important;font-weight:400!important}
+  html body #tab-favorites .tile-rank{display:none}
+  html body #tab-favorites .ob-pick-card .ob-art{border-radius:8px}
+  html body #tab-favorites .list-engage{padding:0 12px 4px!important;margin-top:0!important}
+  html body #tab-favorites .list-engage .sl-engage-btn{min-height:30px;padding:4px 6px;font-size:12px;color:#8d8a86}
+  html body #tab-favorites .list-engage svg{width:16px;height:16px}
+  html body #tab-favorites .music-song-hint{padding:0 18px!important;font-size:12px;margin:2px 0 8px}
+}
+</style>
+
+<style id="note-title-links">
+/* Linked titles inside a post: lavender with a dotted underline, tappable like a mention. */
+.note-title-link{display:inline;padding:0;margin:0;border:0;background:none;font:inherit;line-height:inherit;color:#cbb0f4;text-decoration:underline dotted;text-decoration-thickness:1.5px;text-underline-offset:3px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+html body .note-title-link{min-height:0!important;min-width:0!important;height:auto!important;padding:0!important;vertical-align:baseline;border-radius:0}
+html body .note-link-chip button{min-height:0!important;min-width:0!important}
+.note-title-link:hover{color:#e0caff;text-decoration-style:solid}
+.note-title-link:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px;border-radius:3px}
+.note-link-art{display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:8px;background:linear-gradient(145deg,#383044,#1b1c21);color:#d1b9f4;text-align:center;font-size:13px;padding:0}
+.note-link-art.is-poster{aspect-ratio:2/3}.note-link-art.is-square{aspect-ratio:1/1}
+.note-link-art img{width:100%;height:100%;object-fit:cover;display:block}.note-link-art span{padding:10px}
+.note-link-kind{color:#cbb0f4}
+.note-link-actions{display:flex;gap:8px;flex-wrap:wrap}
+.note-link-add{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:9px 14px;border:1px solid #55524d;border-radius:22px;background:transparent;color:#eee9e2;font:inherit;font-size:13px;cursor:pointer}
+.note-link-add:hover{background:#ffffff0d}.note-link-add.is-done{border-color:#cbb0f4;color:#cbb0f4}
+/* While writing: linked + suggested titles under the text box, and the "+" search. */
+.note-links{margin:6px 0 4px;display:flex;flex-direction:column;gap:6px}
+.note-link-chips{display:flex;flex-wrap:wrap;gap:6px}
+.note-link-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:30px;padding:2px 3px 2px 10px;border-radius:16px;font-size:12.5px;line-height:1.2;color:#eee9e2}
+.note-link-chip small{color:#a6a3a1;font-size:11px;white-space:nowrap}
+.note-link-chip>button:last-child{display:inline-grid;place-items:center;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#a6a3a1;font-size:15px;cursor:pointer;flex-shrink:0}
+.note-link-chip>button:last-child:hover{background:#ffffff14;color:#fff}
+.note-link-chip.is-linked{background:#cbb0f41f;border:1px solid #cbb0f466;color:#e7dafc}
+.note-link-chip.is-linked svg{color:#cbb0f4;flex-shrink:0}
+.note-link-chip.is-suggested{border:1px dashed #6b6862;padding-left:2px}
+.note-link-chip .nl-accept{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:0 4px 0 8px;border:0;background:none;color:#eee9e2;font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.note-link-chip .nl-accept b{font-weight:600;color:#fff}
+.note-link-chip.is-suggested:hover{border-color:#cbb0f4}
+.note-link-hint{display:flex;align-items:center;gap:6px;margin:0;font-size:11.5px;color:#8d8a86}
+.note-link-hint kbd{font:inherit;font-weight:600;color:#cbb0f4;padding:0 5px;border:1px solid #45423c;border-radius:5px}
+.note-link-search{border:1px solid #45423c;border-radius:12px;background:#1b1c1b;padding:4px;box-shadow:0 12px 30px #0008;max-height:300px;overflow:auto}
+.note-link-result{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:none;color:#eee9e2;font:inherit;text-align:left;cursor:pointer}
+.note-link-result.is-active,.note-link-result:hover{background:#cbb0f41f}
+.nl-thumb{flex:0 0 auto;width:30px;border-radius:4px;overflow:hidden;background:linear-gradient(145deg,#383044,#1b1c21)}
+.nl-thumb.is-poster{aspect-ratio:2/3}.nl-thumb.is-square{aspect-ratio:1/1}.nl-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.nl-text{min-width:0;display:flex;flex-direction:column}.nl-text strong{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nl-text small{font-size:11.5px;color:#a6a3a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note-link-empty{margin:0;padding:8px 10px;font-size:12.5px;color:#a6a3a1}
+@media (pointer:coarse){html body .note-link-chip>button:last-child{width:30px;height:30px}.note-link-chip{min-height:34px}}
 </style>
 </body>
 </html>
