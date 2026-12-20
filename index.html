@@ -11237,10 +11237,13 @@ async function loadCustomLists(userId, tab) {
       const home = {};
       data.forEach(row => { const h = home[row.category] || (home[row.category] = { movie: 0, tv: 0, first: row.type }); h[row.type === 'tv' ? 'tv' : 'movie']++; });
       const tabOf = cat => { const h = home[cat]; return h.tv > h.movie || (h.tv === h.movie && h.first === 'tv') ? 'tv' : 'movies'; };
-      // Lists the old onboarding made from its questions ("Recent obsessions", …) mix movies and shows
-      // by design, so each title goes to its own kind there: The Bear shows under TV, not Movies.
+      // But a list that really mixes both kinds is split, each title under its own kind with the same list
+      // name: Aditi's "Recent ❤️s" (10 movies, 18 shows) shows its movies under Movies and its shows under
+      // TV. That covers the old onboarding's question lists ("Recent obsessions", …), which mix by design,
+      // and any list with at least 3 of the less common kind. A lone stray still stays with the majority.
       const ownKind = row => row.type === 'tv' ? 'tv' : 'movies';
-      data = data.filter(row => (isOnboardingQuestionList(row.category) ? ownKind(row) : tabOf(row.category)) === tab);
+      const split = cat => { const h = home[cat]; return isOnboardingQuestionList(cat) || Math.min(h.tv, h.movie) >= 3; };
+      data = data.filter(row => (split(row.category) ? ownKind(row) : tabOf(row.category)) === tab);
     }
     data.forEach(row => {
       const cat = row.category || 'Untitled';
