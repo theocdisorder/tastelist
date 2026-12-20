@@ -49,7 +49,7 @@ if (new URLSearchParams(location.search).has('list')) {
 <meta property="og:image:alt" content="TasteList: You are what you love. Make yours at tastelist.app">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://tastelist.app/og-image.png">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <meta name="twitter:title" content="TasteList — You are what you love">
 <meta name="twitter:description" content="Share the music, movies, TV and books that made you — and see what your friends love.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -5388,7 +5388,9 @@ async function landingArtistArtFallback(imgEl, artistName) {
 const SUPABASE_URL = 'https://dqjsenstzcmbsvmmtypd.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_T3tizMfDuTlY9VIbpU--nw_URMN0B1-';
 const supabaseConfigured = SUPABASE_URL !== 'YOUR_SUPABASE_PROJECT_URL' && SUPABASE_ANON_KEY !== 'YOUR_SUPABASE_ANON_KEY';
-const sb = supabaseConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+// The Supabase library is pinned to one version (see the <script> tag) because passkeys are a beta
+// feature whose API may change; update both together on purpose.
+const sb = supabaseConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { experimental: { passkey: true } } }) : null;
 
 let currentUser = null;
 let currentProfile = null;
@@ -8459,6 +8461,7 @@ function renderHeaderAccountMenu() {
   btn.innerHTML = profileAvatarHtml(p, 30);
   menu.innerHTML = `<button type="button" role="menuitem" class="hdr-menu-who" onclick="closeHeaderProfileMenu();goToMyProfileView()">${profileAvatarHtml(p, 36)}<span><strong>${esc(name)}</strong>${p.username ? `<small>@${esc(p.username)} · View profile</small>` : '<small>View profile</small>'}</span></button>
     <button type="button" role="menuitem" onclick="closeHeaderProfileMenu();inviteFriendToTasteList()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>Invite friends</button>
+    <button type="button" role="menuitem" onclick="closeHeaderProfileMenu();openPasskeyManager()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4.5h-1"/><path d="M9 16c1.7 1.2 4.3 1.2 6 0"/></svg>Face ID &amp; passkeys</button>
     <button type="button" role="menuitem" class="hdr-menu-signout" onclick="closeHeaderProfileMenu();signOut()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>`;
 }
 function toggleHeaderProfileMenu(force) {
@@ -8827,7 +8830,191 @@ function openAuthModal(mode) {
   updateAuthModalMode();
   document.getElementById('auth-modal').style.display = 'flex';
 }
+// ── Face ID / passkey sign-in ──
+// Passkeys let people sign in with Face ID, Touch ID, a fingerprint or their screen lock instead of a
+// password (Supabase Auth passkeys, beta). They're an extra way in: email and Google always still work.
+// Everything here checks first and fails quietly: if this device, this browser or the server can't do
+// passkeys, the passkey options simply don't appear.
+const PASSKEY_OFF_KEY = 'tl_passkey_off';           // server said passkeys are off: hide them for a while
+const PASSKEY_ASKED_KEY = 'tl_passkey_asked_';      // + user id: we've offered Face ID on this device
+let passkeyDeviceOk = null, passkeyAutofill = null;
+function passkeyServerOff() { try { return Date.now() - (+localStorage.getItem(PASSKEY_OFF_KEY) || 0) < 6 * 3600e3; } catch (_) { return false; } }
+function markPasskeyOff() { try { localStorage.setItem(PASSKEY_OFF_KEY, String(Date.now())); } catch (_) {} passkeyDeviceOk = false; syncPasskeyUi(); }
+async function passkeyReady() {
+  if (passkeyServerOff()) return false;
+  if (passkeyDeviceOk !== null) return passkeyDeviceOk;
+  try {
+    passkeyDeviceOk = !!(sb && typeof sb.auth.signInWithPasskey === 'function' && typeof sb.auth.registerPasskey === 'function' && sb.auth.passkey
+      && window.isSecureContext && window.PublicKeyCredential
+      && await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+  } catch (_) { passkeyDeviceOk = false; }
+  return passkeyDeviceOk;
+}
+// What people call it on this device. Browsers don't say Face ID vs Touch ID; Apple's own prompt does.
+function passkeyMethod() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'Face ID';
+  if (/Android/i.test(ua)) return 'fingerprint or face';
+  return 'a passkey';
+}
+function passkeyErrorCode(error) { return String(error?.code || error?.error_code || error?.name || '').toLowerCase(); }
+function passkeyCancelled(error) { const c = passkeyErrorCode(error), m = String(error?.message || ''); return c === 'notallowederror' || c === 'aborterror' || /not allowed|cancel|abort|timed out/i.test(m); }
+function passkeyFriendlyError(error) {
+  const c = passkeyErrorCode(error);
+  if (c === 'passkey_disabled') { markPasskeyOff(); return `${passkeyMethod() === 'Face ID' ? 'Face ID' : 'Passkey'} sign-in isn’t available right now. Use your email or Google.`; }
+  if (c === 'webauthn_credential_not_found') return 'That passkey isn’t linked to a TasteList account anymore. Sign in with email or Google, then turn it on again.';
+  if (c === 'email_not_confirmed') return 'Confirm your email first: open the email from TasteList and tap the link.';
+  if (c === 'webauthn_credential_exists') return 'This device is already set up.';
+  if (c === 'too_many_passkeys') return 'You’ve saved the most passkeys allowed. Remove one in Face ID & passkeys, then try again.';
+  if (/browser does not support webauthn/i.test(error?.message || '')) { passkeyDeviceOk = false; syncPasskeyUi(); return 'This browser can’t use passkeys. Use your email or Google.'; }
+  return 'That didn’t work. Try again, or use your email or Google.';
+}
+function passkeySignedIn() { try { localStorage.setItem('tl_passkey_used', '1'); } catch (_) {} currentUser = null; window.location.reload(); }
+
+// Sign-in screen: a "Sign in with Face ID" button, plus passkeys offered in the email field's autofill.
+async function syncPasskeyUi() {
+  const btn = document.getElementById('auth-passkey-btn'); if (!btn) return;
+  const ok = authMode === 'signin' && await passkeyReady();
+  btn.hidden = !ok;
+  const label = document.getElementById('auth-passkey-label'); if (label) label.textContent = `Sign in with ${passkeyMethod()}`;
+  if (ok) startPasskeyAutofill(); else stopPasskeyAutofill();
+}
+async function startPasskeyAutofill() {
+  if (passkeyAutofill || document.getElementById('auth-modal')?.style.display === 'none') return;
+  try { if (!(await window.PublicKeyCredential?.isConditionalMediationAvailable?.())) return; } catch (_) { return; }
+  const ctl = new AbortController(); passkeyAutofill = ctl;
+  try {
+    const { data, error } = await sb.auth.signInWithPasskey({ options: { mediation: 'conditional', signal: ctl.signal } });
+    if (passkeyAutofill !== ctl) return;
+    passkeyAutofill = null;
+    if (data?.session) { passkeySignedIn(); return; }
+    if (error && passkeyErrorCode(error) === 'passkey_disabled') markPasskeyOff();
+  } catch (_) { if (passkeyAutofill === ctl) passkeyAutofill = null; }
+}
+function stopPasskeyAutofill() { const c = passkeyAutofill; passkeyAutofill = null; try { c?.abort(); } catch (_) {} }
+async function signInWithPasskeyNow() {
+  const btn = document.getElementById('auth-passkey-btn'), errEl = document.getElementById('auth-modal-error');
+  if (!btn || btn.disabled) return;
+  stopPasskeyAutofill();
+  errEl.style.display = 'none';
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  try {
+    const { data, error } = await authWithDeadline(sb.auth.signInWithPasskey(), 'Sign-in is taking too long. Please try again.', 120000);
+    if (data?.session) { btn.querySelector('#auth-passkey-label').textContent = 'Opening TasteList…'; passkeySignedIn(); return; }
+    if (error && !passkeyCancelled(error)) throw error;
+  } catch (e) {
+    if (!passkeyCancelled(e)) {
+      errEl.style.color = '#F97360'; errEl.style.background = 'rgba(249,115,96,0.1)';
+      errEl.textContent = passkeyFriendlyError(e); errEl.style.display = 'block';
+    }
+  } finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+}
+
+// After someone signs in the usual way: offer Face ID once on this device (only if they have no passkey yet).
+let passkeyOfferTimer = 0;
+function maybeOfferPasskey() {
+  clearTimeout(passkeyOfferTimer);
+  passkeyOfferTimer = setTimeout(async () => {
+    try {
+      const u = currentUser; if (!u || !sb) return;
+      if (typeof shouldShowOnboarding === 'function' && shouldShowOnboarding()) return;
+      if (u.is_anonymous || !(u.email_confirmed_at || u.confirmed_at)) return;
+      const key = PASSKEY_ASKED_KEY + u.id;
+      try { if (localStorage.getItem(key)) return; } catch (_) { return; }
+      if (!(await passkeyReady())) return;
+      const { data, error } = await sb.auth.passkey.list();
+      if (error) { if (passkeyErrorCode(error) === 'passkey_disabled') markPasskeyOff(); return; }
+      if ((data || []).length) { try { localStorage.setItem(key, String(Date.now())); } catch (_) {} return; }
+      if (currentUser?.id !== u.id || document.getElementById('passkey-offer') || document.querySelector('.photo-viewer')) return;
+      showPasskeyOffer(key);
+    } catch (_) {}
+  }, 6000);
+}
+function showPasskeyOffer(key) {
+  const m = passkeyMethod(), name = m === 'a passkey' ? 'a passkey' : m;
+  const el = document.createElement('div');
+  el.id = 'passkey-offer'; el.className = 'passkey-offer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-labelledby', 'passkey-offer-title');
+  el.innerHTML = `<div class="passkey-offer-icon" aria-hidden="true">${PASSKEY_ICON}</div>
+    <div class="passkey-offer-text"><strong id="passkey-offer-title">Sign in with ${esc(name)} next time?</strong><span>No password to type. You can turn it off anytime.</span></div>
+    <div class="passkey-offer-actions"><button type="button" class="passkey-offer-no">Not now</button><button type="button" class="passkey-offer-yes">Turn on</button></div>`;
+  const done = () => { try { localStorage.setItem(key, String(Date.now())); } catch (_) {} el.classList.remove('is-open'); setTimeout(() => el.remove(), 250); };
+  el.querySelector('.passkey-offer-no').onclick = done;
+  el.querySelector('.passkey-offer-yes').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Setting up…';
+    const ok = await addPasskeyForThisDevice();
+    if (ok !== null) done(); else { b.disabled = false; b.textContent = 'Turn on'; }
+  };
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('is-open'));
+}
+// Returns true when saved, false on a real failure, null when the person cancelled the system prompt.
+async function addPasskeyForThisDevice() {
+  try {
+    const { data, error } = await sb.auth.registerPasskey();
+    if (error) {
+      if (passkeyCancelled(error)) return null;
+      if (passkeyErrorCode(error) === 'webauthn_credential_exists') { showToast('This device is already set up.'); return true; }
+      showToast(passkeyFriendlyError(error)); return false;
+    }
+    showToast(`${passkeyMethod() === 'a passkey' ? 'Passkey' : passkeyMethod()} is on. Next time, tap “Sign in with ${passkeyMethod()}”.`);
+    if (document.getElementById('passkey-modal')) renderPasskeyManager();
+    return true;
+  } catch (e) { if (passkeyCancelled(e)) return null; showToast(passkeyFriendlyError(e)); return false; }
+}
+
+// Account menu → "Face ID & passkeys": see saved passkeys, remove one, or add this device.
+const PASSKEY_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4.5h-1"/><path d="M9 16c1.7 1.2 4.3 1.2 6 0"/></svg>';
+function openPasskeyManager() {
+  if (!currentUser) return;
+  closePasskeyManager();
+  const wrap = document.createElement('div');
+  wrap.id = 'passkey-modal'; wrap.className = 'passkey-modal';
+  wrap.addEventListener('click', e => { if (e.target === wrap) closePasskeyManager(); });
+  wrap.innerHTML = `<div class="tl-modal-shell passkey-shell" role="dialog" aria-modal="true" aria-labelledby="passkey-modal-title">
+    <button class="tl-modal-close" aria-label="Close" onclick="closePasskeyManager()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="4" y1="4" x2="20" y2="20"/><line x1="20" y1="4" x2="4" y2="20"/></svg></button>
+    <div id="passkey-modal-title" class="tl-modal-title">Face ID &amp; passkeys</div>
+    <p class="passkey-sub">Sign in with Face ID, Touch ID, a fingerprint or your screen lock instead of a password. Email and Google still work too.</p>
+    <div id="passkey-body" aria-live="polite"><p class="passkey-note">Loading…</p></div></div>`;
+  document.body.appendChild(wrap);
+  renderPasskeyManager();
+}
+function closePasskeyManager() { document.getElementById('passkey-modal')?.remove(); }
+async function renderPasskeyManager() {
+  const body = document.getElementById('passkey-body'); if (!body) return;
+  const ready = await passkeyReady();
+  let list = [], err = null;
+  try { const r = await sb.auth.passkey.list(); list = r.data || []; err = r.error; } catch (e) { err = e; }
+  if (!document.getElementById('passkey-body')) return;
+  if (err && passkeyErrorCode(err) === 'passkey_disabled') { markPasskeyOff(); body.innerHTML = '<p class="passkey-note">Face ID and passkey sign-in isn’t available right now.</p>'; return; }
+  if (err) { body.innerHTML = `<p class="passkey-note">Couldn’t load your passkeys. <button type="button" class="auth-error-action" onclick="renderPasskeyManager()">Try again</button></p>`; return; }
+  const when = d => { try { return new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); } catch (_) { return ''; } };
+  body.innerHTML = (list.length ? `<ul class="passkey-list">${list.map(k => `<li><span class="passkey-li-icon" aria-hidden="true">${PASSKEY_ICON}</span><span class="passkey-li-text"><strong>${esc(k.friendly_name || 'Passkey')}</strong><small>Added ${esc(when(k.created_at))}${k.last_used_at ? ` · last used ${esc(when(k.last_used_at))}` : ''}</small></span><button type="button" class="passkey-remove" onclick="removePasskey('${esc(jsStr(k.id))}', this)" aria-label="Remove ${esc(k.friendly_name || 'passkey')}">Remove</button></li>`).join('')}</ul>`
+      : '<p class="passkey-note">No passkeys yet.</p>')
+    + (ready ? `<button type="button" class="tl-btn-primary passkey-add" onclick="passkeyAddFromManager(this)">${PASSKEY_ICON}<span>${list.length ? 'Add this device' : `Turn on ${esc(passkeyMethod() === 'a passkey' ? 'passkey' : passkeyMethod())} sign-in`}</span></button>`
+      : '<p class="passkey-note">This device or browser can’t save passkeys. Open TasteList on your phone to add one.</p>');
+}
+async function passkeyAddFromManager(btn) { btn.disabled = true; await addPasskeyForThisDevice(); btn.disabled = false; renderPasskeyManager(); }
+async function removePasskey(id, btn) {
+  if (!confirmPasskeyRemove(btn)) return;
+  btn.disabled = true; btn.textContent = 'Removing…';
+  try {
+    const { error } = await sb.auth.passkey.delete({ passkeyId: id });
+    if (error) throw error;
+    showToast('Passkey removed. You can still sign in with email or Google.');
+  } catch (e) { showToast(passkeyFriendlyError(e)); }
+  renderPasskeyManager();
+}
+// Two taps to remove: the first turns the button into "Tap again to remove".
+function confirmPasskeyRemove(btn) {
+  if (btn.dataset.armed) return true;
+  btn.dataset.armed = '1'; btn.textContent = 'Tap again to remove'; btn.classList.add('is-armed');
+  setTimeout(() => { if (btn.isConnected && !btn.disabled) { delete btn.dataset.armed; btn.textContent = 'Remove'; btn.classList.remove('is-armed'); } }, 4000);
+  return false;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('passkey-modal')) closePasskeyManager(); });
+
 function closeAuthModal() {
+  stopPasskeyAutofill();
   document.getElementById('auth-modal').style.display = 'none';
   inviteSignupPending = false;
 }
@@ -8867,6 +9054,7 @@ function updateAuthModalMode() {
   document.getElementById('auth-submit-btn').textContent = isSignIn ? 'Sign in' : 'Sign up';
   document.getElementById('auth-toggle-text').textContent = isSignIn ? "Don't have an account?" : 'Already have an account?';
   document.getElementById('auth-toggle-link').textContent = isSignIn ? 'Sign up' : 'Sign in';
+  syncPasskeyUi();
 }
 
 let passwordAuthBusy = false;
@@ -14005,6 +14193,7 @@ async function initAuth() {
     const { data: { session } } = await sb.auth.getSession();
     currentUser = session?.user || null;
     await loadCurrentProfile();
+    try { maybeOfferPasskey(); } catch (_) {}
     try { ensureForYou(); } catch (_) {}   // start building suggestions now, so they're ready when What's Next opens
   } catch (e) {
     // Network/CORS failure (e.g. opening this file locally instead of the real deployed
@@ -14073,6 +14262,7 @@ async function initAuth() {
     clearTasteConstellation();
     await loadCurrentProfile();
     try { ensureForYou(); } catch (_) {}
+    try { maybeOfferPasskey(); } catch (_) {}
     await resolveViewedProfile();
     await resolveOnboardingProgress();
     await checkFollowStatus();
@@ -28523,13 +28713,14 @@ body.profile-view #profile-feed .pc-more .fp-more-btn { margin:0; background:rgb
     <div id="auth-modal-title" class="tl-modal-title" style="margin-bottom:4px;">Sign in</div>
     <div id="auth-modal-sub" style="font-size:13px;color:var(--muted);margin-bottom:18px;">Welcome back.</div>
     <div id="auth-modal-error" class="tl-modal-error" style="display:none;"></div>
+    <button id="auth-passkey-btn" type="button" class="auth-passkey-btn" hidden onclick="signInWithPasskeyNow()"><span class="auth-passkey-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4.5h-1"/><path d="M9 16c1.7 1.2 4.3 1.2 6 0"/></svg></span><span id="auth-passkey-label">Sign in with Face ID</span></button>
     <button id="auth-google-btn" type="button" onclick="signInWithGoogle()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;margin-bottom:16px;border-radius:28px;border:1px solid #dadce0;background:#fff;color:#1f1f1f;font:inherit;font-size:14px;font-weight:600;cursor:pointer;">
       <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
       <span id="auth-google-label">Continue with Google</span>
     </button>
     <div style="display:flex;align-items:center;gap:12px;margin:0 0 16px;font-size:12px;color:var(--muted);"><span style="flex:1;height:1px;background:var(--border);"></span>or with email<span style="flex:1;height:1px;background:var(--border);"></span></div>
     <div class="tl-field">
-      <input id="auth-email" class="tl-input" type="email" placeholder="Email" autocomplete="email">
+      <input id="auth-email" class="tl-input" type="email" placeholder="Email" autocomplete="username webauthn">
     </div>
     <div class="tl-field">
       <input id="auth-password" class="tl-input" type="password" placeholder="Password" autocomplete="current-password">
@@ -29070,6 +29261,38 @@ html body .avatar-link,html body .activity-card a.avatar-link[href^="?u="]{displ
 <style id="auth-error-action">
 .auth-error-action{display:inline;margin:0 0 0 2px;padding:0;border:0;background:none;color:#cbb0f4;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 html body .auth-error-action{min-height:0!important;min-width:0!important}
+</style>
+
+<style id="passkey-styles">
+.auth-passkey-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;margin-bottom:10px;border-radius:28px;border:1px solid #cbb0f4;background:#cbb0f41a;color:#f4f0e9;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.auth-passkey-btn[hidden]{display:none}
+.auth-passkey-btn:hover{background:#cbb0f42b}
+.auth-passkey-btn[aria-busy="true"]{opacity:.7}
+.auth-passkey-icon{display:inline-flex;color:#cbb0f4}
+.passkey-offer{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));z-index:1200;width:min(440px,calc(100vw - 24px));display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center;padding:14px 14px 12px;border-radius:18px;border:1px solid #45423c;background:#1b1c1b;box-shadow:0 20px 50px #000b;color:#eee9e2;transform:translate(-50%,24px);opacity:0;transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .25s}
+.passkey-offer.is-open{transform:translate(-50%,0);opacity:1}
+.passkey-offer-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#cbb0f41f;color:#cbb0f4}
+.passkey-offer-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.passkey-offer-text strong{font-size:14.5px;font-weight:600;color:#f4f0e9}
+.passkey-offer-text span{font-size:12.5px;color:#a6a3a1}
+.passkey-offer-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px}
+.passkey-offer-actions button{min-height:38px;padding:8px 16px;border-radius:20px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.passkey-offer-no{border:1px solid #45423c;background:transparent;color:#d8d3cc}
+.passkey-offer-yes{border:1px solid #d7c1fa;background:#cbb0f4;color:#15121b}
+.passkey-modal{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.6);backdrop-filter:blur(2px)}
+.passkey-shell{max-width:380px;width:100%}
+.passkey-sub{margin:4px 0 16px;font-size:13px;color:var(--muted,#a6a3a1);line-height:1.45}
+.passkey-note{margin:0 0 14px;font-size:13px;color:#a6a3a1}
+.passkey-list{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:8px}
+.passkey-list li{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;border:1px solid #343432;border-radius:12px;background:#1a1b19}
+.passkey-li-icon{display:inline-flex;color:#cbb0f4;flex:none}
+.passkey-li-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.passkey-li-text strong{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.passkey-li-text small{font-size:11.5px;color:#a6a3a1}
+.passkey-remove{flex:none;min-height:34px;padding:6px 12px;border:1px solid #45423c;border-radius:18px;background:transparent;color:#d8d3cc;font:inherit;font-size:12.5px;cursor:pointer}
+.passkey-remove.is-armed{border-color:#F97360;color:#F97360}
+html body .passkey-add{display:flex!important;align-items:center;justify-content:center;gap:8px;width:100%;background:#cbb0f4!important;color:#15121b!important;border:1px solid #d7c1fa!important}
+@media(prefers-reduced-motion:reduce){.passkey-offer{transition:none}}
 </style>
 </body>
 </html>
