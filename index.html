@@ -7354,7 +7354,7 @@ function tiSetStep(step) {
   document.getElementById('ti-sub-field').hidden = picked;
   document.getElementById('ti-title-label').hidden = picked;
   document.getElementById('taste-item-title').closest('div[style*="display:flex"]').hidden = picked;
-  document.getElementById('taste-item-modal-title').textContent = tasteItemFormState.id ? 'Edit item' : picked ? 'Add details' : searching ? 'Add item' : 'Edit item';
+  document.getElementById('taste-item-modal-title').textContent = tasteItemFormState.id ? 'Edit item' : picked ? 'Add details' : 'Add item';
 }
 function queueTiSearch(q) {
   clearTimeout(tiSearch.timer);
@@ -7507,6 +7507,8 @@ function tiBackToSearch() {
 }
 
 function openTasteItemForm(category, flatIdx) {
+  const searchKind = category === 'artists' ? 'artists' : category;
+  if (category === 'artists') category = 'music';
   tasteItemFormState = { category: category || 'books', id: null, picked: null, tmdbId: null, reresolve: false };
   hideTasteSuggestions();
   document.getElementById('taste-item-link').value = '';
@@ -7545,15 +7547,15 @@ function openTasteItemForm(category, flatIdx) {
   renderTasteItemPicked();
   // Adding starts with search (pre-filtered when it came from a section's own Add button);
   // editing, and "something else", go straight to the details.
-  const searchFirst = flatIdx === undefined && category !== '__other';
+  const searchFirst = flatIdx === undefined;
   clearTimeout(tiSearch.timer); tiSearch.request++;
-  Object.assign(tiSearch, { q: '', results: [], loading: false, partial: false, busy: false, added: new Map(), kind: searchFirst && TI_SEARCH_TYPES.includes(category) ? category : null });
+  Object.assign(tiSearch, { q: '', results: [], loading: false, partial: false, busy: false, added: new Map(), kind: searchFirst && TI_SEARCH_TYPES.includes(searchKind) ? searchKind : null });
   tiStatus('');
   document.getElementById('ti-search-input').value = '';
   renderTiSearch();
   tiSetStep(searchFirst ? 'search' : 'details');
   if (searchFirst) setTimeout(() => document.getElementById('ti-search-input').focus(), 0);
-  if (document.getElementById('taste-item-category').value === '__other') document.getElementById('taste-item-custom-type').focus();
+  if (!searchFirst && document.getElementById('taste-item-category').value === '__other') document.getElementById('taste-item-custom-type').focus();
 }
 
 function closeTasteItemModal() {
@@ -19879,12 +19881,12 @@ function renderTripPlaylist() {
       el.innerHTML = `<div style="font-size:12.5px;color:var(--faint);line-height:1.5;padding:6px 2px;">Nothing here yet.</div>`;
       return;
     }
-    const addBtn = (key) => `<button onclick="openTasteItemForm('${key}')" style="display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;color:${catMeta[key].color};background:${catMeta[key].color}14;border:1px solid ${catMeta[key].color}55;border-radius:999px;padding:11px 20px;cursor:pointer;transition:background .15s,transform .15s;" onmouseover="this.style.background='${catMeta[key].color}26'" onmouseout="this.style.background='${catMeta[key].color}14'"><span style="font-size:17px;line-height:1;">+</span> Add a ${catMeta[key].singular}</button>`;
+    const addBtn = (key) => { const m = key === 'artists' ? { ...catMeta.music, singular: 'artist' } : catMeta[key]; return `<button onclick="openTasteItemForm('${key}')" style="display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;color:${m.color};background:${m.color}14;border:1px solid ${m.color}55;border-radius:999px;padding:11px 20px;cursor:pointer;transition:background .15s,transform .15s;" onmouseover="this.style.background='${m.color}26'" onmouseout="this.style.background='${m.color}14'"><span style="font-size:17px;line-height:1;">+</span> Add ${/^[aeiou]/i.test(m.singular) ? 'an' : 'a'} ${m.singular}</button>`; };
     el.innerHTML = `
       <div style="text-align:center;padding:56px 24px;border:1px solid var(--border);border-radius:20px;background:radial-gradient(ellipse at top, rgba(124,77,255,0.12), transparent 70%);margin-bottom:28px;">
         <div style="font-size:22px;font-weight:700;color:var(--text);letter-spacing:-.3px;margin-bottom:8px;">Kick off this list</div>
         <div style="font-size:14px;color:var(--muted);line-height:1.6;max-width:380px;margin:0 auto 26px;">Add the first thing you want to share — everyone in the list can add theirs too.</div>
-        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;max-width:560px;margin:0 auto;">${['books','movies','tv','music','podcasts'].map(k => addBtn(k)).join('')}<button onclick="openTasteItemForm('__other')" style="display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;color:var(--text);background:var(--surface2);border:1px solid var(--border2, var(--border));border-radius:999px;padding:11px 20px;cursor:pointer;"><span style="font-size:17px;line-height:1;">+</span> Something else</button></div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;max-width:560px;margin:0 auto;">${['books','movies','tv','artists','music','podcasts'].map(k => addBtn(k)).join('')}<button onclick="openTasteItemForm('__other')" style="display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;color:var(--text);background:var(--surface2);border:1px solid var(--border2, var(--border));border-radius:999px;padding:11px 20px;cursor:pointer;"><span style="font-size:17px;line-height:1;">+</span> Something else</button></div>
       </div>`;
     return;
   }
