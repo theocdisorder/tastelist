@@ -23116,6 +23116,8 @@ function ciStatusFor(kind) {
   if (['song', 'album', 'artist', 'podcast', 'episode', 'music'].includes(k)) return 'listening';
   return null;
 }
+// The status always fits the kind (a book is "Reading", never "Watching"), even if an older row says otherwise.
+function ciFixRow(r) { if (!r) return r; const want = ciStatusFor(r.kind || r.item?.kind); return want && r.status !== want ? { ...r, status: want, item: r.item ? { ...r.item, status: want } : r.item } : r; }
 function ciKey(it) { return [it.kind, String(it.catalogId || it.id || ''), String(it.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '')].join('|') + (it.season?.number ? '|s' + it.season.number : ''); }
 // Same fields Feed attachments carry, so artwork, metadata and saving work everywhere.
 function ciItemFrom(p) {
@@ -23274,7 +23276,7 @@ async function loadCurrentlyInto(profileId, force = false) {
   try {
     const { data, error } = await sb.from('currently_into').select('*').eq('user_id', profileId).eq('state', 'active').order('sort_order', { ascending: true }).order('started_at', { ascending: true });
     if (rev !== ciState.rev) return;
-    ciState.items = error ? [] : (data || []);
+    ciState.items = error ? [] : (data || []).map(ciFixRow);
     ciState.postId = await ciLatestPostId(profileId);
     await ciLoadItemCounts(ciState.items.map(r => r.id));
   } catch (_) { if (rev === ciState.rev) ciState.items = []; }
@@ -23415,7 +23417,7 @@ async function openCiComposer(opts = {}) {
   } else {
     const { data } = await sb.from('currently_into').select('*').eq('user_id', uid).eq('state', 'active').order('sort_order', { ascending: true }).order('started_at', { ascending: true });
     if (currentUser?.id !== uid) return;
-    items = (data || []).map(r => ({ ...(r.item || {}), status: r.status, _rowId: r.id }));
+    items = (data || []).map(ciFixRow).map(r => ({ ...(r.item || {}), status: r.status, _rowId: r.id }));
   }
   ciDraft = { uid, items, original: items.map(ciKey).join(','), text, links: opts.post ? noteLinksOf(opts.post) : [], heading: opts.post?.catalog_item?.heading || '', private: priv, showMore: priv, saving: false, editPostId: opts.post?.id || null,
     adding: !items.length, q: '', results: [], searching: false, seq: 0, error: '' };
@@ -24084,7 +24086,7 @@ async function loadFeedStatuses(followedIds, newestPostTime, oldestPostTime, isF
     const { data, error } = await q;
     if (error) return;
     feedStatusFloor = lower || feedStatusFloor;
-    let rows = (data || []).filter(r => r.item?.title && r.started_at && !r.item.feed_hidden);
+    let rows = (data || []).map(ciFixRow).filter(r => r.item?.title && r.started_at && !r.item.feed_hidden);
     // Skip titles already announced in a "Currently into" post the person wrote around the same time.
     const posted = feedRows.filter(p => p.catalog_item?.kind === 'currently_into');
     rows = rows.filter(r => !posted.some(p => p.user_id === r.user_id && Math.abs(new Date(p.created_at) - new Date(r.started_at)) < 24 * 3600e3 &&
