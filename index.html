@@ -1330,6 +1330,8 @@ if (new URLSearchParams(location.search).has('list')) {
   .sl-row.sl-sortable .sl-tile { cursor:grab; user-select:none; -webkit-user-select:none; }
   .sl-tile.sl-dragging { opacity:.25; }
   .sl-tile.sl-dragging .sl-art { box-shadow:none; }
+  .sl-tile.is-sortable { cursor:grab; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+  .sl-tile.is-sortable img { -webkit-user-drag:none; pointer-events:none; }
   .sl-drag-ghost { position:fixed; z-index:2000; pointer-events:none; transform:rotate(2deg) scale(1.03); box-shadow:0 24px 50px rgba(0,0,0,.6); border-radius:6px; opacity:.95; }
   .sl-drag-ghost .sl-edit-controls, .sl-drag-ghost .sl-drag-handle { display:none; }
   .sl-reorder-hint { font-size:12.5px; color:var(--muted); margin:0 0 22px; }
@@ -19913,7 +19915,7 @@ function renderTripPlaylist() {
     const shape = slShape(c.key);
     const dated = [];
     const undatedTiles = [];
-    const sortable = editMode && canEditTasteList && items.length > 1;
+    const sortable = canEditTasteList && items.length > 1 && (editMode || !items.some(sharedItemDate));
     const tiles = items.map((item, pos) => {
       const idx = globalIndex++;
       if (sharedItemDate(item)) dated.push({ item, idx });
@@ -19929,7 +19931,7 @@ function renderTripPlaylist() {
       const meta = [allPeople && /^(artist|author)$/i.test(String(item.sub || '').trim()) ? '' : item.sub, sharedItemDate(item) ? sharedDateLabel(item) : ''].filter(Boolean);
       const linkHost = item.link ? (() => { try { return new URL(item.link).hostname.replace(/^www\./, ''); } catch (_) { return 'Open link'; } })() : '';
       const tile = `
-        <div class="sl-tile sl-${shape}${item.inProgress ? ' is-in-progress' : ''}" data-cat="${esc(c.key)}" data-pos="${pos}" onclick="${editMode ? '' : `openTripPlaylistSummary(${idx})`}" ${sortable ? `onpointerdown="slDragStart(event)"` : ''} role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+        <div class="sl-tile sl-${shape}${item.inProgress ? ' is-in-progress' : ''}${sortable && !editMode ? ' is-sortable' : ''}" data-cat="${esc(c.key)}" data-pos="${pos}" onclick="${editMode ? '' : `openTripPlaylistSummary(${idx})`}" ${sortable ? `onpointerdown="slDragStart(event)" oncontextmenu="if(slDrag||event.pointerType!=='mouse')event.preventDefault()"` : ''} role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
           <div class="sl-art${containArt ? ' sl-art-contain' : ''}"${containArt ? ` style="--art:url('${esc(art.replace(/'/g, '%27'))}')"` : ''}>
             ${sortable ? `<button class="sl-drag-handle" title="Drag to reorder (or use arrow keys)" aria-label="Reorder ${esc(item.title)}: drag, or press arrow keys" onkeydown="slKeyMove(event, '${esc(c.key)}', ${pos})">⠿</button>` : ''}
             ${art ? `<img src="${esc(art)}" alt="" loading="lazy" onerror="slArtFailed(this, ${idx})">` : `<div class="sl-art-empty" style="background:${cat.color}1f;color:${cat.color};">${esc(item.title)}</div>`}
@@ -19978,33 +19980,44 @@ function renderTripPlaylist() {
 let slDrag = null, slSuppressClick = false;
 function slDragStart(e) {
   const tile = e.currentTarget;
-  const onHandle = !!e.target.closest('.sl-drag-handle, .sl-name');
-  if (e.pointerType === 'mouse' ? e.button !== 0 : !onHandle) return;
+  const onHandle = !!e.target.closest('.sl-drag-handle') || (editMode && !!e.target.closest('.sl-name'));
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (!onHandle && e.target.closest('button, a, input')) return;
+  // Touch: the edit-mode handle drags at once; anywhere else on the tile, press and hold.
+  const hold = e.pointerType !== 'mouse' && !onHandle;
   const row = tile.parentElement;
-  slDrag = { listId:currentTasteListId, tile, row, cat: tile.dataset.cat, startX: e.clientX, startY: e.clientY, active: false, ghost: null, offX: 0, offY: 0, pointerId: e.pointerId };
+  const d = slDrag = { listId:currentTasteListId, tile, row, cat: tile.dataset.cat, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, active: false, ghost: null, offX: 0, offY: 0, pointerId: e.pointerId, hold, timer: null };
+  if (hold) d.timer = setTimeout(() => { if (slDrag === d) { slDragActivate(d); try { navigator.vibrate?.(8); } catch (_) {} slDragPlace(d, d.x, d.y); } }, 380);
   window.addEventListener('pointermove', slDragMove, { passive: false });
   window.addEventListener('pointerup', slDragEnd);
   window.addEventListener('pointercancel', slDragEnd);
 }
+function slDragActivate(d) {
+  d.active = true;
+  const r = d.tile.getBoundingClientRect();
+  d.offX = d.startX - r.left; d.offY = d.startY - r.top;
+  d.ghost = d.tile.cloneNode(true);
+  d.ghost.classList.add('sl-drag-ghost');
+  d.ghost.style.width = r.width + 'px';
+  document.body.appendChild(d.ghost);
+  d.tile.classList.add('sl-dragging');
+  document.body.style.userSelect = 'none';
+}
+function slDragPlace(d, x, y) { if (d.ghost) { d.ghost.style.left = (x - d.offX) + 'px'; d.ghost.style.top = (y - d.offY) + 'px'; } }
+// While a tile is picked up on a phone, the finger moves the tile, not the page.
+document.addEventListener('touchmove', e => { if (slDrag && (slDrag.active || (slDrag.hold && !slDrag.timer))) e.preventDefault(); }, { passive: false });
 function slDragMove(e) {
   const d = slDrag;
   if (!d || e.pointerId !== d.pointerId) return;
+  d.x = e.clientX; d.y = e.clientY;
   if (!d.active) {
-    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
-    d.active = true;
-    const r = d.tile.getBoundingClientRect();
-    d.offX = d.startX - r.left; d.offY = d.startY - r.top;
-    d.ghost = d.tile.cloneNode(true);
-    d.ghost.classList.add('sl-drag-ghost');
-    d.ghost.style.width = r.width + 'px';
-    document.body.appendChild(d.ghost);
-    d.tile.classList.add('sl-dragging');
-    document.body.style.userSelect = 'none';
+    const moved = Math.hypot(e.clientX - d.startX, e.clientY - d.startY);
+    if (d.hold) { if (moved > 8) slDragCancel(); return; }   // moved before the hold: it's a scroll
+    if (moved < 6) return;
+    slDragActivate(d);
   }
   e.preventDefault();
-  d.ghost.style.left = (e.clientX - d.offX) + 'px';
-  d.ghost.style.top = (e.clientY - d.offY) + 'px';
+  slDragPlace(d, e.clientX, e.clientY);
   // Live reorder: move the original tile before/after whichever sibling the pointer is over.
   const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sl-tile');
   if (over && over !== d.tile && over.parentElement === d.row) {
@@ -20016,8 +20029,15 @@ function slDragMove(e) {
   // Auto-scroll near the top/bottom of the window.
   if (e.clientY < 70) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
 }
+function slDragCancel() {
+  const d = slDrag; if (d) clearTimeout(d.timer);
+  window.removeEventListener('pointermove', slDragMove);
+  window.removeEventListener('pointerup', slDragEnd);
+  window.removeEventListener('pointercancel', slDragEnd);
+  slDrag = null;
+}
 function slDragEnd(e) {
-  const d = slDrag;
+  const d = slDrag; if (d) clearTimeout(d.timer);
   window.removeEventListener('pointermove', slDragMove);
   window.removeEventListener('pointerup', slDragEnd);
   window.removeEventListener('pointercancel', slDragEnd);
