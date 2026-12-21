@@ -21682,6 +21682,7 @@ function toggleProfileCardComments(itemId) {
 }
 
 function activityCardHtml(item, globalIndex) {
+  if(item.catalogItem?.kind==='taste_list')return tlListPostHtml({id:item.id,note:item.note,label:item.label,activity_date:item.rawDate,created_at:item.createdAt,is_private:item.isPrivate,user_id:viewedProfile?.id,profiles:viewedProfile,catalog_item:item.catalogItem,tags:item.tags},true);
   if(item.catalogItem?.kind==='currently_into')return ciPostHtml({id:item.id,note:item.note,activity_date:item.rawDate,created_at:item.createdAt,is_private:item.isPrivate,user_id:viewedProfile?.id,profiles:viewedProfile,catalog_item:item.catalogItem,tags:item.tags},true);
   if(item.catalogItem?.kind==='text_post')return feedTextPostHtml({id:item.id,note:item.note,activity_date:item.rawDate,created_at:item.createdAt,is_private:item.isPrivate,user_id:viewedProfile?.id,profiles:viewedProfile,catalog_item:item.catalogItem,tags:item.tags},true);
   const iconType = MEDIA_ICONS[item.icon] ? item.icon : 'song';
@@ -23661,6 +23662,105 @@ function titleSummaryKey(key, a, owner) {
   return key;
 }
 // ── Feed / profile card for a shared Currently into update ──
+
+// ── Posting a list to the feed as a collage ──
+// The post keeps a snapshot of the list (catalog_item.kind 'taste_list': list id, title, description and
+// up to 30 items), so it reads the same later even if the list changes. Every tile opens that title's card.
+const TLP_MAX = 30;
+const TLP_KIND = { movies: 'movie', tv: 'tv', books: 'book', music: 'album', albums: 'album', podcasts: 'podcast' };
+function tlpSnapshotItems() {
+  return (tripPlaylistFlatItems || []).filter(i => i && i.title).slice(0, TLP_MAX).map(i => ({
+    cat: i.cat, title: i.title, sub: i.sub || '', art: i.art || '', ...(i.tmdbId ? { tmdbId: i.tmdbId } : {})
+  }));
+}
+function tlpTileHtml(it, onclick) {
+  const m = yrCatMeta(it.cat), kind = TLP_KIND[it.cat] || it.cat;
+  const label = [it.title, ({ movie: 'Movie', tv: 'TV show', book: 'Book', album: 'Music', podcast: 'Podcast' })[kind], it.sub].filter(Boolean).join(', ');
+  const inner = yrTileArt(it.art, it.title, !!m.sq);
+  return onclick ? `<button type="button" class="tlp-tile" style="--c:${m.color}" aria-label="${esc(label)}" title="${esc(it.title)}" onclick="${onclick}">${inner}</button>`
+    : `<span class="tlp-tile" style="--c:${m.color}" title="${esc(it.title)}">${inner}</span>`;
+}
+const TLP_SHOW = 12;
+function tlpCollageHtml(items, postId, listId, total) {
+  total = Math.max(total || 0, items.length);
+  const extra = total > TLP_SHOW ? total - (TLP_SHOW - 1) : 0, shown = extra ? items.slice(0, TLP_SHOW - 1) : items.slice(0, TLP_SHOW);
+  const more = extra ? `<span role="listitem">${listId ? `<button type="button" class="tlp-tile tlp-more" aria-label="See all ${total} picks" onclick="event.stopPropagation();tlpOpenList('${esc(jsStr(listId))}')">` : '<span class="tlp-tile tlp-more">'}<b>+${extra}</b><small>more</small>${listId ? '</button>' : '</span>'}</span>` : '';
+  return `<div class="tlp-collage" role="list">${shown.map((it, i) => `<span role="listitem">${tlpTileHtml(it, postId ? `event.stopPropagation();tlpOpenTile('${esc(jsStr(postId))}',${i})` : '')}</span>`).join('')}${more}</div>`;
+}
+// Tapping a tile: the same title card as anywhere else (summary, ratings, where to watch, read or listen).
+function tlpOpenTile(postId, idx) {
+  const row = summaryFeedRows.get(String(postId)); const it = row?.catalog_item?.items?.[idx]; if (!it) return;
+  const kind = TLP_KIND[it.cat] || it.cat;
+  const creator = ['book', 'album', 'podcast'].includes(kind) ? it.sub || '' : '';
+  const pick = { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: creator } : creator ? { artist: creator } : {}) };
+  openActivitySummary({ _inPost: true, label: it.title, title: it.title, sub: it.sub || '', art: it.art || '', art_url: it.art || '', icon: kind, tmdb_id: it.tmdbId || null, tmdbId: it.tmdbId || null,
+    catalog_item: pick, tab: ({ movie: 'movies', tv: 'tv', book: 'books', album: 'albums', podcast: 'podcasts' })[kind] || 'profile' });
+}
+async function tlpOpenList(id) {
+  if (!id) return;
+  try { if (await openSharedListById(id)) { history.pushState(null, '', '?list=' + encodeURIComponent(id)); return; } } catch (_) {}
+  showToast('That list is private or no longer shared.');
+}
+function tlListPostHtml(row, profile = false) {
+  summaryFeedRows.set(String(row.id), row);
+  const ci = row.catalog_item || {}, items = (ci.items || []).filter(i => i && i.title);
+  const panelId = profile ? `inline-comments-profile-${row.id}` : `inline-comments-activity_feed-${row.id}`;
+  const commentsOpen = (profile ? openProfileCommentPanels : openFeedCommentPanels).has(row.id);
+  const who = row.profiles?.display_name || row.profiles?.username || 'TasteList member', username = row.profiles?.username || '';
+  const mine = row.user_id === currentUser?.id && (!profile || activityEditMode);
+  const count = (COMMENT_CACHE[engagementKey('activity_feed', row.id)] || {}).count || '';
+  const controls = mine ? `<div class="feed-post-owner"><button class="list-icon-control" aria-label="Delete post" title="Delete post" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button></div>` : '';
+  const feedControls = !profile && controls ? fpMoreHtml(controls.replace(/^<div class="feed-post-owner">/, '').replace(/<\/div>$/, '')) : '';
+  const note = row.note ? `<div class="feed-post-body">${spoilerHtml(row.note, 'p:' + row.id, { links: noteLinksOf(row) })}</div>` : '';
+  const total = ci.count || items.length;
+  return `<article class="feed-text-post tlp-post${profile ? '' : ' fp'}" data-post-id="${esc(String(row.id || ''))}"><header>${profile ? `<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${privateBadgeHtml(row)}</small></div>` : `${profileAvatarLinkHtml(row.profiles, 38, username)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${privateBadgeHtml(row)}</div>`}${profile ? controls : feedControls}</header>
+    <h3 class="tlp-title">${esc(ci.title || row.label || 'A TasteList')}</h3>${ci.subtitle ? `<p class="tlp-sub">${esc(ci.subtitle)}</p>` : ''}${note}
+    ${tlpCollageHtml(items, row.id, ci.list_id, total)}
+    ${ci.list_id ? `<button type="button" class="tlp-open" onclick="event.stopPropagation();tlpOpenList('${esc(jsStr(ci.list_id))}')">See the full list${total ? ` · ${total} picks` : ''} →</button>` : ''}
+    <footer class="post-foot">${reactionBadgeHtml('activity_feed', row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${count ? ', ' + count : ''}" onclick="${profile ? 'toggleProfileCardComments' : 'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${count}</span></button>${postShareBtnHtml(row)}</footer>
+    <div id="${panelId}" style="display:${commentsOpen ? 'block' : 'none'}">${commentsOpen ? commentsSectionHtml('activity_feed', row.id) : ''}</div></article>`;
+}
+// The composer: a preview of the collage, an optional note, Post.
+function openListPostComposer() {
+  const list = allTasteLists.find(l => l.id === currentTasteListId);
+  if (!list || !currentUser || !isTasteListMember(list)) return;
+  const items = tlpSnapshotItems();
+  try { document.getElementById('shared-share-dialog')?.close(); } catch (_) {}
+  let dlg = document.getElementById('list-post-dialog');
+  if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'list-post-dialog'; dlg.className = 'tlp-dialog'; dlg.setAttribute('aria-labelledby', 'tlp-dialog-title'); dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); document.body.appendChild(dlg); }
+  const priv = list.is_public !== true;
+  dlg.innerHTML = `<div class="tlp-dialog-head"><h2 id="tlp-dialog-title">Post to your feed</h2><button type="button" class="tl-modal-close" aria-label="Close" onclick="document.getElementById('list-post-dialog').close()">×</button></div>
+    <div class="tlp-preview"><h3 class="tlp-title">${esc(list.title)}</h3>${list.subtitle ? `<p class="tlp-sub">${esc(list.subtitle)}</p>` : ''}${items.length ? tlpCollageHtml(items, null, null, (tripPlaylistFlatItems || []).length) : '<p class="tlp-note">Add a few picks to the list first.</p>'}</div>
+    <label class="update-sr" for="tlp-note">Say something about it</label><textarea id="tlp-note" class="tlp-text" rows="3" maxlength="3000" placeholder="Say something about it (optional)"></textarea>
+    ${priv ? '<p class="tlp-note">This list is private. Switch it to Public first so people can open the full list from your post.</p>' : ''}
+    <p id="tlp-status" class="tlp-note" role="status" aria-live="polite"></p>
+    <div class="tlp-actions"><button type="button" class="ob-button ob-secondary" onclick="document.getElementById('list-post-dialog').close()">Cancel</button><button type="button" id="tlp-post-btn" class="ob-button ob-primary" onclick="postListToFeed()" ${priv || !items.length ? 'disabled' : ''}>Post</button></div>`;
+  dlg.showModal();
+  if (!priv && items.length) document.getElementById('tlp-note')?.focus();
+}
+async function postListToFeed() {
+  const list = allTasteLists.find(l => l.id === currentTasteListId), btn = document.getElementById('tlp-post-btn'), status = document.getElementById('tlp-status');
+  if (!list || !currentUser || !btn || btn.disabled || list.is_public !== true) return;
+  const items = tlpSnapshotItems(); if (!items.length) return;
+  btn.disabled = true; btn.textContent = 'Posting…'; status.textContent = '';
+  try {
+    if (!(await requireFreshSession())) throw new Error(SESSION_EXPIRED_MESSAGE);
+    const note = (document.getElementById('tlp-note')?.value || '').trim().slice(0, 3000);
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const row = { user_id: currentUser.id, label: list.title, type: 'other', sub: 'TasteList', note: note || null, activity_date: today, is_private: false, tags: [],
+      art_url: items.find(i => i.art)?.art || null,
+      catalog_item: { kind: 'taste_list', list_id: list.id, title: list.title, ...(list.subtitle ? { subtitle: list.subtitle } : {}), count: (tripPlaylistFlatItems || []).length, items } };
+    const { error } = await sb.from('activity_feed').insert(row);
+    if (error) throw error;
+    document.getElementById('list-post-dialog')?.close();
+    showToast('Posted to your feed');
+    try { await loadPublicFeed(); } catch (_) {}
+    if (viewedProfile?.id === currentUser.id) { try { await loadActivityFeedFromSupabase(currentUser.id); } catch (_) {} }
+  } catch (e) {
+    status.textContent = 'Couldn’t post it: ' + (e.message || 'please try again');
+  } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Post'; } }
+}
+
 function ciPostHtml(row, profile = false) {
   summaryFeedRows.set(String(row.id), row);
   const items = (row.catalog_item?.items || []).filter(i => i && i.title);
@@ -24445,6 +24545,7 @@ function fpMetaHtml(row, meta) {
 }
 function publicActivityCardHtml(row,profile=false) {
   if(row.catalog_item?.kind==='currently_into')return ciPostHtml(row,profile);
+  if(row.catalog_item?.kind==='taste_list')return tlListPostHtml(row,profile);
   if(row.catalog_item?.kind==='text_post')return feedTextPostHtml(row,profile);
   summaryFeedRows.set(String(row.id),row);
   const meta = ACTIVITY_TYPE_META[row.type] || ACTIVITY_TYPE_META.movie;
@@ -26248,6 +26349,7 @@ function sharedShareGroups(items){
 }
 async function openSharedListShare(opts={}){
  const list=allTasteLists.find(l=>l.id===currentTasteListId);if(!list)return;
+ {const pb=document.getElementById('shared-share-post');if(pb)pb.hidden=!(opts.view&&currentUser&&isTasteListMember(list));}
  const revision=++sharedShareRevision;
  let inviteUrl='';
  // opts.view: share a link to look at the list. Without it the owner's link invites people to join and edit.
@@ -27783,7 +27885,7 @@ renderTasteInfluences();
 </div>
 
 <dialog id="list-invite-dialog" oncancel="event.preventDefault();dismissListInvitation()" style="background:#181818;color:#eee;border:1px solid #444;border-radius:20px;padding:28px;width:min(480px,90vw)"><h2 id="list-invite-heading"></h2><p id="list-invite-note" role="status" style="line-height:1.6"></p><button class="sl-btn primary" id="list-invite-join" onclick="acceptListInvitation()">Join list</button><div id="list-invite-after" hidden><button class="sl-btn primary" onclick="continueJoinedList(true)">Make your TasteList</button><button class="sl-btn" onclick="continueJoinedList(false)">Go straight to the club</button></div><button class="sl-btn" onclick="dismissListInvitation()">Close</button></dialog>
-<dialog id="shared-share-dialog" aria-labelledby="shared-share-title" oncancel="closeSharedListShare()" style="width:min(680px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:24px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px"><h2 id="shared-share-title" style="margin:0"></h2><button aria-label="Close sharing" onclick="closeSharedListShare()" class="ob-text-link">✕</button></div><div id="shared-share-preview"></div><div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="shared-share-native" class="ob-button ob-primary" style="min-width:160px" onclick="shareSharedList()">Share</button><button id="shared-share-download" class="ob-button ob-secondary" onclick="downloadSharedListImage()">Save image</button></div><div style="text-align:center;margin-top:12px"><button id="shared-share-copy" class="ob-text-link" onclick="copySharedListLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div><p id="shared-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p><p class="shared-share-fineprint"><span id="shared-share-note"></span> <button type="button" id="shared-share-reset" class="ob-text-link" onclick="replaceSharedInvite()">Replace link</button></p></dialog>
+<dialog id="shared-share-dialog" aria-labelledby="shared-share-title" oncancel="closeSharedListShare()" style="width:min(680px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:24px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px"><h2 id="shared-share-title" style="margin:0"></h2><button aria-label="Close sharing" onclick="closeSharedListShare()" class="ob-text-link">✕</button></div><div id="shared-share-preview"></div><div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="shared-share-native" class="ob-button ob-primary" style="min-width:160px" onclick="shareSharedList()">Share</button><button id="shared-share-download" class="ob-button ob-secondary" onclick="downloadSharedListImage()">Save image</button><button id="shared-share-post" class="ob-button ob-secondary" hidden onclick="openListPostComposer()">Post to your feed</button></div><div style="text-align:center;margin-top:12px"><button id="shared-share-copy" class="ob-text-link" onclick="copySharedListLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div><p id="shared-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p><p class="shared-share-fineprint"><span id="shared-share-note"></span> <button type="button" id="shared-share-reset" class="ob-text-link" onclick="replaceSharedInvite()">Replace link</button></p></dialog>
 <dialog id="shared-route-dialog" style="background:#181818;color:#eee;padding:24px;border-radius:16px;max-width:90vw"><p id="shared-route-message"></p><button class="sl-btn primary" id="shared-route-signin" onclick="document.getElementById('shared-route-dialog').close();openAuthModal('signin')">Sign in</button><button class="sl-btn" onclick="document.getElementById('shared-route-dialog').close()">Close</button></dialog>
 
 <dialog id="follow-list-dialog" aria-labelledby="follow-list-title" onclick="if(event.target===this)closeFollowList()">
@@ -29481,6 +29583,39 @@ html body .fy-actions-labelled button svg{width:15px;height:15px}
 html body .endorse-opt{min-width:0}
 .endorse-line{display:flex;align-items:center;gap:6px;margin:6px 0 4px;font-size:13px;font-weight:500;color:var(--endorse)}
 .endorse-line .endorse-ico{flex:none}
+</style>
+
+<style id="tlp-styles">
+/* A list posted to the feed: title, description, note, then a collage of tappable tiles. */
+.tlp-title{margin:10px 0 2px;font-family:var(--ob-serif,'Newsreader',Georgia,serif);font-weight:500;font-size:22px;letter-spacing:-.02em;color:#f4f0e9}
+html body .tlp-title{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important}
+.tlp-sub{margin:0 0 6px;font-size:14px;color:#a6a3a1}
+.tlp-collage{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:12px 0 10px}
+.tlp-collage>span{display:block;min-width:0}
+.tlp-tile{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:9px;overflow:hidden;background:linear-gradient(145deg,#2a2236,#17141d);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);cursor:pointer;transition:transform .15s,box-shadow .15s}
+span.tlp-tile{cursor:default}
+html body button.tlp-tile{min-height:0!important;min-width:0!important}
+.tlp-tile img{position:relative;width:100%;height:100%;object-fit:cover;display:block}
+.tlp-tile img.is-contain{object-fit:contain}
+.tlp-tile .yr-tile-bg{position:absolute;inset:-10%;background-size:cover;background-position:center;filter:blur(14px) brightness(.6)}
+.tlp-tile .yr-ctile-name{position:absolute;inset:auto 7px 9px 7px;font-family:'Newsreader',ui-serif,Georgia,serif;font-size:12.5px;line-height:1.2;color:#f4efe6;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-align:left}
+.tlp-tile::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c)}
+button.tlp-tile:hover{transform:translateY(-2px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 8px 18px #0008}
+button.tlp-tile:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+.tlp-more{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#cbb0f4;background:#cbb0f414!important;box-shadow:inset 0 0 0 1px #cbb0f455!important}
+.tlp-more b{font-family:'Newsreader',Georgia,serif;font-size:24px;font-weight:500}.tlp-more small{font-size:12px;color:#a6a3a1}
+.tlp-more::after{display:none}
+.tlp-open{display:inline-flex;align-items:center;gap:6px;margin:0 0 6px;padding:6px 0;border:0;background:none;color:#cbb0f4;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.tlp-open:hover{text-decoration:underline;text-underline-offset:3px}
+.tlp-dialog{width:min(640px,calc(100% - 24px));max-height:90dvh;overflow:auto;background:var(--surface,#1b1c1b);color:var(--text,#eee);border:1px solid #343432;border-radius:18px;padding:20px}
+.tlp-dialog::backdrop{background:rgba(0,0,0,.6)}
+.tlp-dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.tlp-dialog-head h2{margin:0;font-size:18px}
+.tlp-preview{padding:4px 0}
+.tlp-text{width:100%;min-height:76px;margin:8px 0 6px;padding:10px 12px;border-radius:12px;border:1px solid #45423c;background:#ffffff08;color:#f4f0e9;font:inherit;font-size:15px;resize:vertical}
+.tlp-note{margin:4px 0;font-size:13px;color:#a6a3a1}
+.tlp-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
+@media (max-width:520px){.tlp-collage{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.tlp-tile .yr-ctile-name{font-size:11px;inset:auto 5px 7px 5px}.tlp-title{font-size:20px}}
 </style>
 </body>
 </html>
