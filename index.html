@@ -4976,6 +4976,7 @@ async function landingArtistArtFallback(imgEl, artistName) {
       </div>
       <div style="display:flex;gap:4px;">
         <button id="global-nav-feed" onclick="goToFeedView()" style="background:none;border:none;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--text);padding:7px 12px;border-radius:8px;cursor:pointer;">Feed</button>
+        <button id="global-nav-discover" onclick="goToDiscoverView()" style="display:none;background:none;border:none;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--muted);padding:7px 12px;border-radius:8px;cursor:pointer;">Discover</button>
         <button id="global-nav-profile" onclick="goToMyProfileView()" style="display:none;background:none;border:none;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--muted);padding:7px 12px;border-radius:8px;cursor:pointer;">My Profile</button>
         <span id="global-nav-viewing" style="display:none;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--text);background:var(--surface2);border:1px solid var(--border2);padding:6px 12px 6px 8px;border-radius:20px;">
           <span style="width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,#7C4DFF,#7c6ff0);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;flex-shrink:0;" id="global-nav-viewing-avatar"></span>
@@ -7836,8 +7837,8 @@ async function loadAllTasteLists(profileId) {
   backToTasteListsPicker();
   try {
     const [{ data: owned }, { data: collabRows }] = await Promise.all([
-      sb.from('taste_lists').select('id, user_id, title, subtitle, is_public, created_at').eq('user_id', profileId).order('created_at', { ascending: false }),
-      sb.from('taste_list_collaborators').select('list_id, taste_lists(id, user_id, title, subtitle, is_public, created_at)').eq('user_id', profileId),
+      sb.from('taste_lists').select('id, user_id, title, subtitle, is_public, created_at, year_list').eq('user_id', profileId).order('created_at', { ascending: false }),
+      sb.from('taste_list_collaborators').select('list_id, taste_lists(id, user_id, title, subtitle, is_public, created_at, year_list)').eq('user_id', profileId),
     ]);
     const byId = new Map();
     (owned || []).forEach(l => byId.set(l.id, { ...l, isOwner: l.user_id === currentUser?.id }));
@@ -8038,10 +8039,12 @@ function renderTasteListsPicker() {
   // "+ New list" sits in the tab header, like What's New's "Add update".
   const controls = document.getElementById('sl-tab-controls');
   if (controls) controls.innerHTML = isOwnProfile ? `<button type="button" class="ed-primary" onclick="createNewTasteList()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create list</button>` : '';
-  if (controls && isOwnProfile) controls.insertAdjacentHTML('afterbegin', `<button type="button" class="yr-cta-btn" onclick="openYearList()"><span aria-hidden="true">✦</span> ${allTasteLists.some(l => l.isOwner && l.title === YR_TITLE) ? 'Edit' : 'Make'} ${esc(YR_TITLE)}</button>`);
+  if (controls && isOwnProfile) controls.insertAdjacentHTML('afterbegin', `${(() => { const yl = allTasteLists.find(l => l.isOwner && isYearListRow(l));
+      return yl ? `<button type="button" class="yr-cta-btn" onclick="openTasteList('${esc(jsStr(yl.id))}')"><span aria-hidden="true">✦</span> ${esc(yl.title)}</button>`
+        : `<button type="button" class="yr-cta-btn" onclick="openYearList()"><span aria-hidden="true">✦</span> ${esc(YR_FEATURE)}</button>`; })()}`);
   const newListBtn = '';
-  const yrPrompt = isOwnProfile && !allTasteLists.some(l => l.isOwner && l.title === YR_TITLE)
-    ? `<button type="button" class="yr-card" onclick="openYearList()"><span class="yr-card-kicker">✦ New for ${YR_YEAR}</span><strong>${esc(YR_TITLE)}</strong><small>Pick anything you’d recommend from what you watched, read and listened to this year.</small><span class="yr-card-go">Start picking →</span></button>` : '';
+  const yrPrompt = isOwnProfile && !allTasteLists.some(l => l.isOwner && isYearListRow(l))
+    ? `<button type="button" class="yr-card" onclick="openYearList()"><span class="yr-card-kicker">✦ New for ${YR_YEAR}</span><strong>${esc(YR_FEATURE)}</strong><small>What you’d recommend from this year. It’s separate from your all-time favorites, which stay as they are.</small><span class="yr-card-go">Start picking →</span></button>` : '';
   if (!allTasteLists.length) {
     el.innerHTML = yrPrompt + (isOwnProfile
       ? `<button type="button" class="list-card-empty" onclick="createNewTasteList()"><span class="lc-collage is-empty" aria-hidden="true">${mediaIcon('list', 30)}</span><span><strong>Start a collection</strong><small>A book club, a road-trip mix, the best of 2026 — solo or with friends.</small></span></button>`
@@ -8664,6 +8667,7 @@ function renderAuthWidget() {
   const el = document.getElementById('auth-widget');
   const profileNavBtn = document.getElementById('global-nav-profile');
   if (profileNavBtn) profileNavBtn.style.display = currentUser ? '' : 'none';
+  syncDiscoverNav().catch(() => {});
   if (!el) return;
   if (!supabaseConfigured) {
     el.innerHTML = `<span style="color:var(--faint);">Auth not configured</span>`;
@@ -8764,6 +8768,7 @@ async function runPeopleSearch(q) {
   const ql = q.toLowerCase(), rank = g => { const l = g.label.toLowerCase(); return l === ql ? 0 : l.startsWith(ql) ? 1 : 2; };
   titles.sort((a, b) => rank(a) - rank(b) || (b.rows.length + titleFans(b).length) - (a.rows.length + titleFans(a).length));
   renderPeopleSearchResults(people || [], q, titles.slice(0, 5));
+  searchHeaderEdit(q, seq);
   searchHeaderCatalog(q, seq);
 }
 
@@ -8771,7 +8776,7 @@ function renderPeopleSearchResults(people, q, titles = []) {
   const resultsEl = document.getElementById('people-search-results');
   if (!resultsEl) return;
   titleSearchGroups.clear();
-  const catalogSlot = `<div id="hs-catalog"><div class="hs-head">Everything</div><div class="hs-note">Searching movies, TV, books, music and podcasts…</div></div>`;
+  const catalogSlot = `<div id="hs-edit"></div><div id="hs-catalog"><div class="hs-head">Everything</div><div class="hs-note">Searching movies, TV, books, music and podcasts…</div></div>`;
   if (!people.length && !titles.length) {
     resultsEl.innerHTML = `<div class="hs-note">Nothing on TasteList matches “${esc(q)}” yet.</div>` + catalogSlot;
     return;
@@ -8813,6 +8818,7 @@ async function searchHeaderCatalog(q, seq) {
       .filter(p => HC_FAV_TAB[p.kind]);
   } catch (_) {}
   if (seq !== peopleSearchSeq) return;
+  if (currentUser && !favAll) favAllIndex().then(() => document.querySelectorAll('#hs-catalog [data-fav]').forEach(b => { const p = headerCatalog[Number(b.dataset.fav.slice(3))]; if (p) favSetHeart(b, favFromAny(p), 'all', favInAll(favFromAny(p))); })).catch(() => {});
   // A mix: the best match first, then no more than 3 of any one type, 8 in all.
   const per = {}; headerCatalog = rows.filter(p => (per[p.kind] = (per[p.kind] || 0) + 1) <= 3).slice(0, 8);
   const slot = document.getElementById('hs-catalog'); if (!slot) return;
@@ -8822,10 +8828,51 @@ async function searchHeaderCatalog(q, seq) {
       ${feedThumbHtml(p)}
       <span class="hs-text"><span class="hs-name">${esc(p.title)}</span><span class="hs-sub">${esc(feedResultMeta(p))}</span></span>
       <span class="hs-add">
-        <button type="button" class="hs-add-btn" onclick="headerCatalogAdd(${i},'favorite',this)" aria-label="Add ${esc(p.title)} to Favorites" title="Add to Favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.4-9.1C1 7.6 3.3 4 6.9 4c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.6 0 5.9 3.6 4.3 7.4-1.9 4.5-9.4 9.1-9.4 9.1z"/></svg></button>
+        <button type="button" class="hs-add-btn${favInAll(favFromAny(p)) ? ' is-done' : ''}" data-fav="hc:${i}" data-ctx="all" onclick="headerCatalogFav(${i},this)" aria-label="Add ${esc(p.title)} to All-time Favorites" title="Add to All-time Favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.4-9.1C1 7.6 3.3 4 6.9 4c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.6 0 5.9 3.6 4.3 7.4-1.9 4.5-9.4 9.1-9.4 9.1z"/></svg></button>
         <button type="button" class="hs-add-btn" onclick="headerCatalogAdd(${i},'next',this)" aria-label="Add ${esc(p.title)} to What’s Next" title="Add to What’s Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
       </span>
     </div>`).join('');
+}
+function headerCatalogFav(i, btn) {
+  const p = headerCatalog[i]; if (!p) return;
+  if (!currentUser || !sb) { promptJoinTasteList('Join TasteList to save this to your list.'); return; }
+  favItems.set('hc:' + i, { ...favFromAny(p), src: p });
+  favHeart(btn, 'hc:' + i, 'all');
+}
+// Search also looks through the year's editorial lists, so a title shows which of them it's on.
+let headerEdit = [];
+async function searchHeaderEdit(q, seq) {
+  const n = obNorm(q); if (n.length < 2) return;
+  let cols = [];
+  try { if (!(await edFlagOn())) return; cols = (await edLoadYear()).filter(d => d?.col && d.col.slug !== ED_COMMUNITY); } catch (_) { return; }
+  if (seq !== peopleSearchSeq) return;
+  const groups = new Map();
+  for (const d of cols) for (const it of d.items) {
+    const t = obNorm(it.title), c = obNorm(it.creator || '');
+    if (!t.includes(n) && !(c && c.includes(n))) continue;
+    const k = it.kind + '|' + t, g = groups.get(k) || { it, cols: [], score: t === n ? 0 : t.startsWith(n) ? 1 : t.includes(n) ? 2 : 3 };
+    if (!g.cols.includes(d.col)) g.cols.push(d.col);
+    if (!g.it.art && it.art) g.it = it;
+    groups.set(k, g);
+  }
+  headerEdit = [...groups.values()].sort((a, b) => a.score - b.score || b.cols.length - a.cols.length).slice(0, 4);
+  const slot = document.getElementById('hs-edit'); if (!slot) return;
+  if (!headerEdit.length) { slot.innerHTML = ''; return; }
+  const name = c => c.slug === ED_SLUG ? `${c.short_name || 'Obama'}’s Favorites` : c.curator;
+  slot.innerHTML = `<div class="hs-head">In the ${YR_YEAR} lists</div>` + headerEdit.map((g, i) => {
+    const meta = ACTIVITY_TYPE_META[['album', 'artist'].includes(g.it.kind) ? 'song' : g.it.kind] || ACTIVITY_TYPE_META.other;
+    const on = g.cols.slice(0, 2).map(name).join(', ') + (g.cols.length > 2 ? ` +${g.cols.length - 2}` : '');
+    return `<button type="button" class="hs-row" onclick="headerEditOpen(${i})">
+      <span class="hs-art" style="background:${meta.color}22;color:${meta.color}">${g.it.art ? `<img src="${esc(g.it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${badgeIcon(meta.icon, 14)}</span>
+      <span class="hs-text"><span class="hs-name">${esc(favShort(g.it.title))}</span><span class="hs-sub">On ${esc(on)} · ${esc([g.it.creator, edKindLabel(g.it.kind)].filter(Boolean).join(' · '))}</span></span>
+    </button>`;
+  }).join('');
+}
+function headerEditOpen(i) {
+  const g = headerEdit[i]; if (!g) return;
+  const resultsEl = document.getElementById('people-search-results'); if (resultsEl) resultsEl.style.display = 'none';
+  track('search_edit_open', { slug: g.cols[0].slug, title: g.it.title.slice(0, 80) });
+  openEditorialPage(g.cols[0].slug);
 }
 async function headerCatalogAdd(i, dest, btn) {
   const p = headerCatalog[i]; if (!p) return;
@@ -9251,7 +9298,7 @@ async function submitAuthForm() {
     if (!sb) throw new Error('Sign-in could not load. Please refresh this page.');
     const { data, error } = await authWithDeadline(mode === 'signin'
       ? sb.auth.signInWithPassword({ email, password })
-      : sb.auth.signUp({ email, password, options: { emailRedirectTo: friendInviteToken() ? location.origin+'/?invite='+encodeURIComponent(friendInviteToken()) : listInviteToken() ? location.origin+'/?join='+encodeURIComponent(listInviteToken()) : inviteSignupPending ? inviteReturnUrl() : location.origin + '/' } }),
+      : sb.auth.signUp({ email, password, options: { emailRedirectTo: edPendingReturn()?.mode === 'signup' ? location.origin + '/?edit=' + encodeURIComponent(edPendingReturn().slug) : friendInviteToken() ? location.origin+'/?invite='+encodeURIComponent(friendInviteToken()) : listInviteToken() ? location.origin+'/?join='+encodeURIComponent(listInviteToken()) : inviteSignupPending ? inviteReturnUrl() : location.origin + '/' } }),
       'Sign-in is taking too long. Please reload this page and try again.');
     if (error) throw error;
     if (!data?.session) {
@@ -14321,6 +14368,10 @@ async function resumeOnboarding() {
 }
 
 function decideInitialView() {
+  { const ed = new URLSearchParams(location.search).get('edit');
+    if (ed && /^[a-z0-9-]{3,60}$/.test(ed)) { if (currentUser) setTopView(shouldShowOnboarding() ? 'onboarding' : 'feed'); setTimeout(() => openEditorialPage(ed, { push: false }), 0); try { localStorage.removeItem('tl_edit_return'); } catch (_) {} return; }
+    if (currentUser && edPendingReturn() && edResumeAfterAuth()) { setTopView('feed'); return; }
+    if (new URLSearchParams(location.search).get('view') === 'discover') { setTopView('discover'); return; } }
   // A remembered invite (no ?join= in this link) never overrides a profile or list the person asked for.
   const _q = new URLSearchParams(location.search);
   if(listInviteToken() && (_q.has('join') || !(_q.has('u') || _q.has('list') || _q.has('post')))){
@@ -14351,6 +14402,10 @@ function decideInitialView() {
   const go = params.get('go');
   if (go && currentUser && !(shouldShowOnboarding() && !onboardingState.defaultToFeed)) {
     const clean = new URL(location.href); clean.searchParams.delete('go'); history.replaceState(null, '', clean.toString());
+    if (go === 'year' || go === String(YR_YEAR)) {   // email link: straight to your year list
+      goToMyProfileView().then(() => { switchTab('playlist'); setTimeout(() => openYearList(), 600); }).catch(() => setTopView('feed'));
+      return;
+    }
     if (['taste', 'following', 'collections', 'new', 'next'].includes(go)) {
       goToMyProfileView().then(() => {
         if (go === 'taste') switchTab('favorites');
@@ -16783,12 +16838,16 @@ let currentTopView = null;
 function setTopView(view) {
   if (view === currentTopView) return;
   currentTopView = view;
+  if (view === 'feed') setTimeout(() => { try { renderEditFeedCard().catch(() => {}); } catch (_) {} }, 0);
   document.body.classList.toggle('feed-view', view === 'feed');
   document.body.classList.toggle('profile-view', view === 'profile');
   const onboardingEl = document.getElementById('view-onboarding-container');
   if (onboardingEl) onboardingEl.style.display = view === 'onboarding' ? '' : 'none';
   document.body.classList.toggle('ob-active', view === 'onboarding');
   const feedEl = document.getElementById('view-feed-container');
+  const dsEl = document.getElementById('view-discover-container') || (view === 'discover' ? dsContainer() : null);
+  if (dsEl) dsEl.style.display = view === 'discover' ? '' : 'none';
+  document.body.classList.toggle('discover-view', view === 'discover');
   const profileShell = document.querySelectorAll('.page-shell')[1]; // [0] is the persistent global bar, [1] is the profile header+tab-nav
   const panels = document.querySelectorAll('.tab-panel');
   if (view === 'onboarding') {
@@ -16796,6 +16855,11 @@ function setTopView(view) {
     if (profileShell) profileShell.style.display = 'none';
     panels.forEach(p => { p.style.display = 'none'; });
     renderOnboardingJourney();
+  } else if (view === 'discover') {
+    if (feedEl) feedEl.style.display = 'none';
+    if (profileShell) profileShell.style.display = 'none';
+    panels.forEach(p => { p.style.display = 'none'; });
+    loadDiscover();
   } else if (view === 'feed') {
     if (feedEl) feedEl.style.display = '';
     if (profileShell) profileShell.style.display = 'none';
@@ -16837,6 +16901,8 @@ function updateGlobalNavHighlight() {
   const viewingSomeoneElse = currentTopView === 'profile' && viewedProfile && !isOwnProfile;
   // Active tab: lavender underline (see .gnav-tab CSS), not a filled pill.
   const feedOn = currentTopView === 'feed', profileOn = currentTopView === 'profile' && isOwnProfile;
+  const dsBtn = document.getElementById('global-nav-discover');
+  if (dsBtn) { dsBtn.classList.add('gnav-tab'); dsBtn.classList.toggle('is-active', currentTopView === 'discover'); dsBtn.style.color = ''; if (currentTopView === 'discover') dsBtn.setAttribute('aria-current', 'page'); else dsBtn.removeAttribute('aria-current'); }
   if (feedBtn) { feedBtn.classList.add('gnav-tab'); feedBtn.classList.toggle('is-active', feedOn); feedBtn.style.background = 'none'; feedBtn.style.color = ''; if (feedOn) feedBtn.setAttribute('aria-current', 'page'); else feedBtn.removeAttribute('aria-current'); }
   if (profileBtn) { profileBtn.classList.add('gnav-tab'); profileBtn.classList.toggle('is-active', profileOn); profileBtn.style.background = 'none'; profileBtn.style.color = ''; if (profileOn) profileBtn.setAttribute('aria-current', 'page'); else profileBtn.removeAttribute('aria-current'); }
   if (viewingEl) {
@@ -16864,7 +16930,8 @@ function currentRouteUrl() {
     const listOpen = tab === 'playlist' && currentTasteListId && document.getElementById('trip-playlist-section')?.style.display === 'block';
     if (listOpen) params.set('list', currentTasteListId);
     else { params.set('u', viewedProfile.username); if (tab !== 'profile') params.set('tab', tab); }
-  } else if (currentTopView !== 'feed' && currentTopView !== 'onboarding') return null;
+  } else if (currentTopView === 'discover') params.set('view', 'discover');
+  else if (currentTopView !== 'feed' && currentTopView !== 'onboarding') return null;
   url.search = params.toString();
   url.hash = '';
   return url;
@@ -16888,7 +16955,9 @@ async function routeFromUrl() {
   if (p.has('join') || p.has('invite')) { location.reload(); return; }
   urlSyncReady = false;
   try {
-    if (list) { if (!(await openSharedListById(list))) { location.reload(); return; } }
+    if (p.has('edit')) { /* the editorial page handles its own Back */ }
+    else if (p.get('view') === 'discover') setTopView('discover');
+    else if (list) { if (!(await openSharedListById(list))) { location.reload(); return; } }
     else if (u) {
       if (currentUser && u === currentProfile?.username) await goToMyProfileView();
       else if (viewedProfile?.username === u) setTopView('profile');
@@ -19814,7 +19883,7 @@ function renderTasteListHeader(flat) {
     byline.innerHTML = `${avatar}<div><div class="sl-byline-name">${owner?.username ? `<a href="javascript:void(0)" onclick="goToProfile('${esc(owner.username)}')" style="color:inherit;text-decoration:none;">${esc(name)}</a>` : esc(name)}</div><div class="sl-byline-meta">${meta}</div></div>`;
   }
   const actions = document.getElementById('sl-actions');
-  const yearList = !!(list?.isOwner && list.title === YR_TITLE);
+  const yearList = !!(list?.isOwner && isYearListRow(list));
   if (actions) actions.innerHTML = (canEditTasteList && (!yearList || editMode) ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="${editMode?'Done editing':'Edit items'}" title="${editMode?'Done editing':'Edit items'}" aria-pressed="${editMode}" onclick="toggleEditMode()">${listActionIcon(editMode?'done':'edit')}</button>` : '')
     + (list?.isOwner ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="Delete list" title="Delete list" onclick="deleteSharedTasteList('${jsStr(list.id)}')">${listActionIcon('trash')}</button>` : '')
     + (canEditTasteList ? `<button type="button" class="list-icon-control sl-icon-control" aria-label="Change cover photo" title="Change cover photo" onclick="document.getElementById('shared-cover-input').click()">${listActionIcon('camera')}</button>` : '')
@@ -19984,12 +20053,13 @@ function renderTripPlaylist() {
   }
   // My TasteList 2026: one collage of everything, in the order picked (not split by type).
   const openList = allTasteLists.find(l => l.id === currentTasteListId);
-  if (!editMode && openList?.title === YR_TITLE) {
+  if (!editMode && isYearListRow(openList)) {
     const all = flat.map((item, idx) => ({ item, idx })).sort((a, b) => (a.item.sortOrder ?? 1e9) - (b.item.sortOrder ?? 1e9));
     const n = all.length;
     el.innerHTML = `<div class="yr-wall" style="--cd:${yrWallCols(n, 6)};--cm:${n === 4 ? 2 : yrWallCols(n, 3)}">${all.map(({ item, idx }) => { const shape = slShape(item.cat), art = slArtUrl(item, shape === 'landscape' ? 'portrait' : shape), m = catMeta[item.cat];
       const x = openList?.isOwner ? `<button type="button" class="yr-wall-x" aria-label="Remove ${esc(item.title)}" title="Remove from list" onclick="yrWallRemove('${jsStr(String(item.id))}')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : '';
-      return `<div class="yr-wall-cell"><button type="button" class="yr-wall-tile" style="--c:${m.color}" onclick="yrOpenTile(${idx})" aria-label="${esc(item.title + (item.sub ? ', ' + item.sub : ''))}" title="${esc(item.title + (item.sub ? ' · ' + item.sub : ''))}">${yrTileArt(art, item.title, shape === 'square')}</button>${x}</div>`; }).join('')}</div>`;
+      return `<div class="yr-wall-cell"><button type="button" class="yr-wall-tile" style="--c:${m.color}" onclick="yrOpenTile(${idx})" aria-label="${esc(item.title + (item.sub ? ', ' + item.sub : ''))}" title="${esc(item.title + (item.sub ? ' · ' + item.sub : ''))}">${yrTileArt(art, item.title, shape === 'square')}</button>${x}</div>`; }).join('')}</div>${openList?.isOwner ? '<p class="ob-compare-row" id="ed-yr-link"></p>' : ''}`;
+    if (openList?.isOwner) edYearListLink();
     return;
   }
   tlSeveralAdders = new Set(flat.map(x => x.addedBy).filter(Boolean)).size > 1;
@@ -23574,14 +23644,798 @@ async function ciSubmit(share) {
 }
 
 // ── My TasteList 2026: pick what you'd recommend from what you watched, read and listened to this year ──
-const YR_YEAR = 2026, YR_TITLE = `My TasteList ${YR_YEAR}`, YR_SUBTITLE = `What I’d recommend from ${YR_YEAR}`;
+const YR_YEAR = 2026, YR_TITLE = `${YR_YEAR} Favorites`, YR_FEATURE = `Your ${YR_YEAR} Favorites`, YR_OLD_TITLES = [`My TasteList ${YR_YEAR}`, `Best of ${YR_YEAR}`], YR_SUBTITLE = `What I’d recommend from ${YR_YEAR}`;
+// Your year list is marked in the database (taste_lists.year_list), so renaming it never makes the app
+// think you don't have one. The exact title still counts, for lists made before the marker.
+
+// ── The 2026 Edit: editorial collections (Obama's 2026 Favorites) and "you vs. them" comparison ──
+// Collections live in editorial_collections / editorial_items (not a user account). The page, feed card
+// and links are behind the edit_<year> feature flag until the collection is published.
+const ED_SLUG = `obama-${YR_YEAR}`, ED_HUB = String(YR_YEAR), ED_COMMUNITY = `tastelist-${YR_YEAR}`, ED_FLAG = `edit_${YR_YEAR}`;
+const obNorm = t => String(t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ')
+  .split(/\s*[:(\[]|\s+[-\u2013\u2014]\s+/)[0].replace(/^(the|a|an)\s+/, '').replace(/[^a-z0-9]/g, '');
+// Credits split into people ("Dave feat. Tems" → Dave, Tems); band names with "&" stay whole.
+const obNames = s => String(s || '').replace(/Mumford & Sons/gi, 'Mumford and Sons').split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bwith\b)\s*/i).map(x => x.trim()).filter(Boolean);
+const obPeople = s => obNames(s).map(obNorm).filter(Boolean);
+const edState = { flag: null, flagFor: undefined, data: new Map(), filter: 'all', slug: null, mine: null, saved: new Set(), resolving: false };
+async function edFlagOn() {
+  const uid = currentUser?.id || null;
+  if (edState.flagFor === uid && edState.flag !== null) return edState.flag;
+  try { const { data } = await sb.rpc('feature_enabled', { p_key: ED_FLAG }); edState.flag = !!data; } catch (_) { edState.flag = false; }
+  edState.flagFor = uid; return edState.flag;
+}
+// Analytics: one call per event, never blocks the page.
+function edAnonId() { try { let v = localStorage.getItem('tl_anon'); if (!v) { v = (crypto.randomUUID?.() || String(Math.random()).slice(2)); localStorage.setItem('tl_anon', v); } return v; } catch (_) { return null; } }
+function track(event, detail) { try { sb?.rpc('track_event', { p_event: event, p_detail: detail || null, p_anon: currentUser ? null : edAnonId() }).then(() => {}, () => {}); } catch (_) {} }
+async function edLoad(slug) {
+  if (edState.data.has(slug)) return edState.data.get(slug);
+  if (slug === ED_COMMUNITY) {
+    const { data: rows } = await sb.rpc('edit_community_top', { p_year: YR_YEAR });
+    if (!(rows || []).length) return null;
+    const items = rows.map((r, i) => ({ ...edFromListItem({ category: r.category, title: r.title, sub: r.sub, art_url: r.art_url, tmdb_id: r.tmdb_id }), id: 'c' + i, status: 'matched', note: `On ${r.picks} members’ lists` }));
+    const out = { col: { slug, year: YR_YEAR, title: `TasteList’s Most-Picked of ${YR_YEAR}`, subtitle: `The titles that show up most across ${rows[0].lists} members’ ${YR_YEAR} Favorites.`, curator: 'TasteList members', short_name: 'TasteList', pronoun: 'their', note: 'Updated as members add to their lists.' }, items };
+    edState.data.set(slug, out); return out;
+  }
+  const { data: col } = await sb.from('editorial_collections').select('*').eq('slug', slug).maybeSingle();
+  if (!col) return null;
+  const { data: items } = await sb.from('editorial_items').select('*').eq('collection_id', col.id).order('sort_order', { ascending: true });
+  const out = { col, items: (items || []).map(edFromRow) };
+  edState.data.set(slug, out); return out;
+}
+function edFromRow(r) { return { id: r.id, kind: r.kind, title: r.title, creator: r.creator || '', year: r.year || null, tmdbId: r.tmdb_id || null, isbn: r.isbn || '', olKey: r.ol_key || '', appleId: r.apple_id || '', art: r.art_url || '', status: r.match_status, note: r.review_note || '' }; }
+// A list item → the same shape, with the kind it really is (a song is a song, an album an album).
+function edFromListItem(it) {
+  const cat = it.cat || it.category;
+  const kind = cat === 'movies' ? 'movie' : cat === 'tv' ? 'tv' : cat === 'books' ? (isAuthorEntry({ ...it, cat }) ? 'author' : 'book')
+    : cat === 'albums' ? 'album' : cat === 'music' ? (isArtistEntry({ ...it, cat }) ? 'artist' : 'song') : cat === 'podcasts' ? 'podcast' : /^custom:concerts$/i.test(cat || '') || cat === 'concerts' ? 'concert' : 'other';
+  const sub = String(it.sub || '').trim();
+  return { kind, title: it.title, creator: /^\d{4}$/.test(sub) ? '' : sub, year: /^\d{4}$/.test(sub) ? Number(sub) : null, tmdbId: it.tmdbId || it.tmdb_id || null, art: it.art || it.art_url || '', src: it };
+}
+// Same work? Movies and TV by their movie-database ID when both have one; otherwise the same kind, title
+// and creator (author's surname, or one shared artist). Songs only match songs, never albums.
+function edSame(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (['movie', 'tv'].includes(a.kind) && a.tmdbId && b.tmdbId) return Number(a.tmdbId) === Number(b.tmdbId);
+  if (obNorm(a.title) !== obNorm(b.title)) return false;
+  if (a.kind === 'book' && a.creator && b.creator) { const last = obNorm(b.creator.split(' ').pop()); const lastA = obNorm(a.creator.split(' ').pop()); return obNorm(a.creator).includes(last) || obNorm(b.creator).includes(lastA); }
+  if (a.kind === 'song' && a.creator && b.creator) { const pa = obPeople(a.creator), pb = obPeople(b.creator); return pa.some(p => pb.includes(p)); }
+  if (['movie', 'tv'].includes(a.kind) && a.year && b.year) return Math.abs(a.year - b.year) <= 1;
+  return true;
+}
+// The person behind a pick: the artist or author, whether they picked a work or the artist/author themself.
+const edGroup = k => ['song', 'album', 'artist'].includes(k) ? 'music' : ['book', 'author'].includes(k) ? 'books' : k;
+function edPeopleOf(x) { return ['artist', 'author'].includes(x.kind) ? obPeople(x.title) : obPeople(x.creator); }
+function edSameCreator(m, t) {
+  const g = edGroup(t.kind); if (!['music', 'books'].includes(g) || edGroup(m.kind) !== g) return false;
+  const a = edPeopleOf(m), b = edPeopleOf(t);
+  return a.length > 0 && b.length > 0 && a.some(p => b.includes(p));
+}
+function edCompare(theirs, mine) {
+  const common = [], used = new Set();
+  for (const t of theirs) { const i = mine.findIndex((m, j) => !used.has(j) && edSame(m, t)); if (i >= 0) { used.add(i); common.push({ t, m: mine[i] }); } }
+  // Then the same artist or author, even with a different song, album or book.
+  for (const t of theirs) {
+    if (common.some(c => c.t === t)) continue;
+    const m = mine.find(x => edSameCreator(x, t));
+    if (m) common.push({ t, m, by: true });
+  }
+  const inCommon = new Set(common.map(c => c.t));
+  return { common, onlyTheirs: theirs.filter(t => !inCommon.has(t)), onlyMine: mine.filter((m, j) => !used.has(j)) };
+}
+async function edMyYearItems() {
+  if (!currentUser) return null;
+  const { data: lists } = await sb.from('taste_lists').select('id,title,year_list').eq('user_id', currentUser.id).or([`year_list.eq.${YR_YEAR}`, ...[YR_TITLE, ...YR_OLD_TITLES].map(t => `title.eq."${t}"`)].join(','));
+  const list = (lists || []).find(isYearListRow); if (!list) return null;
+  const { data } = await sb.from('taste_list_items').select('id,category,title,sub,art_url,tmdb_id').eq('list_id', list.id).order('sort_order', { ascending: true });
+  return { list, items: (data || []).map(edFromListItem) };
+}
+const edPoss = n => /s$/i.test(n) ? n + '’' : n + '’s';   // The Times’ list, Obama’s list
+const ED_FILTERS = [['all', 'All'], ['book', 'Books'], ['movie', 'Movies'], ['music', 'Music']];
+const edKindOk = (k, f) => f === 'all' || (f === 'music' ? ['song', 'album', 'artist'].includes(k) : f === 'movie' ? ['movie', 'tv'].includes(k) : k === f);
+const edKindLabel = k => ({ book: 'Book', movie: 'Movie', tv: 'TV', song: 'Song', album: 'Album', artist: 'Artist', concert: 'Concert', podcast: 'Podcast', author: 'Author' })[k] || '';
+// ── The page ──
+function edPageEl() {
+  let el = document.getElementById('edit-page');
+  if (!el) { el = document.createElement('section'); el.id = 'edit-page'; el.className = 'ed-page'; el.hidden = true; el.setAttribute('aria-labelledby', 'ed-page-title'); document.body.appendChild(el); }
+  return el;
+}
+async function openEditorialPage(slug = ED_HUB, { push = true } = {}) {
+  if (slug === ED_HUB) return openEditHub({ push });
+  const el = edPageEl(); edState.fromHub = edState.slug === ED_HUB ? true : push ? false : !!edState.fromHub; edState.slug = slug; edState.filter = 'all';
+  el.hidden = false; document.body.classList.add('ed-page-open');
+  el.innerHTML = '<div class="ed-wrap"><p class="ed-note">Loading…</p></div>';
+  if (push) { const u = new URL(location.href); u.search = '?edit=' + encodeURIComponent(slug); history.pushState({ edit: slug }, '', u.toString()); }
+  let data = null; try { data = await edLoad(slug); } catch (_) {}
+  if (!data) { el.innerHTML = `<div class="ed-wrap"><button type="button" class="ed-back" onclick="closeEditorialPage()">← Back</button><p class="ed-note">This collection isn’t available.</p></div>`; return; }
+  edState.mine = null; edState.isAdmin = false;
+  if (currentUser) { try { const { data: adm } = await sb.rpc('is_tastelist_admin'); edState.isAdmin = !!adm; } catch (_) {} }
+  if (currentUser) { try { edState.mine = await edMyYearItems(); } catch (_) {} try { const { data: recs } = await sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); } catch (_) {} }
+  track('edit_collection_view', { slug, signed_in: !!currentUser, has_list: !!edState.mine });
+  if (edState.mine) track('edit_compare_view', { slug, items: edState.mine.items.length });
+  renderEditorialPage();
+  // For an admin, matching (below) finds the covers and saves them for everyone, so don't look them up twice.
+  edFillArt(data, { cacheOnly: edState.isAdmin && data.items.some(i => i.status !== 'matched') });
+}
+function closeEditorialPage() {
+  const el = document.getElementById('edit-page'); if (el) el.hidden = true; document.body.classList.remove('ed-page-open');
+  const u = new URL(location.href); if (u.searchParams.has('edit')) { u.searchParams.delete('edit'); history.replaceState(null, '', u.toString()); }
+}
+window.addEventListener('popstate', () => { const s = new URLSearchParams(location.search).get('edit'); if (s) openEditorialPage(s, { push: false }); else if (!document.getElementById('edit-page')?.hidden) closeEditorialPage(); });
+function edTile(it, { save = false, mine = false } = {}) {
+  const sq = ['song', 'album', 'artist', 'concert', 'podcast'].includes(it.kind);
+  const label = [it.title, edKindLabel(it.kind), it.creator].filter(Boolean).join(', ');
+  const key = esc(jsStr(mine ? 'm:' + (it._i ?? '') : it.id));
+  const saved = save && edState.saved.has(obNorm(it.title));
+  const plus = save ? edActions(it) : '';
+  return `<li class="ed-card"><button type="button" class="ed-cover${sq ? ' is-sq' : ''}" aria-label="${esc(label)}" onclick="edOpenItem('${key}')">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ed-cover-fallback">${esc(it.title.replace(/:.*$/, ''))}</span></button>${plus}
+    <div class="ed-card-text"><b>${esc(it.title.replace(/:.*$/, ''))}</b><span>${esc(it._why || [edKindLabel(it.kind), it.creator].filter(Boolean).join(' · '))}</span></div></li>`;
+}
+function edSection(title, items, opts = {}) {
+  const shown = items.filter(it => edKindOk(it.kind, edState.filter));
+  if (!shown.length) return opts.empty ? `<section class="ed-sec"><h2>${esc(title)}</h2><p class="ed-note">${esc(opts.empty)}</p></section>` : '';
+  return `<section class="ed-sec"><h2>${esc(title)}</h2><ul class="ed-grid" role="list">${shown.map(it => edTile(it, opts)).join('')}</ul></section>`;
+}
+function renderEditorialPage() {
+  const el = document.getElementById('edit-page'), data = edState.data.get(edState.slug); if (!el || !data) return;
+  const { col, items } = data, mine = edState.mine;
+  (mine?.items || []).forEach((m, i) => { m._i = i; });
+  const cmp = mine ? edCompare(items, mine.items) : null;
+  const who = col.short_name || col.curator.split(' ').pop(), poss = col.pronoun || 'their';
+  const present = ED_FILTERS.filter(([k]) => k === 'all' || items.some(i => edKindOk(i.kind, k)));
+  const filters = present.length <= 2 ? '' : `<div class="ed-filters" role="group" aria-label="Show">${present.map(([k, l]) => `<button type="button" aria-pressed="${edState.filter === k}" onclick="edSetFilter('${k}')">${l}</button>`).join('')}</div>`;
+  let summary = '', body = '';
+  if (!currentUser) {
+    summary = `<div class="ed-invite"><p>See how your favorites compare.</p><button type="button" class="ed-cta" onclick="edStartSignup()">Create your ${YR_YEAR} favorites</button></div>`;
+    body = edSection(`${edPoss(who)} picks`, items, { save: true });
+  } else if (!mine) {
+    summary = `<p class="ed-overlap" id="ed-overlap">${edOverlapHtml()}</p>`;
+    body = edSection(`${edPoss(who)} picks`, items, { save: true });
+  } else {
+    summary = `<p class="ed-overlap" id="ed-overlap">${edOverlapHtml()}</p>`;
+    body = (cmp.common.length ? edSection('Favorites in common', cmp.common.map(c => c.by ? { ...c.t, _why: `${edGroup(c.t.kind) === 'books' ? 'Same author' : 'Same artist'} · you picked ${c.m.title}` } : c.t), { save: true, empty: 'Nothing in common in this category.' }) : '')
+      + edSection(cmp.common.length ? `More from ${edPoss(who)} list` : `${edPoss(who)} picks`, cmp.onlyTheirs, { save: true });
+  }
+  const admin = '';
+  if (edState.isAdmin && !data.autoResolved && items.some(i => i.status !== 'matched')) { data.autoResolved = true; edResolveAll({ quiet: true }); }
+  el.innerHTML = `<div class="ed-wrap">
+    <div class="ed-top"><button type="button" class="ed-back" onclick="${edState.fromHub ? `openEditHub()` : 'closeEditorialPage()'}">← ${edState.fromHub ? `The ${YR_YEAR} Edit` : currentUser ? 'Back' : 'TasteList'}</button><button type="button" class="ed-share" onclick="edShare()">Share ↗</button></div>
+    <header class="ed-head"><p class="ed-eyebrow">The ${col.year} Edit</p><h1 id="ed-page-title">${esc(col.title)}</h1>${col.subtitle ? `<p class="ed-sub">${col.source_url ? `<a href="${esc(col.source_url)}" target="_blank" rel="noopener" onclick="track('edit_source_click',{slug:'${esc(jsStr(col.slug))}'})">${esc(col.subtitle)} <span aria-hidden="true">↗</span></a>` : esc(col.subtitle)}</p>` : ''}
+      ${summary}</header>
+    ${filters}${body}${admin}<p class="ed-foot">Compiled by TasteList from published lists. TasteList isn’t affiliated with the people or publications featured.</p></div>`;
+}
+function edSetFilter(k) { edState.filter = k; renderEditorialPage(); }
+function edFindItem(key) {
+  if (DS.items.has(key) && currentTopView === 'discover' && document.getElementById('edit-page')?.hidden !== false) return DS.items.get(key);
+  const data = edState.data.get(edState.slug); if (!data) return DS.items.get(key) || null;
+  if (String(key).startsWith('m:')) return edState.mine?.items[Number(String(key).slice(2))] || null;
+  return data.items.find(i => i.id === key) || null;
+}
+// Tapping a cover: the same title card as everywhere else.
+function edOpenItem(key) { const it = edFindItem(key); if (it) edOpenItemObj(it); }
+function edOpenItemObj(it) {
+  if (it.sources) setTimeout(() => { const m = document.getElementById('activity-summary-modal'); const host = m?.querySelector('.activity-summary-card, [class*=summary-card], [role=dialog]') || m?.firstElementChild;
+    if (host && !host.querySelector('.ds-sources')) host.insertAdjacentHTML('beforeend', `<p class="ds-sources">On ${esc(it.sources)}’s year-end lists.</p>`); }, 350);
+  const kind = it.kind === 'concert' ? 'artist' : it.kind;
+  openActivitySummary({ _inPost: true, label: it.title, title: it.title, sub: it.creator || '', art: it.art || '', art_url: it.art || '', icon: kind, tmdb_id: it.tmdbId || null, tmdbId: it.tmdbId || null,
+    catalog_item: { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: it.creator } : it.creator ? { artist: it.creator } : {}) },
+    tab: ({ movie: 'movies', tv: 'tv', book: 'books', song: 'music', album: 'albums', artist: 'music' })[kind] || 'profile' });
+}
+// ── One-tap favorites ──
+// The heart adds straight to the list that fits the page: the year's Favorites on the year's editorial
+// lists, All-time Favorites everywhere else (Discover's general sections, search). "Edit lists" in the
+// confirmation lets a title be in either list, or both. The bookmark is only ever What's Next.
+// A favorite item ("fi"): { kind, title, creator, year, art, tmdbId, src } — src is a search result, if any.
+const ED_ICON = {
+  heart: '<svg viewBox="0 1.1 24 24" width="15" height="15" aria-hidden="true"><path d="M12 20.3s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.6c0 5.5-7.5 10.1-7.5 10.1z" fill="currentColor" fill-opacity="var(--fill,0)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  mark: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6.5 4h11v16l-5.5-4-5.5 4z" fill="currentColor" fill-opacity="var(--fill,0)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
+};
+const FAV_YEAR_NAME = `${YR_YEAR} Favorites`, FAV_ALL_NAME = 'All-time Favorites';
+const favShort = t => String(t || '').replace(/:.*$/, '');
+const favKindGroup = k => k === 'film' ? 'movie' : ['show', 'special'].includes(k) ? 'tv' : k;
+const fvKey = fi => favKindGroup(fi.kind) + '|' + obNorm(fi.title);
+function favFromAny(x) {
+  if (!x) return null;
+  return { kind: favKindGroup(x.kind), title: x.title, creator: x.creator || x.artist || x.author || '', year: x.year || null, art: x.art || onboardingArt?.(x) || '', tmdbId: x.tmdbId || (['movie', 'tv'].includes(x.kind) && /^\d+$/.test(String(x.id || '')) ? Number(x.id) : null), src: x._src || null };
+}
+function edInMine(it) { return !!edState.mine?.items.some(m => edSame(m, it)); }
+
+// All-time Favorites: every favorites list on the profile. An index of what's in them, loaded once.
+let favAll = null, favAllLoading = null;
+async function favAllIndex(force = false) {
+  if (!currentUser) return new Set();
+  if (favAll && !force) return favAll;
+  if (favAllLoading && !force) return favAllLoading;
+  const uid = currentUser.id;
+  favAllLoading = (async () => {
+    const q = (t, cols) => sb.from(t).select(cols).eq('user_id', uid).then(r => r.data || []).catch(() => []);
+    const [media, books, albums, artists, extra] = await Promise.all([q('favorite_media_lists', 'title,type'), q('favorite_books', 'title'), q('favorite_albums', 'name'), q('favorite_artists', 'name'), q('taste_extra_lists', 'category,items')]);
+    const set = new Set();
+    media.forEach(r => set.add((r.type === 'tv' ? 'tv' : 'movie') + '|' + obNorm(r.title)));
+    books.forEach(r => set.add('book|' + obNorm(r.title)));
+    albums.forEach(r => set.add('album|' + obNorm(r.name)));
+    artists.forEach(r => set.add('artist|' + obNorm(r.name)));
+    extra.forEach(l => (l.items || []).forEach(it => it?.title && set.add(favKindGroup(it.kind || 'song') + '|' + obNorm(it.title))));
+    if (currentUser?.id === uid) favAll = set;
+    favAllLoading = null; return set;
+  })();
+  return favAllLoading;
+}
+const favInAll = fi => !!favAll?.has(fvKey(fi));
+async function favAllAdd(fi) {
+  const uid = currentUser.id;
+  let item = fi.src ? { ...fi.src } : null;
+  if (!item) {
+    item = { kind: fi.kind, title: fi.title, art: fi.art || '', year: fi.year || null };
+    if (fi.kind === 'book') item.author = fi.creator;
+    if (['album', 'song'].includes(fi.kind)) item.artist = fi.creator;
+    if (fi.kind === 'song') item.id = 'fav-' + obNorm(fi.title + fi.creator);
+    if (['movie', 'tv'].includes(fi.kind)) {
+      let id = fi.tmdbId;
+      if (!id) { const r = await edLookup({ kind: fi.kind, title: fi.title, creator: fi.creator, year: fi.year }).catch(() => null); id = r?.tmdb || null; }
+      if (!id) throw Error('Couldn’t find this title to add.');
+      item.id = id; item.listTab = fi.kind === 'tv' ? 'tv' : 'movies';
+    }
+  }
+  if (isTvForSeason?.(item)) { const s = await withSeason(item, 'title'); if (!s) throw Error('cancelled'); item = s; }
+  const tab = HC_FAV_TAB[item.kind];
+  await saveOnboardingItem({ ...item, category: item.kind === 'song' ? 'Favorite Songs' : pickerDefaultList(tab) }, uid);
+  (favAll || (favAll = new Set())).add(fvKey(fi));
+  if (viewedProfile?.id === uid) loadViewedProfileData().catch(() => {});
+}
+async function favAllRemove(fi) {
+  const uid = currentUser.id, n = obNorm(fi.title), k = favKindGroup(fi.kind);
+  const del = async (t, col, extra) => {
+    let q = sb.from(t).select(`id,${col}`).eq('user_id', uid); if (extra) q = extra(q);
+    const { data, error } = await q; if (error) throw error;
+    const ids = (data || []).filter(r => obNorm(r[col]) === n).map(r => r.id);
+    if (ids.length) { const r = await sb.from(t).delete().in('id', ids); if (r.error) throw r.error; }
+  };
+  if (k === 'movie' || k === 'tv') await del('favorite_media_lists', 'title', q => q.eq('type', k));
+  else if (k === 'book') await del('favorite_books', 'title');
+  else if (k === 'album') await del('favorite_albums', 'name');
+  else if (k === 'artist') await del('favorite_artists', 'name');
+  else {
+    const { data, error } = await sb.from('taste_extra_lists').select('id,items').eq('user_id', uid); if (error) throw error;
+    for (const l of data || []) {
+      const keep = (l.items || []).filter(it => obNorm(it?.title) !== n);
+      if (keep.length !== (l.items || []).length) { const r = await sb.from('taste_extra_lists').update({ items: keep }).eq('id', l.id); if (r.error) throw r.error; }
+    }
+  }
+  favAll?.delete(fvKey(fi));
+  if (viewedProfile?.id === uid) loadViewedProfileData().catch(() => {});
+}
+
+// The year's Favorites: one database call makes the list (if needed) and adds the pick, so double taps
+// can't make two lists and nobody gets an empty one.
+async function favYearAdd(fi) {
+  const cat = yrCatOf(fi.kind);
+  const { data, error } = await sb.rpc('add_year_favorite', {
+    p_year: YR_YEAR, p_category: fi.kind === 'album' ? 'albums' : yrCatToSave(cat), p_title: fi.title,
+    p_sub: ['book', 'song', 'album', 'artist'].includes(fi.kind) ? (fi.creator || null) : (fi.year ? String(fi.year) : null),
+    p_art: fi.art || null, p_tmdb: fi.tmdbId || null, p_list_title: YR_TITLE, p_list_subtitle: YR_SUBTITLE });
+  if (error) throw error;
+  const mine = edState.mine || { list: { id: data.list_id, title: YR_TITLE, year_list: YR_YEAR }, items: [] };
+  mine.list.id = data.list_id;
+  const item = { kind: fi.kind, title: fi.title, creator: fi.creator || '', year: fi.year || null, art: fi.art || '' };
+  if (!mine.items.some(m => edSame(m, item))) mine.items.push(item);
+  edState.mine = mine;
+  track(data.created ? 'year_faves_created' : 'year_faves_items_added', { year: YR_YEAR, from: edState.slug || currentTopView, kind: fi.kind, ...(data.created ? { items: 1 } : { count: 1 }) });
+  loadAllTasteLists(currentUser.id).catch(() => {});
+  return data;
+}
+async function favYearRemove(fi) {
+  const mine = edState.mine || await edMyYearItems(); if (!mine) return;
+  const { data: rows, error } = await sb.from('taste_list_items').select('id,category,title,sub,art_url,tmdb_id').eq('list_id', mine.list.id);
+  if (error) throw error;
+  const ids = (rows || []).filter(r => edSame(edFromListItem(r), fi)).map(r => r.id);
+  if (ids.length) { const r = await sb.from('taste_list_items').delete().in('id', ids); if (r.error) throw r.error; }
+  mine.items = mine.items.filter(m => !edSame(m, fi)); edState.mine = mine;
+  track('year_faves_item_removed', { year: YR_YEAR, from: edState.slug || currentTopView, kind: fi.kind });
+  loadAllTasteLists(currentUser.id).catch(() => {});
+}
+async function favMyYear() { if (edState.mine === null && currentUser) edState.mine = await edMyYearItems().catch(() => null); return edState.mine; }
+
+// Everything on screen that shows a heart for this title follows its state.
+function favSyncButtons(fi) {
+  document.querySelectorAll('[data-fav]').forEach(b => {
+    const it = favItems.get(b.dataset.fav); if (!it || fvKey(it) !== fvKey(fi)) return;
+    const on = b.dataset.ctx === 'year' ? edInMine(it) : favInAll(it);
+    favSetHeart(b, it, b.dataset.ctx, on);
+  });
+  edRefreshOverlap();
+  if (currentTopView === 'discover' && document.getElementById('edit-page')?.hidden !== false) dsRefreshHero?.();
+}
+const favItems = new Map();
+function favHeartLabel(ctx, it, on) {
+  const t = esc(favShort(it.title)), name = ctx === 'year' ? FAV_YEAR_NAME : FAV_ALL_NAME;
+  return on ? [`Remove ${t} from ${name}`, `In your ${name} · tap to remove`] : [`Add ${t} to ${name}`, `Add to ${name}`];
+}
+function favSetHeart(btn, it, ctx, on) {
+  btn.classList.toggle('is-done', on); btn.setAttribute('aria-pressed', String(on));
+  const [l, t] = favHeartLabel(ctx, it, on).map(x => x.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"));
+  btn.setAttribute('aria-label', l); btn.title = t;
+}
+function favMarkLabel(it, on) { const t = esc(favShort(it.title)); return on ? [`Remove ${t} from What’s Next`, 'In What’s Next · tap to remove'] : [`Save ${t} to What’s Next`, 'Save to What’s Next']; }
+// The heart + bookmark pair for a cover. ctx: 'year' or 'all'.
+function favActions(it, ctx, key) {
+  key = String(key || it.id || ('f' + favItems.size)); const fi = favFromAny(it); favItems.set(key, fi);
+  const k = esc(jsStr(key));
+  if (!currentUser) {
+    const [hl, ht] = favHeartLabel(ctx, fi, false), [ml, mt] = favMarkLabel(fi, false);
+    return `<div class="ed-acts"><button type="button" class="ed-act" aria-label="${ml}" title="${mt}" onclick="edStartSignup()">${ED_ICON.mark}</button><button type="button" class="ed-act" aria-label="${hl}" title="${ht}" onclick="edStartSignup()">${ED_ICON.heart}</button></div>`;
+  }
+  const fav = ctx === 'year' ? edInMine(fi) : favInAll(fi), saved = edState.saved.has(obNorm(fi.title));
+  const [hl, ht] = favHeartLabel(ctx, fi, fav), [ml, mt] = favMarkLabel(fi, saved);
+  return `<div class="ed-acts"><button type="button" class="ed-act${saved ? ' is-done' : ''}" data-mark="${esc(key)}" aria-pressed="${saved}" aria-label="${ml}" title="${mt}" onclick="favMark(this,'${k}')">${ED_ICON.mark}</button><button type="button" class="ed-act${fav ? ' is-done' : ''}" data-fav="${esc(key)}" data-ctx="${ctx}" aria-pressed="${fav}" aria-label="${hl}" title="${ht}" onclick="favHeart(this,'${k}','${ctx}')">${ED_ICON.heart}</button></div>`;
+}
+const favBusy = new Set();
+async function favHeart(btn, key, ctx) {
+  const fi = favItems.get(key); if (!fi) return;
+  if (!currentUser) return edStartSignup();
+  const lock = ctx + '|' + fvKey(fi); if (favBusy.has(lock)) return; favBusy.add(lock);
+  btn.disabled = true;
+  try {
+    if (!(await requireFreshSession())) throw Error(SESSION_EXPIRED_MESSAGE);
+    if (ctx === 'year') {
+      await favMyYear();
+      if (edInMine(fi)) { await favYearRemove(fi); favToast({ title: `Removed from ${FAV_YEAR_NAME}`, fi }); }
+      else {
+        const r = await favYearAdd(fi);
+        favToast(r.created ? { title: `Your ${FAV_YEAR_NAME} list is started!`, sub: `${favShort(fi.title)} is your first pick.`, fi, view: true }
+          : { title: `Added to ${FAV_YEAR_NAME}`, sub: `${r.count} favorite${r.count === 1 ? '' : 's'} so far`, fi, view: true });
+      }
+    } else {
+      await favAllIndex();
+      if (favInAll(fi)) { await favAllRemove(fi); favToast({ title: `Removed from ${FAV_ALL_NAME}`, fi }); }
+      else { await favAllAdd(fi); favToast({ title: `Added to ${FAV_ALL_NAME}`, fi }); track('fav_all_added', { from: currentTopView, kind: fi.kind }); }
+    }
+    favSyncButtons(fi);
+  } catch (e) {
+    if (e?.message !== 'cancelled') showToast(e?.message === SESSION_EXPIRED_MESSAGE ? e.message : 'Couldn’t update your favorites. Please try again.');
+  } finally { btn.disabled = false; favBusy.delete(lock); }
+}
+async function favMark(btn, key) {
+  const fi = favItems.get(key); if (!fi) return;
+  if (!currentUser) return edStartSignup();
+  if (btn.disabled) return; btn.disabled = true;
+  const n = obNorm(fi.title), uid = currentUser.id;
+  try {
+    if (edState.saved.has(n)) {
+      const { data: rows, error } = await sb.from('friend_recs').select('id,title').eq('user_id', uid); if (error) throw error;
+      const ids = (rows || []).filter(r => obNorm(r.title) === n).map(r => r.id);
+      if (ids.length) { const r = await sb.from('friend_recs').delete().in('id', ids); if (r.error) throw r.error; }
+      edState.saved.delete(n); showToast(`Removed ${favShort(fi.title)} from What’s Next`);
+      track('edit_unsaved_from_next', { slug: edState.slug, kind: fi.kind });
+    } else {
+      const type = wnRecType ? wnRecType(fi.kind) : (fi.kind === 'movie' ? 'film' : fi.kind);
+      const { data: last } = await sb.from('friend_recs').select('sort_order').eq('user_id', uid).order('sort_order', { ascending: false }).limit(1);
+      const { error } = await sb.from('friend_recs').insert({ user_id: uid, title: fi.title, type, art_url: fi.art || null, tmdb_id: fi.tmdbId || null, recommenders: [], sort_order: ((last || [])[0]?.sort_order ?? -1) + 1 });
+      if (error) throw error;
+      edState.saved.add(n); showToast(`Saved ${favShort(fi.title)} to What’s Next`);
+      track('edit_saved_to_next', { slug: edState.slug, kind: fi.kind, title: fi.title.slice(0, 80) });
+    }
+    loadFriendRecsFromSupabase?.(uid)?.catch?.(() => {});
+    document.querySelectorAll('.ed-act[data-mark]').forEach(b => {
+      const it = favItems.get(b.dataset.mark); if (!it || obNorm(it.title) !== n) return;
+      const on = edState.saved.has(n), [l, t] = favMarkLabel(it, on);
+      b.classList.toggle('is-done', on); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', l.replace(/&amp;/g, '&')); b.title = t;
+    });
+  } catch (_) { showToast('Couldn’t update What’s Next. Please try again.'); }
+  finally { btn.disabled = false; }
+}
+// Kept for older callers.
+function edActions(it) { return favActions(it, 'year', it.id); }
+
+// Confirmation: title, optional subtitle, and "View your list" / "Edit lists".
+let favToastItem = null;
+function favToast({ title, sub = '', fi, view = false }) {
+  favToastItem = fi || null;
+  let t = document.getElementById('fav-toast');
+  if (!t) { t = document.createElement('div'); t.id = 'fav-toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); document.body.appendChild(t); }
+  const acts = fi ? `<div class="fav-toast-acts">${view && edState.mine?.list?.id ? `<button type="button" onclick="favViewYearList()">View your list</button>` : ''}<button type="button" onclick="favOpenEditLists()">Edit lists</button></div>` : '';
+  t.innerHTML = `<div class="fav-toast-text"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>${acts}`;
+  t.classList.add('is-on');
+  clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove('is-on'), 5200);
+  t.onmouseenter = () => clearTimeout(t._timer);
+  t.onmouseleave = () => { t._timer = setTimeout(() => t.classList.remove('is-on'), 2500); };
+}
+function favHideToast() { document.getElementById('fav-toast')?.classList.remove('is-on'); }
+async function favViewYearList() {
+  favHideToast(); const id = edState.mine?.list?.id; if (!id) return;
+  closeEditorialPage(); favCloseEditLists();
+  try { if (await openSharedListById(id)) history.pushState(null, '', '?list=' + encodeURIComponent(id)); } catch (_) {}
+}
+// Edit lists: a small popover (desktop) or bottom sheet (phone) with a checkbox per list. Saves as you tap.
+async function favOpenEditLists(fi = favToastItem) {
+  if (!fi || !currentUser) return;
+  favHideToast();
+  let sh = document.getElementById('fav-sheet');
+  if (!sh) {
+    sh = document.createElement('div'); sh.id = 'fav-sheet'; sh.hidden = true;
+    sh.innerHTML = `<div class="fav-sheet-bg" onclick="favCloseEditLists()"></div><div class="fav-sheet-card" role="dialog" aria-modal="true" aria-labelledby="fav-sheet-title"></div>`;
+    document.body.appendChild(sh);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('fav-sheet')?.hidden) favCloseEditLists(); });
+  }
+  sh._fi = fi; sh.hidden = false; document.body.classList.add('fav-sheet-open');
+  const card = sh.querySelector('.fav-sheet-card');
+  card.innerHTML = `<div class="fav-sheet-head"><div><p id="fav-sheet-title">Save to lists</p><span>${esc(favShort(fi.title))}</span></div><button type="button" class="fav-sheet-x" aria-label="Close" onclick="favCloseEditLists()">✕</button></div><p class="fav-sheet-load">Loading…</p>`;
+  await Promise.all([favAllIndex(), favMyYear()]);
+  if (sh._fi !== fi || sh.hidden) return;
+  const row = (id, name, on) => `<label class="fav-check"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} onchange="favEditToggle(this,'${id === 'fav-c-year' ? 'year' : 'all'}')"><span class="fav-box" aria-hidden="true"></span><span>${esc(name)}</span></label>`;
+  card.querySelector('.fav-sheet-load').outerHTML = `<div class="fav-checks">${row('fav-c-all', FAV_ALL_NAME, favInAll(fi))}${row('fav-c-year', FAV_YEAR_NAME, edInMine(fi))}</div><p class="fav-sheet-note" aria-live="polite"></p>`;
+  card.querySelector('input')?.focus();
+}
+function favCloseEditLists() { const sh = document.getElementById('fav-sheet'); if (sh) { sh.hidden = true; sh._fi = null; } document.body.classList.remove('fav-sheet-open'); }
+async function favEditToggle(box, which) {
+  const sh = document.getElementById('fav-sheet'), fi = sh?._fi; if (!fi) return;
+  const want = box.checked, note = sh.querySelector('.fav-sheet-note');
+  box.disabled = true; if (note) note.textContent = 'Saving…';
+  try {
+    if (which === 'year') { if (want && !edInMine(fi)) await favYearAdd(fi); else if (!want && edInMine(fi)) await favYearRemove(fi); }
+    else { if (want && !favInAll(fi)) await favAllAdd(fi); else if (!want && favInAll(fi)) await favAllRemove(fi); }
+    if (note) note.textContent = 'Saved';
+    favSyncButtons(fi);
+  } catch (e) { box.checked = !want; if (note) note.textContent = e?.message === 'cancelled' ? '' : 'Couldn’t save. Please try again.'; }
+  finally { box.disabled = false; }
+}
+// The overlap line on a year list page updates as you heart and un-heart.
+function edOverlapHtml() {
+  const data = edState.data.get(edState.slug); if (!data || !currentUser) return '';
+  const mine = edState.mine;
+  if (!mine || !mine.items.length) return `Tap the heart on anything you loved this year to start building your ${FAV_YEAR_NAME}.`;
+  const n = edCompare(data.items, mine.items).common.length;
+  return `${n ? `${n} in common · ` : ''}<button type="button" class="ed-overlap-link" onclick="favViewYearList()">View your ${FAV_YEAR_NAME} →</button>`;
+}
+function edRefreshOverlap() { const el = document.getElementById('ed-overlap'); if (el) el.innerHTML = edOverlapHtml(); }
+function edStartList() { closeEditorialPage(); try { localStorage.setItem('tl_edit_return', JSON.stringify({ slug: edState.slug || ED_HUB, at: Date.now(), mode: 'list' })); } catch (_) {} goToMyProfileView().then(() => { switchTab('playlist'); setTimeout(() => openYearList(), 500); }).catch(() => openYearList()); }
+function edStartSignup() {
+  try { localStorage.setItem('tl_edit_return', JSON.stringify({ slug: edState.slug || ED_HUB, at: Date.now(), mode: 'signup' })); } catch (_) {}
+  track('edit_signup_start', { slug: edState.slug });
+  closeEditorialPage(); openAuthModal('signup');
+}
+// After signing up or in from the page, come back to it (the email link carries ?edit= too).
+function edPendingReturn() { try { const p = JSON.parse(localStorage.getItem('tl_edit_return') || 'null'); return p?.slug && Date.now() - (p.at || 0) < 7 * 864e5 ? p : null; } catch (_) { return null; } }
+function edResumeAfterAuth() {
+  const p = edPendingReturn(); if (!p || !currentUser) return false;
+  try { localStorage.removeItem('tl_edit_return'); } catch (_) {}
+  if (p.mode === 'signup') track('edit_signup_return', { slug: p.slug });
+  if (p.mode === 'list') return false;
+  openEditorialPage(p.slug); return true;
+}
+// Share: /edit/<slug>/ is a static page with its own preview card (iMessage, social apps) that opens this page.
+async function edShare() {
+  const slug = edState.slug || ED_HUB, base = location.origin.includes('tastelist.app') ? location.origin : 'https://tastelist.app';
+  const url = slug === ED_SLUG ? `${base}/edit/${ED_SLUG}/` : `${base}/edit/${ED_HUB}/${slug === ED_HUB ? '' : '?l=' + encodeURIComponent(slug)}`;   // small pages with their own link preview
+  track('collection_share', { slug: edState.slug, kind: 'editorial' });
+  try { if (navigator.share && matchMedia('(pointer:coarse)').matches) { await navigator.share({ title: 'You vs. Obama', url }); return; } } catch (_) { return; }
+  try { await navigator.clipboard.writeText(url); showToast('Link copied'); } catch (_) { prompt('Copy this link', url); }
+}
+// ── Artwork, and (for admins) matching each item to the catalogs ──
+function edArtCache() { try { return JSON.parse(localStorage.getItem('tl_ed_art') || '{}'); } catch (_) { return {}; } }
+async function edFillArt(data, { cacheOnly = false } = {}) {
+  const cache = edArtCache(); let changed = false;
+  for (const it of data.items) if (!it.art && cache[it.id]) { it.art = cache[it.id]; changed = true; }
+  if (changed) renderEditorialPage();
+  if (!data || data.artTried || cacheOnly) return; data.artTried = true;
+  const need = data.items.filter(it => !it.art).slice(0, 80);
+  for (let i = 0; i < need.length; i += 6) {
+    let got = 0;
+    await Promise.all(need.slice(i, i + 6).map(async it => { try { const r = await edLookup(it); if (r?.art) { it.art = r.art; cache[it.id] = r.art; got++; } } catch (_) {} }));
+    if (!got) continue;
+    try { localStorage.setItem('tl_ed_art', JSON.stringify(cache)); } catch (_) {}
+    if (edState.data.get(edState.slug) === data && !document.getElementById('edit-page')?.hidden) renderEditorialPage();
+  }
+}
+// Look an item up with the integrations TasteList already uses (TMDB, Open Library, Apple Music).
+// Returns ids, artwork and how sure we are: 'matched' only when exactly one result fits title, creator and year.
+let edAppleNext = 0;
+async function edApple(url) {
+  for (let attempt = 0; ; attempt++) {
+    const now = Date.now(), wait = Math.max(0, edAppleNext - now);
+    edAppleNext = Math.max(now, edAppleNext) + 3100;
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    try { return await onboardingSearchJSON(url); }
+    catch (e) { if (attempt >= 1) throw e; edAppleNext = Math.max(edAppleNext, Date.now() + 20000); }
+  }
+}
+// "Crash Out (feat. X)", "Crash Out - Single" and "Crash Out" are the same song.
+const edTrackNorm = t => obNorm(String(t || '').replace(/\s*[\(\[](feat|ft|with)\.?\s[^\)\]]*[\)\]]/ig, '').replace(/\s+-\s+(single|ep)$/i, ''));
+async function edLookup(it) {
+  if (it.kind === 'movie' || it.kind === 'tv') {
+    const q = encodeURIComponent(it.title.replace(/:.*$/, ''));
+    const [a, b] = await Promise.all([tmdbFetch(`/search/${it.kind === 'tv' ? 'tv' : 'movie'}?query=${q}`), it.kind === 'tv' ? null : tmdbFetch(`/search/movie?query=${q}&year=${YR_YEAR}`)]);
+    if (!a.ok) return null;
+    const all = [...((await a.json()).results || []), ...(b?.ok ? ((await b.json()).results || []) : [])];
+    const res = all.filter((x, k) => all.findIndex(y => y.id === x.id) === k && obNorm(x.title || x.name) === obNorm(it.title));
+    const yr = x => Number(String(x.release_date || x.first_air_date || '').slice(0, 4)) || null;
+    const recent = res.filter(x => yr(x) && yr(x) >= YR_YEAR - 1 && yr(x) <= YR_YEAR + 1);
+    const pick = recent.length === 1 ? recent[0] : null, best = pick || recent[0] || null;
+    return { status: pick ? 'matched' : 'needs_review', tmdb: best?.id || null, year: best ? yr(best) : null, art: best?.poster_path ? TMDB_IMG + best.poster_path : '',
+      note: pick ? '' : (recent.length ? `${recent.length} recent films with this title: ` + recent.slice(0, 3).map(x => `${x.title || x.name} (${yr(x)}, id ${x.id})`).join('; ') : res.length ? `Only older titles found: ` + res.slice(0, 3).map(x => `${yr(x) || '?'} id ${x.id}`).join(', ') : 'No result') };
+  }
+  if (it.kind === 'book') {
+    const short = it.title.replace(/:.*$/, ''), last = obNorm(it.creator.split(' ').pop()), byAuthor = names => (names || []).some(a => obNorm(a).includes(last));
+    let pick = null, art = '';
+    try {
+      const d = await onboardingSearchJSON(`https://openlibrary.org/search.json?title=${encodeURIComponent(short)}&author=${encodeURIComponent(it.creator)}&limit=5&fields=key,title,author_name,cover_i,isbn,first_publish_year`);
+      pick = (d.docs || []).find(x => obNorm(x.title) === obNorm(short) && byAuthor(x.author_name)) || null;
+      if (pick?.cover_i) art = `https://covers.openlibrary.org/b/id/${pick.cover_i}-L.jpg`;
+    } catch (_) {}
+    // New books often have no Open Library cover yet: try Apple Books, then Google Books.
+    if (!art) { try {
+      const d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + it.creator)}&media=ebook&entity=ebook&limit=8`);
+      const hit = (d.results || []).find(x => obNorm(x.trackName) === obNorm(short) && byAuthor([x.artistName]));
+      if (hit?.artworkUrl100) art = hit.artworkUrl100.replace('100x100bb', '600x900bb');
+    } catch (_) {} }
+    let gIsbn = '';
+    if (!art) { try {
+      const d = await onboardingSearchJSON('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(`intitle:${short} inauthor:${it.creator}`) + '&maxResults=8');
+      const hit = (d.items || []).find(x => obNorm(x.volumeInfo?.title) === obNorm(short) && byAuthor(x.volumeInfo?.authors) && x.volumeInfo?.imageLinks?.thumbnail);
+      if (hit) { art = hit.volumeInfo.imageLinks.thumbnail.replace('http:', 'https:').replace('&edge=curl', ''); gIsbn = (hit.volumeInfo.industryIdentifiers || []).find(x => /ISBN_13/.test(x.type))?.identifier || ''; }
+    } catch (_) {} }
+    const found = !!(pick || art);
+    return { status: found ? 'matched' : 'needs_review', ol: pick?.key || '', isbn: (pick?.isbn || [])[0] || gIsbn, art, note: found ? '' : 'Not found in Open Library, Apple Books or Google Books' };
+  }
+  if (it.kind === 'album') {
+    const d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(it.title + ' ' + obNames(it.creator)[0])}&media=music&entity=album&limit=10`);
+    const people = obPeople(it.creator);
+    const hits = (d.results || []).filter(x => obNorm(String(x.collectionName || '').replace(/\s+-\s+(EP|Single)$/i, '')) === obNorm(it.title) && obPeople(x.artistName).some(p => people.includes(p)));
+    const pick = hits[0] || null;
+    return { status: pick ? 'matched' : 'needs_review', apple: pick ? String(pick.collectionId) : '', art: pick?.artworkUrl100 ? pick.artworkUrl100.replace('100x100bb', '600x600bb') : '', note: pick ? '' : 'No Apple Music album with this title and artist' };
+  }
+  if (it.kind === 'song') {
+    const people = obPeople(it.creator), want = [edTrackNorm(it.title), edTrackNorm(it.title.replace(/\s*\(.*\)$/, ''))];
+    const byThem = x => obPeople(x.artistName).some(p => people.includes(p));
+    const fits = name => want.includes(edTrackNorm(name));
+    const short = it.title.replace(/\s*\(.*\)$/, '');
+    // Title and lead artist; then the title alone (catches songs filed under a featured artist); then the single's cover.
+    let d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + obNames(it.creator)[0])}&media=music&entity=song&limit=25`);
+    let pick = (d.results || []).find(x => fits(x.trackName) && byThem(x));
+    if (!pick) { d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short)}&media=music&entity=song&limit=50`); pick = (d.results || []).find(x => fits(x.trackName) && byThem(x)); }
+    if (!pick) { d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + obNames(it.creator)[0])}&media=music&entity=album&limit=25`); pick = (d.results || []).find(x => fits(x.collectionName) && byThem(x)); if (pick) pick = { ...pick, trackId: pick.collectionId }; }
+    return { status: pick ? 'matched' : 'needs_review', apple: pick ? String(pick.trackId) : '', art: pick?.artworkUrl100 ? pick.artworkUrl100.replace('100x100bb', '600x600bb') : '', note: pick ? '' : 'No Apple Music song with this title and artist' };
+  }
+  return null;
+}
+async function edResolveAll({ quiet = false } = {}) {
+  const data = edState.data.get(edState.slug); if (!data || edState.resolving) return;
+  edState.resolving = true; if (!quiet) renderEditorialPage();
+  for (const it of data.items.filter(i => i.status !== 'matched')) {
+    try {
+      const r = await edLookup(it); if (!r) continue;
+      const { error } = await sb.rpc('editorial_set_match', { p_item: it.id, p_status: r.status, p_tmdb: r.tmdb || null, p_isbn: r.isbn || '', p_ol: r.ol || '', p_apple: r.apple || '', p_art: r.art || '', p_note: r.note || '', p_year: r.year || null });
+      if (!error) Object.assign(it, { status: r.status, tmdbId: r.tmdb || null, isbn: r.isbn || '', olKey: r.ol || '', appleId: r.apple || '', art: r.art || it.art, note: r.note || '', year: r.year || it.year });
+      if (r.art && edState.data.get(edState.slug) === data && !document.getElementById('edit-page')?.hidden) renderEditorialPage();
+    } catch (_) {}
+  }
+  edState.resolving = false; if (edState.data.get(edState.slug) === data) renderEditorialPage();
+}
+
+// ── The hub: every list for the year, with how much each overlaps with yours ──
+async function edLoadYear() {
+  if (edState.yearCols) return edState.yearCols;
+  const { data: cols } = await sb.from('editorial_collections').select('*').eq('year', YR_YEAR).neq('section', 'retired').order('sort_order', { ascending: true });
+  const ids = (cols || []).map(c => c.id);
+  const { data: items } = ids.length ? await sb.from('editorial_items').select('*').in('collection_id', ids).order('sort_order', { ascending: true }) : { data: [] };
+  for (const c of cols || []) if (!edState.data.has(c.slug)) edState.data.set(c.slug, { col: c, items: (items || []).filter(i => i.collection_id === c.id).map(edFromRow) });
+  const list = (cols || []).map(c => edState.data.get(c.slug));
+  const community = await edLoad(ED_COMMUNITY).catch(() => null);
+  edState.yearCols = community ? [...list, community] : list;
+  return edState.yearCols;
+}
+async function openEditHub({ push = true } = {}) {
+  const el = edPageEl(); edState.slug = ED_HUB; edState.fromHub = false;
+  el.hidden = false; document.body.classList.add('ed-page-open');
+  if (push) { const u = new URL(location.href); u.search = '?edit=' + ED_HUB; history.pushState({ edit: ED_HUB }, '', u.toString()); }
+  if (!el.querySelector('.ed-hub')) el.innerHTML = '<div class="ed-wrap"><p class="ed-note">Loading…</p></div>';
+  let cols = []; try { cols = await edLoadYear(); } catch (_) {}
+  if (!cols.length) { el.innerHTML = `<div class="ed-wrap"><button type="button" class="ed-back" onclick="closeEditorialPage()">← Back</button><p class="ed-note">This isn’t available.</p></div>`; return; }
+  if (currentUser && edState.mine === null) { try { edState.mine = await edMyYearItems(); } catch (_) {} }
+  if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
+  track('edit_hub_view', { signed_in: !!currentUser, has_list: !!edState.mine });
+  renderEditHub();
+  for (const c of cols) edFillArt(c).then(() => { if (edState.slug === ED_HUB) renderEditHub(); });
+}
+function renderEditHub() {
+  const el = document.getElementById('edit-page'), cols = edState.yearCols || []; if (!el) return;
+  const mine = edState.mine;
+  const rows = cols.map(c => ({ c, n: mine ? edCompare(c.items, mine.items).common.length : null }));
+  const onLists = rows.filter(r => r.n).length;
+  // Which of your picks show up on the most lists.
+  let top = '';
+  if (mine) {
+    const counts = mine.items.map(m => ({ m, k: cols.filter(c => c.col.slug !== ED_COMMUNITY && c.items.some(t => edSame(m, t))).length })).filter(x => x.k >= 2).sort((a, b) => b.k - a.k);
+    if (counts.length) top = ` <i>${esc(counts[0].m.title)}</i> is on ${counts[0].k}.`;
+  }
+  const summary = !currentUser ? `<div class="ed-invite"><p>See how your favorites compare.</p><button type="button" class="ed-cta" onclick="edStartSignup()">Create your ${YR_YEAR} favorites</button></div>`
+    : !mine || !mine.items.length ? `<p class="ed-overlap">Open any list and tap the heart on anything you loved this year to start building your ${FAV_YEAR_NAME}.</p>`
+    : `<p class="ed-overlap">${onLists ? `Your picks appear on ${onLists} of these ${rows.length} lists · ` : ''}<button type="button" class="ed-overlap-link" onclick="favViewYearList()">View your ${FAV_YEAR_NAME} →</button></p>`;
+  const card = ({ c, n }) => {
+    const covers = c.items.map(i => i.art).filter(Boolean).slice(0, 4);
+    return `<li><button type="button" class="ed-hub-card" onclick="openEditorialPage('${esc(jsStr(c.col.slug))}')">
+      <span class="ed-hub-covers" aria-hidden="true">${covers.length ? covers.map(u => `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">`).join('') : '<span class="ed-hub-blank"></span>'}</span>
+      <span class="ed-hub-text"><small>${esc(c.col.curator)}</small><b>${esc(c.col.title.replace(new RegExp(`\\s+of\\s+${YR_YEAR}$`), ''))}</b>${n ? `<span>${n} in common</span>` : ''}</span></button></li>`;
+  };
+  el.innerHTML = `<div class="ed-wrap ed-hub">
+    <div class="ed-top"><button type="button" class="ed-back" onclick="closeEditorialPage()">← ${currentUser ? 'Back' : 'TasteList'}</button><button type="button" class="ed-share" onclick="edShare()">Share ↗</button></div>
+    <header class="ed-head"><p class="ed-eyebrow">The ${YR_YEAR} Edit</p><h1 id="ed-page-title">The best of ${YR_YEAR}, compared</h1>
+      <p class="ed-sub">Year-end favorites from Obama and the critics, side by side with yours.</p>
+${summary}</header>
+    <ul class="ed-hub-grid" role="list">${rows.map(card).join('')}</ul><p class="ed-foot">Compiled by TasteList from published lists. TasteList isn’t affiliated with the people or publications featured.</p></div>`;
+}
+
+// ── Discover: cultural exploration (editorial collections, what's trending, where the critics agree) ──
+// A top-level view between Feed and My Profile, behind the "discover" feature flag until reviewed.
+// Sections only render when they have real content. Built to take personalized rows later (not in this release).
+const DS = { flag: null, flagFor: undefined, filter: 'all', trending: null, items: new Map(), loading: false, more: {} };
+const DS_ROW = () => matchMedia('(max-width:700px)').matches ? 12 : 6;   // one row on desktop; a swipe row on phones
+const DS_FILTERS = [['all', 'All'], ['books', 'Books'], ['movies', 'Movies'], ['tv', 'TV'], ['music', 'Music']];
+const dsKindToFilter = k => ({ book: 'books', movie: 'movies', tv: 'tv', song: 'music', album: 'music', artist: 'music' })[k] || 'other';
+async function dsFlagOn() {
+  const uid = currentUser?.id || null;
+  if (DS.flagFor === uid && DS.flag !== null) return DS.flag;
+  try { const { data } = await sb.rpc('feature_enabled', { p_key: 'discover' }); DS.flag = !!data; } catch (_) { DS.flag = false; }
+  DS.flagFor = uid; return DS.flag;
+}
+async function syncDiscoverNav() {
+  const btn = document.getElementById('global-nav-discover'); if (!btn) return;
+  btn.style.display = (await dsFlagOn()) ? '' : 'none';
+}
+function goToDiscoverView() { setTopView('discover'); }
+function dsContainer() {
+  let el = document.getElementById('view-discover-container');
+  if (!el) { el = document.createElement('main'); el.id = 'view-discover-container'; el.className = 'ds-page'; el.style.display = 'none'; el.setAttribute('aria-labelledby', 'ds-title');
+    const feed = document.getElementById('view-feed-container'); feed.parentElement.insertBefore(el, feed.nextSibling); }
+  return el;
+}
+async function loadDiscover() {
+  const el = dsContainer();
+  if (!(await dsFlagOn())) { el.innerHTML = '<div class="ds-wrap"><p class="ed-note">Discover isn’t available yet.</p></div>'; return; }
+  if (!el.dataset.ready) el.innerHTML = '<div class="ds-wrap"><h1 id="ds-title" class="ds-title">Discover</h1><p class="ed-note">Loading…</p></div>';
+  track('discover_view', { signed_in: !!currentUser });
+  const [cols, trending, mine] = await Promise.all([
+    edLoadYear().catch(() => []),
+    DS.trending ? DS.trending : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => r.data || []).catch(() => []),
+    currentUser && edState.mine === null ? edMyYearItems().catch(() => null) : Promise.resolve(edState.mine)]);
+  DS.trending = trending; edState.mine = mine ?? edState.mine;
+  if (currentUser && !favAll) favAllIndex().then(() => { if (currentTopView === 'discover') renderDiscover(); }).catch(() => {});
+  if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
+  el.dataset.ready = '1'; renderDiscover();
+  dsFillTrendingArt();
+  for (const c of cols) edFillArt(c).then(() => { if (currentTopView === 'discover') renderDiscover(); });
+}
+async function dsFillTrendingArt() {
+  const need = (DS.trending || []).filter(r => !r.art_url).slice(0, 24); if (!need.length) return;
+  await Promise.all(need.map(async r => {
+    try {
+      if (r.tmdb_id && ['movie', 'tv'].includes(r.kind)) { const x = await tmdbFetch(`/${r.kind}/${r.tmdb_id}`); if (x.ok) { const j = await x.json(); if (j.poster_path) r.art_url = TMDB_IMG + j.poster_path; } }
+      else { const l = await edLookup({ kind: r.kind, title: r.title, creator: r.sub || '' }); if (l?.art) r.art_url = l.art; }
+    } catch (_) {}
+  }));
+  if (currentTopView === 'discover') renderDiscover();
+}
+function dsSetFilter(k) { DS.filter = k; track('discover_filter', { filter: k }); renderDiscover(); }
+// Media tiles reuse the editorial card (cover, title, creator, + to What's Next) and the usual title card.
+function dsTile(it, meta, tip, ctx = 'all') {
+  const id = it.id || ('d' + DS.items.size); DS.items.set(id, { ...it, id });
+  const sq = ['song', 'album', 'artist', 'podcast'].includes(it.kind);
+  const plus = favActions(it, ctx, 'ds:' + id);
+  return `<li class="ed-card ds-card"${tip ? ` title="${esc(tip)}"` : ''}><button type="button" class="ed-cover${sq ? ' is-sq' : ''}" aria-label="${esc([it.title, edKindLabel(it.kind), it.creator, tip].filter(Boolean).join(', '))}" onclick="dsOpenItem('${esc(jsStr(id))}')">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ed-cover-fallback">${esc(it.title.replace(/:.*$/, ''))}</span></button>${plus}
+    <div class="ed-card-text"><b>${esc(it.title.replace(/:.*$/, ''))}</b><span>${esc(meta)}</span></div></li>`;
+}
+function dsRefreshHero() { if (currentTopView === 'discover') renderDiscover(); }
+function dsOpenItem(id) { const it = DS.items.get(id); if (!it) return; track('discover_item_open', { kind: it.kind, title: it.title.slice(0, 80) }); edOpenItemObj(it); }
+function dsSection(id, title, inner, note, more) {
+  return inner ? `<section class="ds-sec" aria-labelledby="ds-${id}"><div class="ds-sec-head"><div><h2 id="ds-${id}">${esc(title)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div>${more || ''}</div>${inner}</section>` : '';
+}
+function dsMore(key, total, shown) {
+  if (total <= shown && !DS.more[key]) return '';
+  return `<button type="button" class="ds-more" aria-expanded="${!!DS.more[key]}" onclick="DS.more['${key}']=!DS.more['${key}'];track('discover_view_all',{section:'${key}',open:DS.more['${key}']});renderDiscover()">${DS.more[key] ? 'Show less' : 'View all'}</button>`;
+}
+// Three covers, one per kind of media where the list has several.
+function dsThreeCovers(items) {
+  const withArt = items.filter(i => i.art), out = [], kinds = new Set();
+  for (const i of withArt) if (!kinds.has(dsKindToFilter(i.kind))) { kinds.add(dsKindToFilter(i.kind)); out.push(i); if (out.length === 3) break; }
+  for (const i of withArt) { if (out.length === 3) break; if (!out.includes(i)) out.push(i); }
+  return out;
+}
+function dsColCard(c) {
+  const covers = c.items.map(i => i.art).filter(Boolean).slice(0, 3);
+  const n = edState.mine ? edCompare(c.items, edState.mine.items).common.length : 0;
+  const shortTitle = c.col.title.replace(new RegExp(`\\s+of\\s+${YR_YEAR}$`), '');
+  return `<li><button type="button" class="ds-col" onclick="track('discover_collection_open',{slug:'${esc(jsStr(c.col.slug))}'});openEditorialPage('${esc(jsStr(c.col.slug))}')" aria-label="${esc(c.col.curator + ': ' + c.col.title)}">
+    <span class="ds-col-art" aria-hidden="true">${[0, 1, 2].map(i => covers[i] ? `<img src="${esc(covers[i])}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<span class="ds-col-blank"></span>').join('')}</span>
+    <span class="ds-col-text"><small>${esc(c.col.curator)}</small><b>${esc(shortTitle)}</b>${n ? `<span>${n} in common</span>` : ''}</span></button></li>`;
+}
+function renderDiscover() {
+  const el = dsContainer(), f = DS.filter; DS.items.clear();
+  const cols = (edState.yearCols || []).filter(c => c.col.slug !== ED_COMMUNITY);
+  const fits = c => f === 'all' || c.col.media_category === f || (c.col.media_category === 'mixed' && c.items.some(i => dsKindToFilter(i.kind) === f));
+  const filters = `<div class="ed-filters ds-filters" role="group" aria-label="Show">${DS_FILTERS.map(([k, l]) => `<button type="button" aria-pressed="${f === k}" onclick="dsSetFilter('${k}')">${l}</button>`).join('')}</div>`;
+  // 1. Featured: You vs. Obama
+  const featured = cols.filter(c => c.col.featured && fits(c));
+  const featHtml = featured.map(c => {
+    const pool = c.items.filter(i => f === 'all' || dsKindToFilter(i.kind) === f);
+    const covers = dsThreeCovers(pool);
+    const n = edState.mine ? edCompare(c.items, edState.mine.items).common.length : 0;
+    const cta = n ? `${n} favorite${n === 1 ? '' : 's'} in common →` : 'Compare your favorites →';
+    const who = c.col.short_name || c.col.curator;
+    return `<button type="button" class="ds-feature" onclick="track('discover_collection_open',{slug:'${esc(jsStr(c.col.slug))}'});openEditorialPage('${esc(jsStr(c.col.slug))}')">
+      <span class="ds-feature-text"><small>The ${YR_YEAR} Edit</small><b>You vs. ${esc(who)}</b><span>${c.col.pronoun === 'his' ? 'His' : c.col.pronoun === 'her' ? 'Her' : 'Their'} favorite books, movies and music of ${YR_YEAR}.</span><em>${cta}</em></span>
+      <span class="ds-feature-art" aria-hidden="true">${covers.map(i => `<img class="${['song', 'album'].includes(i.kind) ? 'is-sq' : ''}" src="${esc(i.art)}" alt="" loading="lazy" onerror="this.remove()">`).join('')}</span></button>`;
+  }).join('');
+  // 2. Best of the year: publication lists
+  const best = cols.filter(c => c.col.section === 'best_of' && fits(c));
+  const bestShown = DS.more.best ? best : best.slice(0, 6);
+  const bestHtml = best.length ? `<ul class="ds-cols" role="list">${bestShown.map(c => dsColCard(c)).join('')}</ul>` : '';
+  // 3. Trending on TasteList: real activity, 2+ people
+  const trend = (DS.trending || []).map((r, i) => ({ id: 't' + i, kind: r.kind, title: r.title, creator: r.sub || '', art: r.art_url || '', tmdbId: r.tmdb_id || null, people: r.people }))
+    .filter(it => f === 'all' || dsKindToFilter(it.kind) === f);
+  const trendShown = DS.more.trending ? trend : trend.slice(0, DS_ROW());
+  const trendHtml = trend.length ? `<ul class="ds-row${DS.more.trending ? ' is-open' : ''}" role="list">${trendShown.map(it => dsTile(it, edKindLabel(it.kind))).join('')}</ul>` : '';
+  // 4. The Critics Agree: on 2+ editorial lists
+  const seen = [];
+  for (const c of cols) for (const it of c.items) {
+    const hit = seen.find(s => edSame(s.it, it) || edSame(it, s.it));
+    if (hit) { if (!hit.lists.includes(c.col)) hit.lists.push(c.col); if (!hit.it.art && it.art) hit.it.art = it.art; }
+    else seen.push({ it: { ...it }, lists: [c.col] });
+  }
+  const agree = seen.filter(s => s.lists.length >= 2 && (f === 'all' || dsKindToFilter(s.it.kind) === f)).sort((a, b) => b.lists.length - a.lists.length);
+  const agreeShown = DS.more.agree ? agree : agree.slice(0, DS_ROW());
+  const listNames = s => s.lists.map(l => l.curator).join(', ');
+  const agreeHtml = agree.length ? `<ul class="ds-row${DS.more.agree ? ' is-open' : ''}" role="list">${agreeShown.map(s => dsTile({ ...s.it, id: 'a' + s.it.id, sources: listNames(s) }, DS.more.agree ? `On ${listNames(s)}` : `${edKindLabel(s.it.kind)} · On ${s.lists.length} lists`, `On ${listNames(s)}`, 'year')).join('')}</ul>` : '';
+  // 5. Curated collections (celebrity favorites, awards, themes): shown when there are any
+  const curated = cols.filter(c => c.col.section === 'curated' && fits(c));
+  const curatedHtml = curated.length ? `<ul class="ds-cols" role="list">${(DS.more.curated ? curated : curated.slice(0, 6)).map(c => dsColCard(c)).join('')}</ul>` : '';
+  const body = (featHtml ? `<section class="ds-sec ds-sec-feature" aria-label="Featured">${featHtml}</section>` : '')
+    + dsSection('best', `Best of ${YR_YEAR}`, bestHtml, '', best.length > 6 ? dsMore('best', best.length, 6) : '')
+    + dsSection('trending', 'Trending on TasteList', trendHtml, 'Popular in the last 30 days', dsMore('trending', trend.length, DS_ROW()))
+    + dsSection('agree', 'Across the lists', agreeHtml, 'Favorites from multiple year-end collections', dsMore('agree', agree.length, DS_ROW()))
+    + dsSection('curated', 'Curated Collections', curatedHtml, '', curated.length > 6 ? dsMore('curated', curated.length, 6) : '');
+  el.innerHTML = `<div class="ds-wrap"><h1 id="ds-title" class="ds-title">Discover</h1>${filters}${body || '<p class="ed-note">Nothing here for this category yet.</p>'}</div>`;
+}
+
+// ── Feed card: "THE 2026 EDIT / You vs. Obama." (temporary, dismissible) ──
+async function renderEditFeedCard() {
+  const host = document.getElementById('public-feed-items'); if (!host || !currentUser) return;
+  let card = document.getElementById('edit-feed-card');
+  const dismissed = (() => { try { return localStorage.getItem('tl_edit_dismiss_' + ED_SLUG) === '1'; } catch (_) { return false; } })();
+  if (dismissed || !(await edFlagOn())) { card?.remove(); return; }
+  const data = await edLoad(ED_SLUG).catch(() => null); if (!data) return;
+  const now = Date.now(), from = data.col.feature_from ? Date.parse(data.col.feature_from) : 0, until = data.col.feature_until ? Date.parse(data.col.feature_until) : Infinity;
+  if (now < from || now > until) { card?.remove(); return; }
+  const cache = edArtCache();
+  const covers = data.items.map(i => i.art || cache[i.id]).filter(Boolean);
+  const pick = [...new Set(covers)].slice(0, 4);
+  if (!card) { card = document.createElement('article'); card.id = 'edit-feed-card'; card.className = 'edit-feed-card'; host.parentElement.insertBefore(card, host); }
+  const toDiscover = await dsFlagOn();
+  card.className = 'edit-feed-card efc-compact';
+  card.innerHTML = `${pick.length ? `<span class="efc-covers" aria-hidden="true">${pick.slice(0, 3).map(u => `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">`).join('')}</span>` : ''}
+    <div class="efc-text"><p class="efc-eyebrow">The ${YR_YEAR} Edit</p><h2>You vs. Obama and the critics.</h2></div>
+    <button type="button" class="efc-cta" onclick="${toDiscover ? `track('edit_card_click',{to:'discover'});goToDiscoverView()` : `track('edit_card_click',{to:'edit'});openEditorialPage(ED_HUB)`}">${toDiscover ? 'Explore Discover' : 'Compare your favorites'} →</button>
+    <button type="button" class="efc-x" aria-label="Dismiss" onclick="dismissEditFeedCard()">×</button>`;
+  const pageOpen = document.getElementById('edit-page') && !document.getElementById('edit-page').hidden;
+  try { if (!pageOpen && !sessionStorage.getItem('tl_edit_imp')) { sessionStorage.setItem('tl_edit_imp', '1'); track('edit_card_impression', { slug: ED_SLUG }); } } catch (_) {}
+  if (!pick.length && !edState.cardArtTried) { edState.cardArtTried = true; edFillArt(data).then(() => { if (document.getElementById('edit-feed-card')) renderEditFeedCard(); }); }
+}
+function dismissEditFeedCard() { try { localStorage.setItem('tl_edit_dismiss_' + ED_SLUG, '1'); } catch (_) {} track('edit_card_dismiss', { slug: ED_SLUG }); document.getElementById('edit-feed-card')?.remove(); }
+// The quiet link under your own year list.
+async function edYearListLink() {
+  const slot = document.getElementById('ed-yr-link'); if (!slot) return;
+  slot.innerHTML = (await edFlagOn()) ? `<button type="button" class="ob-compare-link" onclick="openEditorialPage(ED_HUB)">Compare with Obama and the critics’ ${YR_YEAR} lists →</button>` : '';
+}
+
+function isYearListRow(l) { return !!l && (Number(l.year_list) === YR_YEAR || l.title === YR_TITLE || YR_OLD_TITLES.includes(l.title)); }
 const YR_CATS = [
   { cat: 'movies', label: 'Movies', color: '#F97360', kinds: ['movie'], sq: false },
   { cat: 'tv', label: 'TV', color: '#3B82F6', kinds: ['tv'], sq: false },
   { cat: 'books', label: 'Books', color: '#22C55E', kinds: ['book'], sq: false },
   { cat: 'music', label: 'Music', color: '#7C4DFF', kinds: ['album', 'artist', 'song'], sq: true },
   { cat: 'podcasts', label: 'Podcasts', color: '#F59E0B', kinds: ['podcast'], sq: true },
+  { cat: 'concerts', label: 'Concerts', color: '#14B8A6', kinds: ['artist'], sq: true, always: true, saveAs: 'custom:Concerts' },
 ];
+const yrCatFromSaved = c => YR_CATS.find(x => x.saveAs && x.saveAs.toLowerCase() === String(c || '').toLowerCase())?.cat || c;
+const yrCatToSave = c => YR_CATS.find(x => x.cat === c)?.saveAs || c;
 let yrDraft = null;
 const yrNorm = t => String(t || '').toLowerCase().replace(/&/g, 'and').replace(/^(the|a|an) /, '').replace(/[^a-z0-9]/g, '');
 const yrKey = c => c.cat + '|' + yrNorm(c.title);
@@ -23622,12 +24476,36 @@ async function yrCandidates(uid) {
     out.push({ cat: yrCatOf(kind), kind, title: r.label, sub: creator, art: r.art_url || '', tmdbId: r.tmdb_id || null, date: r.activity_date });
   }
   for (const r of live.data || []) out.push(yrFromItem(r.item, String(r.started_at || '').slice(0, 10)));
+  // All-time favorites: ones released this year count as this year's; the rest are offered in their own
+  // section, since many of them were watched, read or heard this year too.
+  for (const f of await yrFavorites(uid)) out.push(f);
   const seen = new Map();
   for (const c of out.filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)))) {
     const k = yrKey(c), prev = seen.get(k);
-    if (!prev) seen.set(k, c); else { if (!prev.art && c.art) prev.art = c.art; if (!prev.tmdbId && c.tmdbId) prev.tmdbId = c.tmdbId; if (!prev.sub && c.sub) prev.sub = c.sub; }
+    if (!prev) seen.set(k, c); else { if (prev.favOnly && !c.favOnly) { seen.set(k, { ...c, art: c.art || prev.art, tmdbId: c.tmdbId || prev.tmdbId, sub: c.sub || prev.sub }); continue; } if (!prev.art && c.art) prev.art = c.art; if (!prev.tmdbId && c.tmdbId) prev.tmdbId = c.tmdbId; if (!prev.sub && c.sub) prev.sub = c.sub; }
   }
-  return [...seen.values()];
+  const all = [...seen.values()];
+  return [...all.filter(c => !c.favOnly), ...all.filter(c => c.favOnly)];   // this year's first, then favorites
+}
+async function yrFavorites(uid) {
+  const thisYear = y => String(y || '').slice(0, 4) === String(YR_YEAR);
+  const recentShelf = c => /recent|lately|obsess|this year|new/i.test(String(c || ''));
+  const mk = (kind, title, sub, art, year, tmdbId, shelf) => { const cat = yrCatOf(kind); title = String(title || '').trim(); if (!cat || !title) return null;
+    return { cat, kind, title, sub: sub || '', art: art || '', tmdbId: tmdbId || null, date: '', fav: true, favOnly: !(thisYear(year) || recentShelf(shelf)) }; };
+  try {
+    const [media, books, albums, artists] = await Promise.all([
+      sb.from('favorite_media_lists').select('title,year,type,tmdb_id,category').eq('user_id', uid).limit(300),
+      sb.from('favorite_books').select('title,author,year,cover_url,category').eq('user_id', uid).limit(300),
+      sb.from('favorite_albums').select('name,artist,year,cover_photo,tile_photo,category').eq('user_id', uid).limit(200),
+      sb.from('favorite_artists').select('name,band_photo,tile_photo,category').eq('user_id', uid).limit(200),
+    ]);
+    return [
+      ...(media.data || []).map(r => mk(/tv|show/i.test(r.type || '') ? 'tv' : 'movie', r.title, thisYear(r.year) ? '' : r.year, '', r.year, r.tmdb_id, r.category)),
+      ...(books.data || []).map(r => mk('book', r.title, r.author, r.cover_url, r.year, null, r.category)),
+      ...(albums.data || []).map(r => mk('album', r.name, r.artist, r.tile_photo || r.cover_photo, r.year, null, r.category)),
+      ...(artists.data || []).map(r => mk('artist', r.name, 'Artist', r.tile_photo || r.band_photo, '', null, r.category)),
+    ].filter(Boolean);
+  } catch (_) { return []; }
 }
 function yrEnsureModal() {
   let el = document.getElementById('yr-modal');
@@ -23652,15 +24530,15 @@ async function openYearList() {
   yrEnsureModal().hidden = false; document.body.classList.add('fc-open'); renderYearList();
   const d = yrDraft;
   try {
-    const [cands, lists] = await Promise.all([yrCandidates(uid), sb.from('taste_lists').select('id,is_public').eq('user_id', uid).eq('title', YR_TITLE).limit(1)]);
+    const [cands, lists] = await Promise.all([yrCandidates(uid), sb.from('taste_lists').select('id,is_public,title,year_list').eq('user_id', uid).or([`year_list.eq.${YR_YEAR}`, ...[YR_TITLE, ...YR_OLD_TITLES].map(t => `title.eq."${t}"`)].join(',')).order('year_list', { ascending: true, nullsFirst: false }).limit(1)]);
     if (yrDraft !== d) return;
     d.cands = cands;
-    const list = lists.data?.[0];
+    const list = (lists.data || []).find(isYearListRow);
     if (list) {
-      d.listId = list.id; d.pub = list.is_public === true;
+      d.listId = list.id; d.pub = list.is_public === true; d.title = list.title || YR_TITLE;
       const { data: items } = await sb.from('taste_list_items').select('id,category,title,sub,art_url,tmdb_id,caption,sort_order').eq('list_id', list.id).order('sort_order', { ascending: true });
       for (const it of items || []) {
-        const c = { cat: it.category, title: it.title, sub: it.sub || '', art: it.art_url || '', tmdbId: it.tmdb_id || null, caption: it.caption || '', itemId: it.id };
+        const c = { cat: it.category === 'albums' ? 'music' : yrCatFromSaved(it.category), title: it.title, sub: it.sub || '', art: it.art_url || '', tmdbId: it.tmdb_id || null, caption: it.caption || '', itemId: it.id };
         if (!YR_CATS.some(x => x.cat === c.cat)) continue;
         d.picks.push(c);
         if (!d.cands.some(x => yrKey(x) === yrKey(c))) d.cands.push({ ...c, date: '' });
@@ -23671,7 +24549,7 @@ async function openYearList() {
 }
 // Posts made before artwork was saved only have a TMDB id: look the posters up once.
 async function yrFillPosters(d) {
-  const need = d.cands.filter(c => !c.art && c.tmdbId && ['movies', 'tv'].includes(c.cat)).slice(0, 40);
+  const need = d.cands.filter(c => !c.art && c.tmdbId && ['movies', 'tv'].includes(c.cat)).slice(0, 120);
   await Promise.all(need.map(async c => {
     try { const r = await tmdbFetch(`/${c.cat === 'tv' ? 'tv' : 'movie'}/${c.tmdbId}`); if (!r.ok) return; const j = await r.json(); if (j.poster_path) c.art = TMDB_IMG + j.poster_path; } catch (_) {}
   }));
@@ -23724,26 +24602,30 @@ function renderYearList() {
   const panel = document.getElementById('yr-panel'), d = yrDraft; if (!panel || !d) return;
   const cat = yrCatMeta(d.cat), cands = yrVisible(d);
   // Filters only for kinds this person has (plus whatever they've searched in); "All" is the default.
-  const kinds = YR_CATS.filter(x => d.cands.some(c => c.cat === x.cat));
+  const kinds = YR_CATS.filter(x => x.always || d.cands.some(c => c.cat === x.cat));
   const tabs = kinds.length > 1 ? [{ cat: 'all', label: 'All', color: '#cbb0f4' }, ...kinds].map(x => { const n = x.cat === 'all' ? d.picks.length : d.picks.filter(p => p.cat === x.cat).length;
     return `<button type="button" class="yr-tab" aria-pressed="${x.cat === d.cat}" style="--c:${x.color}" onclick="yrSetCat('${x.cat}')">${x.label}${n ? `<span>${n}</span>` : ''}</button>`; }).join('') : '';
   const grid = d.loading ? '<p class="yr-note">Gathering what you watched, read and listened to this year…</p>'
-    : cands.length ? `<div class="yr-grid">${cands.map((c, i) => { const on = yrPicked(c) >= 0, m = yrCatMeta(c.cat);
-        return `<button type="button" class="yr-cand${on ? ' is-on' : ''}${m.sq ? ' is-sq' : ''}" aria-pressed="${on}" onclick="yrToggle(${i})" style="--c:${m.color}"><span class="yr-art">${c.art ? `<img src="${esc(c.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="yr-fallback">${esc(c.title)}</span><span class="yr-check" aria-hidden="true">${on ? '✓' : ''}</span></span><span class="yr-cand-title">${esc(c.title)}</span><span class="yr-cand-sub">${esc([d.cat === 'all' ? m.label.replace(/s$/, '') : '', c.sub].filter(Boolean).join(' · '))}</span></button>`; }).join('')}</div>`
+    : cands.length ? (() => { const tile = (c, i) => { const on = yrPicked(c) >= 0, m = yrCatMeta(c.cat);
+        return `<button type="button" class="yr-cand${on ? ' is-on' : ''}${m.sq ? ' is-sq' : ''}" aria-pressed="${on}" onclick="yrToggle(${i})" style="--c:${m.color}"><span class="yr-art">${c.art ? `<img src="${esc(c.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="yr-fallback">${esc(c.title)}</span><span class="yr-check" aria-hidden="true">${on ? '✓' : ''}</span></span><span class="yr-cand-title">${esc(c.title)}</span><span class="yr-cand-sub">${esc([d.cat === 'all' ? m.label.replace(/s$/, '') : '', c.sub].filter(Boolean).join(' · '))}</span></button>`; };
+        const idx = cands.map((c, i) => [c, i]), now = idx.filter(([c]) => !c.favOnly), favs = idx.filter(([c]) => c.favOnly);
+        return (now.length ? `<div class="yr-grid">${now.map(([c, i]) => tile(c, i)).join('')}</div>` : `<p class="yr-note">Nothing from ${YR_YEAR} here yet. Pick from your favorites below, or search.</p>`)
+          + (favs.length ? `<div class="yr-fav-head"><h3>From your all-time favorites</h3><p>Tap any you watched, read or listened to this year. Your favorites don’t change.</p></div><div class="yr-grid">${favs.map(([c, i]) => tile(c, i)).join('')}</div>` : ''); })()
     : `<p class="yr-note">${d.cat === 'all' ? `TasteList doesn’t have anything from ${YR_YEAR} for you yet.` : `Nothing here from ${YR_YEAR} yet.`} Search below to add what you’d recommend.</p>`;
   const ordered = YR_CATS.flatMap(x => d.picks.filter(p => p.cat === x.cat));
   // Your picks as a collage of their artwork (tap × to take one out).
   const picks = ordered.length ? `<div class="yr-picks"><h3>Your picks <span>${ordered.length}</span></h3><div class="yr-collage">${ordered.map(p => { const m = yrCatMeta(p.cat), k = esc(jsStr(yrKey(p)));
       return `<div class="yr-ctile" style="--c:${m.color}" title="${esc(p.title)}">${yrTileArt(p.art, p.title, !!m.sq)}<button type="button" class="yr-ctile-x" aria-label="Remove ${esc(p.title)}" onclick="yrRemove('${k}')">×</button></div>`; }).join('')}</div></div>` : '';
   const total = d.picks.length, what = d.cat === 'all' ? 'anything' : cat.label.toLowerCase();
-  panel.innerHTML = `<header class="fc-head yr-head"><div class="fc-head-text"><p class="yr-kicker">A TasteList by ${esc(firstNameOnly(currentProfile?.display_name) || currentProfile?.username || 'you')}</p><h2 id="yr-title">${esc(YR_TITLE)}</h2><p>Pick anything you’d recommend from this year: as many or as few as you like, of any kind.</p></div><button type="button" class="fc-close" aria-label="Close" onclick="closeYearList()">×</button></header>
+  panel.innerHTML = `<header class="fc-head yr-head"><div class="fc-head-text"><p class="yr-kicker">A TasteList by ${esc(firstNameOnly(currentProfile?.display_name) || currentProfile?.username || 'you')}</p><h2 id="yr-title">${esc(d.title || YR_TITLE)}</h2><p>Pick what you’d recommend from this year, as many or as few as you like. Your all-time favorites stay as they are.</p></div><button type="button" class="fc-close" aria-label="Close" onclick="closeYearList()">×</button></header>
    ${tabs ? `<div class="yr-tabs" role="group" aria-label="Show">${tabs}</div>` : ''}
    <div class="fc-body yr-body">
+     ${d.listId ? picks : ''}
      ${grid}
      <div class="yr-search"><label for="yr-query">Something missing? Search ${esc(what)}</label>
        <div class="fc-search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="yr-query" placeholder="${d.cat === 'all' ? 'Movies, shows, books, music, podcasts…' : `Search ${esc(cat.label.toLowerCase())}…`}" value="${esc(d.q)}" oninput="yrSearch(this.value)" autocomplete="off"></div>
        <div id="yr-results" aria-live="polite"></div></div>
-     ${picks}
+     ${d.listId ? '' : picks}
      <p class="fc-status ci-error" role="alert">${esc(d.error)}</p>
    </div>
    <footer class="fc-foot yr-foot"><label class="yr-public"><input type="checkbox" ${d.pub ? 'checked' : ''} onchange="yrDraft.pub=this.checked;yrDraft.dirty=true"> Anyone can see it</label>
@@ -23757,7 +24639,7 @@ async function saveYearList() {
     if (!(await requireFreshSession()) || currentUser?.id !== d.uid) throw Error(SESSION_EXPIRED_MESSAGE);
     let listId = d.listId; const wasNew = !listId;
     if (!listId) {
-      const { data, error } = await sb.from('taste_lists').insert({ user_id: d.uid, title: YR_TITLE, subtitle: YR_SUBTITLE, is_public: false }).select('id').single();
+      const { data, error } = await sb.from('taste_lists').insert({ user_id: d.uid, title: YR_TITLE, subtitle: YR_SUBTITLE, is_public: false, year_list: YR_YEAR }).select('id').single();
       if (error) throw error; listId = data.id; d.listId = listId;
     }
     { const { error } = await sb.rpc('set_taste_list_visibility', { p_list: listId, p_public: !!d.pub }); if (error) throw error; }
@@ -23766,19 +24648,22 @@ async function saveYearList() {
     const { data: existing, error: exErr } = await sb.from('taste_list_items').select('id,category,title').eq('list_id', listId);
     if (exErr) throw exErr;
     const want = new Set(ordered.map(yrKey));
-    for (const it of existing || []) if (!want.has(it.category + '|' + yrNorm(it.title))) { const r = await sb.from('taste_list_items').delete().eq('id', it.id); if (r.error) throw r.error; }
-    const byKey = new Map((existing || []).map(it => [it.category + '|' + yrNorm(it.title), it.id]));
+    for (const it of existing || []) if (!want.has(yrCatFromSaved(it.category) + '|' + yrNorm(it.title))) { const r = await sb.from('taste_list_items').delete().eq('id', it.id); if (r.error) throw r.error; }
+    const byKey = new Map((existing || []).map(it => [yrCatFromSaved(it.category) + '|' + yrNorm(it.title), it.id]));
+    const addedCount = ordered.filter(p => !byKey.has(yrKey(p))).length;
     for (const [i, p] of ordered.entries()) {
       const row = { caption: (p.caption || '').trim() || null, sort_order: i };
       const id = byKey.get(yrKey(p));
       // Keep the version you picked (cover, author/artist), even if an earlier save had another one.
       if (id) { const r = await sb.from('taste_list_items').update({ ...row, sub: p.sub || null, art_url: p.art || null, tmdb_id: p.tmdbId || null }).eq('id', id); if (r.error) throw r.error; }
-      else { const r = await sb.from('taste_list_items').insert({ ...row, list_id: listId, added_by: d.uid, category: p.cat, title: p.title, sub: p.sub || null, art_url: p.art || null, tmdb_id: p.tmdbId || null }); if (r.error) throw r.error; }
+      else { const r = await sb.from('taste_list_items').insert({ ...row, list_id: listId, added_by: d.uid, category: p.cat === 'music' && p.kind === 'album' ? 'albums' : yrCatToSave(p.cat), title: p.title, sub: p.sub || null, art_url: p.art || null, tmdb_id: p.tmdbId || null }); if (r.error) throw r.error; }
     }
     const first = wasNew;
+    if (first) track('year_faves_created', { year: YR_YEAR, items: ordered.length });
+    if (addedCount) track('year_faves_items_added', { year: YR_YEAR, count: addedCount });
     d.dirty = false; d.saving = false; yrDraft = null;
     document.getElementById('yr-modal').hidden = true; document.body.classList.remove('fc-open');
-    showToast(first ? `${YR_TITLE} is live` : 'Saved');
+    showToast(first ? `${d.title || YR_TITLE} is live` : 'Saved');
     try { await loadAllTasteLists(d.uid); } catch (_) {}
     try { await openTasteList(listId); } catch (_) {}
   } catch (e) {
@@ -23884,7 +24769,7 @@ async function postListToFeed() {
     const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const row = { user_id: currentUser.id, label: list.title, type: 'other', sub: 'TasteList', note: note || null, activity_date: today, is_private: false, tags: [],
       art_url: items.find(i => i.art)?.art || null,
-      catalog_item: { kind: 'taste_list', list_id: list.id, title: list.title, ...(list.subtitle ? { subtitle: list.subtitle } : {}), count: (tripPlaylistFlatItems || []).length, items } };
+      catalog_item: { kind: 'taste_list', list_id: list.id, ...(isYearListRow(list) ? { year_list: YR_YEAR } : {}), title: list.title, ...(list.subtitle ? { subtitle: list.subtitle } : {}), count: (tripPlaylistFlatItems || []).length, items } };
     const { error } = await sb.from('activity_feed').insert(row);
     if (error) throw error;
     document.getElementById('list-post-dialog')?.close();
@@ -24761,6 +25646,7 @@ function renderPublicFeed(rows, mode, hasMore) {
   const el = document.getElementById('public-feed-items');
   if (!el) return;
   if(mode!=='following')return;
+  renderEditFeedCard().catch(() => {});
   if(!rows.length&&!feedStatusGroups.length){
    el.innerHTML=`<div style="padding:40px 0;text-align:center;"><h3>It’s quiet here for now.</h3><p style="color:var(--muted);">New posts from people you follow will appear here.</p><button class="onboarding-button" onclick="showPeopleToFollow()">Find more people</button></div>`;
    return;
@@ -26201,7 +27087,7 @@ function renderDynamicProfilePicks(){
  const resume=document.getElementById('profile-onboarding-resume');if(resume)resume.hidden=!(owner&&readiness.ready);
  const progress=owner?(readiness.ready?'':`<div class="taste-emerging-wrap"><button type="button" class="taste-emerging-card" onclick="openProfileMediaPicker()"><span class="taste-emerging-title">Your taste is taking shape.</span><span class="taste-emerging-cta">+ Add another favorite</span></button></div>`):'';
  const header=document.getElementById('defining-picks-header');
- if(header){header.hidden=false;const name=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'Their';header.innerHTML=`${esc(owner?'Your':possessiveName(name))} Defining Picks${populated.length?`<span class="ed-sub">${owner?'The things you love':`The things ${esc(name)} loves`} — tap ${readiness.ready&&populated.length>1?'a box':'one'} to explore</span>`:''}`;}
+ if(header){header.hidden=false;const name=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'Their';header.innerHTML=`${esc(owner?'Your':possessiveName(name))} Defining Picks${populated.length?`<span class="ed-sub">${owner?'Your all-time favorites':`${esc(possessiveName(name))} all-time favorites`}</span>`:''}`;}
  const current=()=>el._tasteRenderToken===token&&viewedProfile?.id===profileId;
  const render=()=>{
   if(!current())return;
@@ -26484,6 +27370,7 @@ function sharedShareGroups(items){
 }
 async function openSharedListShare(opts={}){
  const list=allTasteLists.find(l=>l.id===currentTasteListId);if(!list)return;
+ if(isYearListRow(list))track('collection_share',{kind:'year_list',year:YR_YEAR});
  {const pb=document.getElementById('shared-share-post');if(pb)pb.hidden=!(opts.view&&currentUser&&isTasteListMember(list));}
  const revision=++sharedShareRevision;
  let inviteUrl='';
@@ -26686,7 +27573,7 @@ async function openSharedListById(id){
  if(!id||!sb)return false;
  let list=allTasteLists.find(l=>l.id===id);
  if(!list){
-  const {data,error}=await sb.from('taste_lists').select('id,user_id,title,subtitle,is_public,created_at').eq('id',id).maybeSingle();
+  const {data,error}=await sb.from('taste_lists').select('id,user_id,title,subtitle,is_public,created_at,year_list').eq('id',id).maybeSingle();
   if(data&&!error){const {data:members}=await sb.from('taste_list_collaborators').select('user_id').eq('list_id',id);list={...data,isOwner:data.user_id===currentUser?.id,collaborators:members||[],previewArt:[],itemCount:0};allTasteLists.push(list);}
  }
  if(!list)return false;
@@ -29779,6 +30666,270 @@ html body .list-gallery .lc-title { font-size:15.5px!important; line-height:1.25
 .list-gallery.is-sortable .list-card img { -webkit-user-drag:none; pointer-events:none; }
 .list-card.lc-dragging { opacity:.25; }
 .lc-drag-ghost { position:fixed; z-index:2000; pointer-events:none; transform:rotate(1.5deg) scale(1.03); box-shadow:0 24px 50px rgba(0,0,0,.6); opacity:.95; margin:0; }
+</style>
+
+<style id="yr-fav-styles">
+.yr-fav-head{margin:22px 0 10px;padding-top:16px;border-top:1px solid #343432}
+.yr-fav-head h3{margin:0;font-size:15px;color:#f4f0e9}
+.yr-fav-head p{margin:3px 0 0;font-size:13px;color:#a6a3a1}
+</style>
+
+
+
+
+
+
+
+<style id="edit-2026-styles">
+/* The 2026 Edit: comparison page and feed card. Editorial, artwork-first, quiet. */
+body.ed-page-open{overflow:hidden}
+.ed-page{position:fixed;inset:0;z-index:950;overflow:auto;background:#121311;color:#eae6df}
+.ed-wrap{max-width:1040px;margin:0 auto;padding:18px 24px 64px}
+.ed-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}
+.ed-back,.ed-share{all:unset;cursor:pointer;font-size:14px;font-weight:600;color:#a6a3a1;padding:8px 2px}
+.ed-share{color:#cbb0f4}
+.ed-back:hover,.ed-share:hover{color:#f4f0e9}
+.ed-back:focus-visible,.ed-share:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px;border-radius:4px}
+html body .ed-page .ed-head{display:block!important;max-width:680px;margin:0 0 26px;padding:0!important;border:0!important;position:static!important}
+.ed-eyebrow{margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#cbb0f4}
+.ed-head h1{margin:0;font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;color:#f4f0e9}
+html body .ed-head h1{font-family:'Newsreader',Georgia,serif!important}
+.ed-sub{margin:10px 0 0;font-size:16px;line-height:1.5;color:#cfcac2}
+.ed-source{margin:10px 0 0;font-size:13px;line-height:1.5;color:#8f8b87}
+.ed-source a{color:#a6a3a1;text-decoration:underline;text-underline-offset:3px}
+.ed-summary{margin:18px 0 0;font-size:16px;color:#f4f0e9}
+.ed-invite{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:18px;padding:14px 16px;border:1px solid #343432;border-radius:14px;background:#1a1b19}
+.ed-invite p{margin:0;font-size:15px;color:#e9e4dc}
+.ed-cta{all:unset;cursor:pointer;padding:10px 18px;border-radius:999px;background:#cbb0f4;color:#1b1724;font-size:14.5px;font-weight:700}
+.ed-cta:hover{background:#d9c5f8}
+.ed-cta:focus-visible{outline:2px solid #f4f0e9;outline-offset:3px}
+.ed-cta-quiet{background:transparent;color:#cbb0f4;border:1px solid #cbb0f466}
+.ed-cta[disabled]{opacity:.5;cursor:default}
+html body .ed-cta,html body .ed-back,html body .ed-share{min-height:0!important}
+.ed-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px;position:sticky;top:0;padding:10px 0;background:#121311;z-index:2}
+.ed-filters button{all:unset;cursor:pointer;padding:7px 14px;border-radius:999px;border:1px solid #343432;font-size:13.5px;font-weight:600;color:#cfcac2}
+.ed-filters button[aria-pressed="true"]{background:#f4f0e9;color:#151614;border-color:#f4f0e9}
+.ed-filters button:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+html body .ed-filters button{min-height:0!important}
+.ed-sec{margin-top:26px}
+.ed-sec h2{margin:0 0 12px;font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:22px;color:#f4f0e9}
+html body .ed-sec h2{font-family:'Newsreader',Georgia,serif!important}
+.ed-sec h2 span{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:13px;color:#8f8b87;margin-left:6px}
+.ed-note{margin:0;color:#a6a3a1;font-size:14px}
+.ed-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:18px 14px}
+.ed-card{position:relative;min-width:0}
+.ed-cover{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:10px;overflow:hidden;cursor:pointer;background:linear-gradient(150deg,#2a2532,#191719);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.ed-cover.is-sq{aspect-ratio:1}
+html body .ed-cover{min-height:0!important}
+.ed-cover img{position:relative;z-index:1;width:100%;height:100%;object-fit:cover;display:block}
+.ed-cover-fallback{position:absolute;inset:auto 10px 10px 10px;font-family:'Newsreader',Georgia,serif;font-size:14px;line-height:1.2;color:#e9e4dc;text-align:left;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.ed-cover:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+.ed-cover:hover img{filter:brightness(1.06)}
+.ed-save{position:absolute;top:7px;right:7px;z-index:2;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(18,19,17,.78);color:#f4f0e9;font-size:18px;line-height:1;cursor:pointer;backdrop-filter:blur(4px)}
+html body .ed-save{min-height:0!important;min-width:0!important}
+.ed-save:hover{border-color:#cbb0f4;color:#cbb0f4}
+.ed-save.is-done{color:#cbb0f4;border-color:#cbb0f4;font-size:14px;cursor:default}
+.ed-card-text{padding-top:8px;display:flex;flex-direction:column;gap:2px}
+.ed-card-text b{font-size:14px;font-weight:600;line-height:1.25;color:#f4f0e9}
+.ed-card-text span{font-size:12.5px;color:#8f8b87;line-height:1.3}
+.ed-admin{padding-top:18px;border-top:1px dashed #343432}
+.ed-admin h2 span{color:#cbb0f4}
+.ed-review{list-style:none;margin:14px 0 0;padding:0}
+.ed-review li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:8px 0;border-bottom:1px solid #262624;font-size:13.5px}
+.ed-review span{color:#8f8b87}.ed-review em{flex-basis:100%;font-style:normal;color:#d6b477;font-size:12.5px}
+.ed-review button{all:unset;cursor:pointer;color:#cbb0f4;font-size:12.5px;font-weight:600}
+@media (max-width:560px){.ed-wrap{padding:12px 16px 48px}.ed-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}.ed-card-text b{font-size:13px}.ed-card-text span{font-size:11.5px}.ed-save{width:26px;height:26px;font-size:16px;top:5px;right:5px}}
+/* Feed card */
+.edit-feed-card{position:relative;display:flex;align-items:center;gap:20px;margin:0 0 16px;padding:18px 20px;border:1px solid #343432;border-radius:16px;background:#1a1b19}
+.efc-text{flex:1;min-width:0}
+.efc-eyebrow{margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#cbb0f4}
+.edit-feed-card h2{margin:0;font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:26px;letter-spacing:-.01em;color:#f4f0e9}
+html body .edit-feed-card h2{font-family:'Newsreader',Georgia,serif!important}
+.efc-text p:not(.efc-eyebrow){margin:6px 0 12px;font-size:14.5px;line-height:1.45;color:#cfcac2;max-width:440px}
+.efc-cta{all:unset;cursor:pointer;font-size:14px;font-weight:700;color:#cbb0f4}
+.efc-cta:hover{text-decoration:underline;text-underline-offset:3px}
+.efc-cta:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px;border-radius:4px}
+html body .efc-cta,html body .efc-x{min-height:0!important;min-width:0!important}
+.efc-covers{display:flex;flex:none}
+.efc-covers img{width:58px;height:87px;object-fit:cover;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08)}
+.efc-covers img+img{margin-left:-14px}
+.efc-x{position:absolute;top:8px;right:10px;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#8f8b87;font-size:20px;line-height:1;cursor:pointer}
+.efc-x:hover{color:#f4f0e9;background:#ffffff10}
+@media (max-width:560px){.edit-feed-card{flex-direction:column-reverse;align-items:flex-start;gap:14px;padding:16px}.efc-covers img{width:48px;height:72px}}
+.ob-compare-row{margin:12px 0 0}
+.ob-compare-link{all:unset;cursor:pointer;font-size:13.5px;color:#a6a3a1}
+.ob-compare-link:hover{color:#cbb0f4}
+.ob-compare-link:focus-visible{outline:2px solid #cbb0f4;outline-offset:3px;border-radius:4px}
+html body .ob-compare-link{min-height:0!important}
+</style>
+
+<style id="edit-hub-styles">
+.ed-sub a{color:inherit;text-decoration:underline;text-decoration-color:#cbb0f466;text-underline-offset:4px}
+.ed-sub a:hover{text-decoration-color:#cbb0f4}
+.ed-sub a span{color:#cbb0f4;font-size:.85em}
+.ed-hub-grid{list-style:none;margin:26px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.ed-hub-card{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:16px;align-items:center;width:100%;padding:14px;border:1px solid #2e2e2c;border-radius:14px;background:#1a1b19}
+.ed-hub-card:hover{border-color:#45423c;background:#1e1f1d}
+.ed-hub-card:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
+html body .ed-hub-card{min-height:0!important}
+.ed-hub-covers{display:flex;flex:none;width:116px}
+.ed-hub-covers img{width:46px;height:69px;object-fit:cover;border-radius:5px;box-shadow:0 3px 10px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08)}
+.ed-hub-covers img+img{margin-left:-22px}
+.ed-hub-blank{width:46px;height:69px;border-radius:5px;background:linear-gradient(150deg,#2a2532,#191719)}
+.ed-hub-text{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ed-hub-text small{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#cbb0f4}
+.ed-hub-text b{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:19px;line-height:1.2;color:#f4f0e9}
+html body .ed-hub-text b{font-family:'Newsreader',Georgia,serif!important}
+.ed-hub-text span{font-size:13px;color:#8f8b87}
+.ed-summary i{color:#f4f0e9}
+@media (max-width:560px){.ed-hub-grid{grid-template-columns:1fr}.ed-hub-covers{width:100px}.ed-hub-covers img{width:40px;height:60px}}
+</style>
+
+<style id="discover-styles">
+/* Discover, refined: centered 1280px column, serif section titles, artwork first, quiet chrome.
+   Colors come from these variables so a light theme only needs to override them. */
+.ds-page{--ds-bg:#121311;--ds-raise:#1b1c1a;--ds-ink:#f4f0e9;--ds-sub:#a6a3a1;--ds-faint:#7d7a77;--ds-accent:#cbb0f4;--ds-art:#24231f;--ds-r:7px;--ds-gut:40px}
+.ds-wrap{max-width:var(--page-max,1100px);margin:0 auto;padding:28px var(--gutter,32px) 80px;box-sizing:border-box}
+.ds-title{margin:0 0 16px;font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:36px;letter-spacing:-.02em;color:var(--ds-ink)}
+html body .ds-title{font-family:'Newsreader',Georgia,serif!important}
+.ds-filters{position:static;background:none;padding:0;margin:0}
+.ds-sec{margin-top:44px}
+.ds-sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:16px}
+.ds-sec-head h2{margin:0;font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:24px;letter-spacing:-.01em;line-height:1.15;color:var(--ds-ink);text-transform:none}
+html body .ds-sec-head h2{font-family:'Newsreader',Georgia,serif!important}
+.ds-sec-head p{margin:3px 0 0;font-size:13.5px;color:var(--ds-sub)}
+.ds-more{all:unset;cursor:pointer;flex:none;font-size:13.5px;font-weight:600;color:var(--ds-accent);padding:4px 0}
+.ds-more:hover{color:var(--ds-ink)}
+.ds-more:focus-visible{outline:2px solid var(--ds-accent);outline-offset:3px;border-radius:4px}
+html body .ds-more{min-height:0!important}
+/* Hero: compact, on a subtly raised surface */
+.ds-sec-feature{margin-top:28px}
+.ds-feature{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:36px;width:100%;min-height:204px;padding:22px 28px;border-radius:12px;background:var(--ds-raise)}
+html body .ds-feature{min-height:204px!important}
+.ds-feature:focus-visible{outline:2px solid var(--ds-accent);outline-offset:3px}
+.ds-feature-text{display:flex;flex-direction:column;gap:6px;max-width:460px}
+.ds-feature-text small{font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ds-accent)}
+.ds-feature-text b{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:32px;line-height:1.08;color:var(--ds-ink)}
+html body .ds-feature-text b{font-family:'Newsreader',Georgia,serif!important}
+.ds-feature-text span{font-size:15px;line-height:1.45;color:var(--ds-sub)}
+.ds-feature-text em{font-style:normal;font-size:14.5px;font-weight:700;color:var(--ds-accent);margin-top:8px}
+.ds-feature:hover em{color:var(--ds-ink)}
+.ds-feature-art{display:flex;gap:10px;flex:none;align-items:flex-end}
+.ds-feature-art img{height:156px;width:104px;object-fit:cover;border-radius:var(--ds-r);background:var(--ds-art)}
+.ds-feature-art img.is-sq{width:156px}
+/* Collections: 4 across, 3 equal covers each */
+.ds-cols{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 24px}
+.ds-col{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:12px;width:100%}
+html body .ds-col{min-height:0!important}
+.ds-col:focus-visible{outline:2px solid var(--ds-accent);outline-offset:4px;border-radius:var(--ds-r)}
+.ds-col-art{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.ds-col-art img,.ds-col-blank{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:var(--ds-r);background:var(--ds-art);display:block}
+.ds-col:hover .ds-col-art img{filter:brightness(1.07)}
+.ds-col-text{display:flex;flex-direction:column;gap:2px}
+.ds-col-text small{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ds-accent)}
+.ds-col-text b{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:19px;line-height:1.2;color:var(--ds-ink)}
+html body .ds-col-text b{font-family:'Newsreader',Georgia,serif!important}
+.ds-col:hover .ds-col-text b{color:var(--ds-accent)}
+.ds-col-text span{font-size:13px;color:var(--ds-faint)}
+/* Media rows: one row until "View all" */
+.ds-row{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:22px 16px}
+.ds-card .ed-cover{border-radius:var(--ds-r);box-shadow:none;background:var(--ds-art)}
+.ds-card .ed-card-text{padding-top:9px}
+.ds-card .ed-card-text b{font-size:13.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Same frame for every card so titles line up; square art sits whole inside it */
+.ds-card .ed-cover.is-sq{aspect-ratio:2/3}
+.ds-card .ed-cover.is-sq img{object-fit:contain}
+.ds-card .ed-card-text span{font-size:12px;color:var(--ds-faint);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ds-card .ed-cover-fallback{font-size:13px}
+/* Save: small and quiet; on hover/focus with a mouse, always shown once saved and on touch */
+.ds-card .ds-save{top:6px;right:6px;width:24px;height:24px;font-size:15px;border:0;background:rgba(18,19,17,.72);color:var(--ds-ink);backdrop-filter:blur(6px)}
+.ds-card .ds-save.is-done{color:var(--ds-accent);font-size:12px;opacity:1}
+@media (hover:hover) and (pointer:fine){
+  .ds-card .ds-save:not(.is-done){opacity:0;transition:opacity .15s}
+  .ds-card:hover .ds-save,.ds-card:focus-within .ds-save{opacity:1}
+}
+.ds-sources{margin:12px 0 0;font-size:13px;color:#a6a3a1}
+@media (max-width:1100px){.ds-row{grid-template-columns:repeat(5,minmax(0,1fr))}.ds-row:not(.is-open) .ds-card:nth-child(n+6){display:none}}
+@media (max-width:700px){
+  .ds-page{--ds-gut:20px}
+  .ds-wrap{padding:16px var(--gutter,16px) 64px}.ds-title{font-size:30px}
+  .ds-sec{margin-top:40px}.ds-sec-head h2{font-size:22px}
+  .ds-feature{flex-direction:column-reverse;align-items:flex-start;justify-content:flex-start;gap:16px;padding:18px;min-height:0}
+  html body .ds-feature{min-height:0!important}
+  .ds-feature-text b{font-size:27px}
+  .ds-feature-art img{height:120px;width:80px}.ds-feature-art img.is-sq{width:120px}
+  .ds-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 14px}
+  .ds-col-text b{font-size:17px}
+  .ds-row:not(.is-open){display:flex;overflow-x:auto;gap:12px;scroll-snap-type:x proximity;scrollbar-width:none;margin-right:calc(-1 * var(--ds-gut));padding-right:var(--ds-gut)}
+  .ds-row:not(.is-open)::-webkit-scrollbar{display:none}
+  .ds-row:not(.is-open)>li{flex:0 0 104px;scroll-snap-align:start;display:block!important}
+  .ds-row.is-open{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 12px}
+}
+/* Feed card: one compact row */
+.edit-feed-card.efc-compact{align-items:center;flex-direction:row;gap:14px;padding:12px 44px 12px 14px}
+.efc-compact .efc-covers img{width:34px;height:51px}.efc-compact .efc-covers img+img{margin-left:-12px}
+.efc-compact .efc-text{flex:1}.efc-compact h2{font-size:19px}.efc-compact .efc-eyebrow{margin:0 0 1px}
+.efc-compact .efc-cta{flex:none;white-space:nowrap}
+.efc-compact .efc-x{top:50%;transform:translateY(-50%)}
+@media (max-width:560px){.edit-feed-card.efc-compact{flex-wrap:wrap;flex-direction:row}.efc-compact .efc-cta{flex-basis:100%;padding-left:0}}
+</style>
+<style id="ed-foot-styles">.ed-foot{margin:56px 0 0;font-size:12px;color:#6f6c69}</style>
+<style id="ed-acts-styles">
+.ed-acts{position:absolute;top:7px;right:7px;z-index:2;display:flex;flex-direction:column;gap:6px}
+.ed-act{width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(18,19,17,.78);color:#f4f0e9;display:grid;place-items:center;padding:0;cursor:pointer;backdrop-filter:blur(4px);--fill:0;transition:opacity .15s,border-color .15s,color .15s}
+html body .ed-act{min-height:0!important;min-width:0!important}
+.ed-act:hover,.ed-act:focus-visible{border-color:#cbb0f4;color:#cbb0f4}
+.ed-act.is-done{color:#cbb0f4;border-color:#cbb0f4;--fill:1}
+.ed-act:disabled{opacity:.6;cursor:progress}
+@media (hover:hover){.ed-card .ed-act:not(.is-done){opacity:0}.ed-card:hover .ed-act,.ed-card:focus-within .ed-act{opacity:1}}
+.ed-tip{margin:14px 0 0;font-size:14px;color:#a6a3a1;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.ed-tip-i{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.3);color:#f4f0e9}
+.ed-tip-i svg{width:12px;height:12px}
+@media (max-width:560px){.ed-acts{top:5px;right:5px;gap:5px}.ed-act{width:26px;height:26px}}
+</style>
+<style id="fav-styles">
+.ed-acts{flex-direction:row!important;gap:4px!important;top:5px!important;right:5px!important}
+@media (max-width:560px){.ed-acts{gap:3px!important;top:4px!important;right:4px!important}}
+.ed-overlap{margin:14px 0 0;font-size:14px;color:#a6a3a1;line-height:1.5}
+.ed-overlap-link{background:none;border:0;padding:0;font:inherit;color:#cbb0f4;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(203,176,244,.45)}
+html body .ed-overlap-link{min-height:0!important;min-width:0!important}
+.ed-overlap-link:hover{text-decoration-color:currentColor}
+#fav-toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,12px);z-index:10001;display:flex;align-items:center;gap:18px;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px 12px 18px;border-radius:14px;background:#f4f0e9;color:#151513;box-shadow:0 10px 32px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
+#fav-toast.is-on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+.fav-toast-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fav-toast-text b{font-size:14px;font-weight:700}
+.fav-toast-text span{font-size:12.5px;color:#55524e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fav-toast-acts{display:flex;gap:6px;flex-shrink:0}
+.fav-toast-acts button{background:transparent;border:1px solid rgba(21,21,19,.2);border-radius:999px;padding:6px 12px;font:600 12.5px/1 inherit;font-family:inherit;color:#151513;cursor:pointer;white-space:nowrap}
+html body .fav-toast-acts button{min-height:0!important;min-width:0!important}
+.fav-toast-acts button:first-child{background:#151513;color:#f4f0e9;border-color:#151513}
+.fav-toast-acts button:hover{border-color:#151513}
+#fav-sheet{position:fixed;inset:0;z-index:10002}
+#fav-sheet[hidden]{display:none}
+.fav-sheet-bg{position:absolute;inset:0;background:rgba(0,0,0,.25)}
+.fav-sheet-card{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);width:300px;box-sizing:border-box;background:#1d1d1b;color:#f4f0e9;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:14px 16px 12px;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.fav-sheet-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}
+.fav-sheet-head p{margin:0;font-size:14px;font-weight:700}
+.fav-sheet-head span{display:block;font-size:12.5px;color:#a6a3a1;margin-top:2px}
+.fav-sheet-x{background:none;border:0;color:#a6a3a1;font-size:15px;cursor:pointer;padding:2px 4px}
+html body .fav-sheet-x{min-height:0!important;min-width:0!important}
+.fav-checks{display:flex;flex-direction:column}
+.fav-check{display:flex;align-items:center;gap:12px;padding:10px 2px;font-size:14px;cursor:pointer;border-top:1px solid rgba(255,255,255,.07)}
+.fav-check:first-child{border-top:0}
+.fav-check input{position:absolute;opacity:0;width:1px;height:1px}
+.fav-box{width:18px;height:18px;border-radius:5px;border:1.5px solid rgba(255,255,255,.45);display:grid;place-items:center;flex-shrink:0}
+.fav-check input:checked + .fav-box{background:#cbb0f4;border-color:#cbb0f4}
+.fav-check input:checked + .fav-box::after{content:'';width:9px;height:5px;border:2px solid #151513;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.fav-check input:focus-visible + .fav-box{outline:2px solid #cbb0f4;outline-offset:2px}
+.fav-check input:disabled + .fav-box{opacity:.5}
+.fav-sheet-note{margin:6px 0 0;min-height:16px;font-size:12px;color:#a6a3a1}
+.fav-sheet-load{margin:6px 0;font-size:13px;color:#a6a3a1}
+@media (max-width:600px){
+  #fav-toast{bottom:16px;flex-wrap:wrap;gap:10px}
+  .fav-sheet-bg{background:rgba(0,0,0,.45)}
+  .fav-sheet-card{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:18px 18px 0 0;padding:18px 20px calc(18px + env(safe-area-inset-bottom))}
+  .fav-check{padding:14px 2px;font-size:15px}
+}
 </style>
 </body>
 </html>
