@@ -19275,10 +19275,12 @@ function tastePersonTagHtml(item, size = 'card') {
     ? `<a href="javascript:void(0)" onclick="event.stopPropagation(); goToProfile('${esc(person.username)}')" title="${esc(name)}'s pick" style="${style}cursor:pointer;">${label}</a>`
     : `<span title="Recommended by ${esc(name)}" style="${style}">${label}</span>`;
 }
+// "Added by" only matters when more than one person has added to the list.
+let tlSeveralAdders=false;
 function tasteContributionHtml(item){
  const p=item.addedBy?tasteListPeople.get(item.addedBy):null;
  const name=p?(firstNameOnly(p.display_name)||p.username):'a member';
- const contributor=item.addedBy?`<div class="sl-contributor">Added by ${p?.username?`<a href="javascript:void(0)" onclick="event.stopPropagation();goToProfile('${esc(jsStr(p.username))}')">${esc(name)}</a>`:esc(name)}</div>`:'';
+ const contributor=item.addedBy&&tlSeveralAdders?`<div class="sl-contributor">Added by ${p?.username?`<a href="javascript:void(0)" onclick="event.stopPropagation();goToProfile('${esc(jsStr(p.username))}')">${esc(name)}</a>`:esc(name)}</div>`:'';
  // Recommended by someone: that's what the card says ("Rec'd by Madhu"); who typed it in matters less.
  if(item.by)return `<div class="sl-recby"><span>Rec’d by</span>${tastePersonTagHtml(item)}</div>`;
  return contributor;
@@ -19900,10 +19902,15 @@ function renderTripPlaylist() {
       return `<div class="yr-wall-cell"><button type="button" class="yr-wall-tile" style="--c:${m.color}" onclick="yrOpenTile(${idx})" aria-label="${esc(item.title + (item.sub ? ', ' + item.sub : ''))}" title="${esc(item.title + (item.sub ? ' · ' + item.sub : ''))}">${yrTileArt(art, item.title, shape === 'square')}</button>${x}</div>`; }).join('')}</div>`;
     return;
   }
+  tlSeveralAdders = new Set(flat.map(x => x.addedBy).filter(Boolean)).size > 1;
   const sections = TRIP_PLAYLIST_CATEGORIES.filter(c => (TRIP_PLAYLIST_ITEMS[c.key] || []).length > 0).map(c => {
-    const cat = catMeta[c.key];
-    const shape = slShape(c.key);
     const items = TRIP_PLAYLIST_ITEMS[c.key];
+    // Artists are saved with songs, and authors with books; name the section for what's actually in it.
+    const people = items.filter(x => c.key === 'books' ? isAuthorEntry({ ...x, cat: c.key }) : isArtistEntry({ ...x, cat: c.key })).length;
+    const allPeople = people > 0 && people === items.length;
+    const sectionLabel = c.key === 'music' && people ? (allPeople ? 'Artists' : 'Music') : c.key === 'books' && people ? (allPeople ? 'Authors' : 'Books & authors') : catMeta[c.key].label;
+    const cat = { ...catMeta[c.key], label: sectionLabel };
+    const shape = slShape(c.key);
     const dated = [];
     const undatedTiles = [];
     const sortable = editMode && canEditTasteList && items.length > 1;
@@ -19919,7 +19926,7 @@ function renderTripPlaylist() {
             <button title="Edit" onclick="event.stopPropagation(); openTasteItemForm('${esc(c.key)}', ${idx})">✎</button>
             <button title="Remove" onclick="event.stopPropagation(); deleteTasteItem(${idx})">✕</button>
           </div>` : '';
-      const meta = [item.sub, sharedItemDate(item) ? sharedDateLabel(item) : ''].filter(Boolean);
+      const meta = [allPeople && /^(artist|author)$/i.test(String(item.sub || '').trim()) ? '' : item.sub, sharedItemDate(item) ? sharedDateLabel(item) : ''].filter(Boolean);
       const linkHost = item.link ? (() => { try { return new URL(item.link).hostname.replace(/^www\./, ''); } catch (_) { return 'Open link'; } })() : '';
       const tile = `
         <div class="sl-tile sl-${shape}${item.inProgress ? ' is-in-progress' : ''}" data-cat="${esc(c.key)}" data-pos="${pos}" onclick="${editMode ? '' : `openTripPlaylistSummary(${idx})`}" ${sortable ? `onpointerdown="slDragStart(event)"` : ''} role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
