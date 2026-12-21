@@ -3531,7 +3531,7 @@ html body #reaction-people-title{font-family:var(--ob-serif)!important;font-size
 
 /* Lists: an artwork-first gallery of collections */
 .list-gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap:20px; }
-@media (min-width: 1100px) { .list-gallery { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .list-gallery { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
 .list-card { position:relative; display:flex; flex-direction:column; min-width:0; background:var(--surface2); border:1px solid var(--border); border-radius:var(--tl-radius, 14px); overflow:visible; transition:border-color .15s ease, transform .15s ease, box-shadow .15s ease; }
 .list-card:hover, .list-card:focus-within { border-color:rgba(185,154,255,.55); box-shadow:0 10px 28px rgba(0,0,0,.35); }
 .list-card:hover:not(:has(.lc-menu[open])) { transform:translateY(-2px); }
@@ -3576,7 +3576,8 @@ html body #reaction-people-title{font-family:var(--ob-serif)!important;font-size
 .list-card-empty strong { display:block; font-size:15px; }
 .list-card-empty small { display:block; margin-top:3px; font-size:12.5px; color:var(--muted); line-height:1.45; }
 @media (max-width: 900px) { .list-gallery { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .list-gallery { grid-template-columns:1fr; } }
+@media (max-width: 900px) and (min-width: 561px) { .list-gallery { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .list-gallery { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; } }
 @media (pointer: coarse) { .lc-menu > summary { width:40px; height:40px; } .lc-menu-pop button { min-height:44px; } }
 @media (prefers-reduced-motion: reduce) { .list-card { transition:none; } .list-card:hover { transform:none; } }
 .inline-title-input { font: inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid rgba(185,154,255,.6); border-radius: 8px; padding: 2px 8px; margin: -3px 0; width: min(100%, 420px); outline: none; box-shadow: 0 0 0 3px rgba(124,77,255,.15); }
@@ -7041,7 +7042,7 @@ async function searchTasteCatalog(type, q) {
   }
   if (type === 'music') return withMusicFallback(() => itunes('music', 'song', r => ({ title: r.trackName, sub: r.artistName, meta: r.collectionName || '', art: big(r.artworkUrl100) })),
     async () => (await deezerSongs(q)).slice(0, 6).map(r => ({ title: r.title, sub: r.artist, meta: r.album, art: r.art })));
-  if (type === 'albums') return withMusicFallback(() => itunes('music', 'album', r => ({ title: r.collectionName, sub: r.artistName, meta: (r.releaseDate || '').slice(0, 4), art: big(r.artworkUrl100) })),
+  if (type === 'albums') return withMusicFallback(async () => (await itunes('music', 'album', r => isSingleRelease(r) ? null : ({ title: r.collectionName, sub: r.artistName, meta: (r.releaseDate || '').slice(0, 4), art: big(r.artworkUrl100) }))).filter(Boolean),
     async () => (await deezerAlbums(q)).slice(0, 6).map(r => ({ title: r.title, sub: r.artist, meta: '', art: r.art })));
   if (type === 'podcasts') return itunes('podcast', 'podcast', r => ({ title: r.collectionName || r.trackName, sub: r.artistName || '', meta: r.primaryGenreName || '', art: r.artworkUrl600 || big(r.artworkUrl100), catalogId: r.collectionId || null }));
   return [];
@@ -7953,6 +7954,83 @@ async function deleteSharedTasteList(id){
  }catch(e){showToast(e.message||'Could not delete this list.');}finally{deletingSharedList=false;}
 }
 
+
+// ── Reordering list cards on your own profile ──
+// Mouse: drag a card. Phone: press and hold, then drag. Cards move within their group (Shared / Personal);
+// the order is saved on the profile (profiles.list_order) so it's the same on every device and for visitors.
+let lcDrag = null, lcSuppressClick = false;
+function lcDragStart(e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.target.closest('.lc-menu, a, input')) return;
+  const card = e.currentTarget, grid = card.parentElement;
+  const d = lcDrag = { card, grid, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, active: false, ghost: null, pointerId: e.pointerId, hold: e.pointerType !== 'mouse', timer: null };
+  if (d.hold) d.timer = setTimeout(() => { if (lcDrag === d) { lcDragActivate(d); try { navigator.vibrate?.(8); } catch (_) {} lcDragPlace(d); } }, 380);
+  window.addEventListener('pointermove', lcDragMove, { passive: false });
+  window.addEventListener('pointerup', lcDragEnd);
+  window.addEventListener('pointercancel', lcDragEnd);
+}
+function lcDragActivate(d) {
+  d.active = true;
+  const r = d.card.getBoundingClientRect();
+  d.offX = d.startX - r.left; d.offY = d.startY - r.top;
+  d.ghost = d.card.cloneNode(true); d.ghost.removeAttribute('onpointerdown');
+  d.ghost.classList.add('lc-drag-ghost'); d.ghost.style.width = r.width + 'px';
+  document.body.appendChild(d.ghost);
+  d.card.classList.add('lc-dragging');
+  document.body.style.userSelect = 'none';
+}
+function lcDragPlace(d) { if (d.ghost) { d.ghost.style.left = (d.x - d.offX) + 'px'; d.ghost.style.top = (d.y - d.offY) + 'px'; } }
+document.addEventListener('touchmove', e => { if (lcDrag?.active) e.preventDefault(); }, { passive: false });
+function lcDragMove(e) {
+  const d = lcDrag; if (!d || e.pointerId !== d.pointerId) return;
+  d.x = e.clientX; d.y = e.clientY;
+  if (!d.active) {
+    const moved = Math.hypot(d.x - d.startX, d.y - d.startY);
+    if (d.hold) { if (moved > 8) lcDragStop(); return; }
+    if (moved < 6) return;
+    lcDragActivate(d);
+  }
+  e.preventDefault(); lcDragPlace(d);
+  const over = document.elementFromPoint(d.x, d.y)?.closest('.list-card');
+  if (over && over !== d.card && over.parentElement === d.grid) {
+    const r = over.getBoundingClientRect();
+    const sameLine = Math.abs(r.top - d.card.getBoundingClientRect().top) < r.height / 2;
+    const after = sameLine ? d.x > r.left + r.width / 2 : d.y > r.top + r.height / 2;
+    d.grid.insertBefore(d.card, after ? over.nextSibling : over);
+  }
+  if (d.y < 70) window.scrollBy(0, -14); else if (d.y > window.innerHeight - 70) window.scrollBy(0, 14);
+}
+function lcDragStop() {
+  const d = lcDrag; if (d) clearTimeout(d.timer);
+  window.removeEventListener('pointermove', lcDragMove);
+  window.removeEventListener('pointerup', lcDragEnd);
+  window.removeEventListener('pointercancel', lcDragEnd);
+  lcDrag = null; document.body.style.userSelect = '';
+  return d;
+}
+function lcDragEnd(e) {
+  const d = lcDragStop(); if (!d || !d.active) return;
+  d.ghost?.remove(); d.card.classList.remove('lc-dragging');
+  lcSuppressClick = true; setTimeout(() => { lcSuppressClick = false; }, 0);
+  if (e.type === 'pointercancel') { renderTasteListsPicker(); return; }
+  saveListOrder([...document.querySelectorAll('#taste-lists-picker .list-card[data-list-id]')].map(c => c.dataset.listId));
+}
+document.addEventListener('click', e => { if (lcSuppressClick && e.target.closest('.list-card')) { e.stopPropagation(); e.preventDefault(); } }, true);
+async function saveListOrder(ids) {
+  ids = ids.filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 500);
+  if (!currentUser || !viewedProfile || viewedProfile.id !== currentUser.id) return;
+  const before = viewedProfile.list_order;
+  if (JSON.stringify(before || []) === JSON.stringify(ids)) return;
+  viewedProfile.list_order = ids; if (currentProfile && currentProfile.id === currentUser.id) currentProfile.list_order = ids;
+  try {
+    const { error } = await sb.from('profiles').update({ list_order: ids }).eq('id', currentUser.id);
+    if (error) throw error;
+  } catch (_) {
+    viewedProfile.list_order = before; renderTasteListsPicker();
+    showToast('Couldn’t save the new order. Please try again.');
+  }
+}
+
 function renderTasteListsPicker() {
   scheduleTasteConstellation();
   const el = document.getElementById('taste-lists-picker');
@@ -7995,7 +8073,7 @@ function renderTasteListsPicker() {
           ${list.isOwner ? `<button type="button" role="menuitem" class="is-danger" onclick="this.closest('details').open=false;deleteSharedTasteList('${id}')">Delete list</button>` : ''}
         </div>
       </details>` : '';
-    return `<article class="list-card${shared ? ' is-shared' : ''}">
+    return `<article class="list-card${shared ? ' is-shared' : ''}" data-list-id="${esc(list.id)}"${isOwnProfile && allTasteLists.length > 1 ? ` onpointerdown="lcDragStart(event)" oncontextmenu="if(lcDrag||event.pointerType!=='mouse')event.preventDefault()"` : ''}>
       <button type="button" class="lc-hit" onclick="openTasteList('${id}')" aria-label="Open ${esc(list.title || 'Untitled list')}">${collage}</button>
       <div class="lc-body">
         <div class="lc-title-row"><h3 class="lc-title">${esc(list.title || 'Untitled list')}</h3>${menu}</div>
@@ -8004,12 +8082,17 @@ function renderTasteListsPicker() {
       </div>
     </article>`;
   };
+  // The profile owner's own order (dragged into place); lists not placed yet keep their usual spot up top.
+  const order = Array.isArray(viewedProfile?.list_order) ? viewedProfile.list_order : [];
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const ordered = allTasteLists.map((l, i) => ({ l, i })).sort((a, b) => (rank.has(a.l.id) ? 1e6 + rank.get(a.l.id) : a.i) - (rank.has(b.l.id) ? 1e6 + rank.get(b.l.id) : b.i)).map(x => x.l);
+  const canSort = isOwnProfile && allTasteLists.length > 1;
   // Personal lists and lists made with other people, under quiet labels; an empty group isn't shown.
-  const personal = allTasteLists.filter(l => !(l.collaborators || []).length);
-  const shared = allTasteLists.filter(l => (l.collaborators || []).length);
-  const grid = lists => `<div class="list-gallery">${lists.map(cardHtml).join('')}</div>`;
+  const personal = ordered.filter(l => !(l.collaborators || []).length);
+  const shared = ordered.filter(l => (l.collaborators || []).length);
+  const grid = lists => `<div class="list-gallery${canSort ? ' is-sortable' : ''}">${lists.map(cardHtml).join('')}</div>`;
   const group = (label, lists) => lists.length ? `<section class="lists-group"><h3 class="lists-group-label">${label}<span>${lists.length}</span></h3>${grid(lists)}</section>` : '';
-  const cards = personal.length && shared.length ? group('Shared', shared) + group('Personal', personal) : grid(allTasteLists);
+  const cards = personal.length && shared.length ? group('Shared', shared) + group('Personal', personal) : grid(ordered);
 
   el.innerHTML = yrPrompt + newListBtn + cards;
 }
@@ -13408,7 +13491,8 @@ const deezerArtists=async q=>{
     .map(r=>({kind:'artist',id:'deezer:'+r.id,title:r.name,artist:r.name,genre:'',fans:r.nb_fan||0,art:r.picture_xl||r.picture_big||'',label:'Artist'}));
 };
 const deezerSongs=async q=>(await deezerSearch('track',q)).filter(r=>r.id&&r.title).map(r=>({kind:'song',id:'deezer:'+r.id,title:r.title,artist:r.artist?.name||'',album:r.album?.title||'',label:'Song',art:r.album?.cover_xl||r.album?.cover_big||'',url:r.link||''}));
-const deezerAlbums=async q=>(await deezerSearch('album',q)).filter(r=>r.id&&r.title).map(r=>({kind:'album',id:'deezer:'+r.id,title:r.title,artist:r.artist?.name||'',label:'Album',art:r.cover_xl||r.cover_big||''}));
+const isSingleRelease=r=>/\s[-–]\s*single$/i.test(String(r?.collectionName||r?.title||'').trim())||r?.trackCount===1||r?.record_type==='single'||r?.nb_tracks===1;
+const deezerAlbums=async q=>(await deezerSearch('album',q)).filter(r=>r.id&&r.title&&!isSingleRelease(r)).map(r=>({kind:'album',id:'deezer:'+r.id,title:r.title,artist:r.artist?.name||'',label:'Album',art:r.cover_xl||r.cover_big||''}));
 // Apple first; if Apple fails or finds nothing, ask Deezer before giving up.
 async function withMusicFallback(apple,deezer){
  let appleError=null;
@@ -13481,9 +13565,13 @@ function tidyCatalogResults(rows){
 // relevance (so the best TV match isn't buried under every same-named movie), then popularity.
 function catalogCompare(q){
  return (a,b)=>(onboardingMatchRank(a,q)-onboardingMatchRank(b,q))
+  // A film or show almost nobody has seen (often an announced adaptation) shouldn't outrank the
+  // book, album or show people mean when the titles match equally well.
+  ||(catalogObscure(a)-catalogObscure(b))
   ||((a.providerRank??99)-(b.providerRank??99))
   ||((b.popularity||0)-(a.popularity||0));
 }
+function catalogObscure(r){const k=r?.kind||({movies:'movie',tv:'tv'})[r?.cat];return ['movie','tv','film'].includes(k)&&typeof r.popularity==='number'&&r.popularity<3?1:0;}
 function onboardingMatchRank(item,q){
  const norm=v=>String(v||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const title=norm(item.title),query=norm(q),bare=title.replace(/^the /,'');
@@ -13508,14 +13596,14 @@ async function onboardingAutocompleteProvider(kind,q){
     if(kind==='album'){
       const [apple,deezer,songs]=await Promise.allSettled([
         (async()=>{const data=await onboardingSearchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=album&limit=25`);
-          return (data.results||[]).filter(r=>r.collectionId&&r.collectionName).map(r=>({kind:'album',id:r.collectionId,title:r.collectionName,label:'Album',genre:r.primaryGenreName,artist:r.artistName,year:r.releaseDate?.slice(0,4),art:r.artworkUrl100?.replace('100x100bb','400x400bb')}));})(),
+          return (data.results||[]).filter(r=>r.collectionId&&r.collectionName&&!isSingleRelease(r)).map(r=>({kind:'album',id:r.collectionId,title:r.collectionName,label:'Album',genre:r.primaryGenreName,artist:r.artistName,year:r.releaseDate?.slice(0,4),art:r.artworkUrl100?.replace('100x100bb','400x400bb')}));})(),
         deezerAlbums(q),
         Promise.race([onboardingAutocompleteProvider('song',q),new Promise(r=>setTimeout(()=>r([]),6000))])]);
       const rows=[...(apple.value||[]),...(deezer.value||[])];
       // An album whose songs match but which the album search missed still gets offered.
       const qn=catalogNorm(q);
       for(const sg of songs.value||[]){
-        if(!sg.album)continue;const an=catalogNorm(sg.album);
+        if(!sg.album||/\s[-–]\s*single$/i.test(sg.album))continue;const an=catalogNorm(sg.album);
         if(an&&(an===qn||an.startsWith(qn+' ')||qn.startsWith(an+' ')||qn===an+' '+catalogNorm(sg.artist)))rows.push({kind:'album',id:sg.albumId||('song-album:'+an+'|'+catalogNorm(sg.artist)),title:sg.album,artist:sg.artist,label:'Album',year:sg.year,art:sg.art});
       }
       if(!rows.length&&apple.status==='rejected'&&deezer.status==='rejected')throw apple.reason;
@@ -29667,6 +29755,28 @@ html body .tlp-title-link{font-family:var(--ob-serif,'Newsreader',Georgia,serif)
 .tlp-note{margin:4px 0;font-size:13px;color:#a6a3a1}
 .tlp-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
 @media (max-width:520px){.tlp-collage{gap:6px}.tlp-tile{height:104px}.tlp-tile .yr-ctile-name{font-size:11px;inset:auto 5px 7px 5px}.tlp-title{font-size:20px}}
+</style>
+
+<style id="lc-compact-styles">
+/* Lists overview: smaller cards so more fit; drag to reorder on your own profile. */
+.list-gallery { gap:16px; }
+.list-gallery .lc-body { padding:10px 12px 12px; }
+html body .list-gallery .lc-title { font-size:15.5px!important; line-height:1.25; }
+.list-gallery .lc-sub { font-size:12.5px; margin-top:2px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; }
+.list-gallery .lc-meta { font-size:12px; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.list-gallery .lc-privacy { font-size:11px; padding:1px 7px; }
+.list-gallery .lc-avatars { position:absolute; right:10px; top:-34px; margin:0; filter:drop-shadow(0 2px 6px rgba(0,0,0,.55)); }
+@media (max-width:560px) {
+  .list-gallery .lc-body { padding:8px 10px 10px; }
+  html body .list-gallery .lc-title { font-size:14px!important; }
+  .list-gallery .lc-sub { display:none; }
+  .list-gallery .lc-meta { font-size:11px; }
+  .list-gallery .lc-avatars { top:-30px; right:8px; }
+}
+.list-gallery.is-sortable .list-card { cursor:grab; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+.list-gallery.is-sortable .list-card img { -webkit-user-drag:none; pointer-events:none; }
+.list-card.lc-dragging { opacity:.25; }
+.lc-drag-ghost { position:fixed; z-index:2000; pointer-events:none; transform:rotate(1.5deg) scale(1.03); box-shadow:0 24px 50px rgba(0,0,0,.6); opacity:.95; margin:0; }
 </style>
 </body>
 </html>
