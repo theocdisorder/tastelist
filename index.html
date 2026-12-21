@@ -24112,35 +24112,48 @@ async function edShare() {
 }
 // ── Artwork, and (for admins) matching each item to the catalogs ──
 function edArtCache() { try { return JSON.parse(localStorage.getItem('tl_ed_art') || '{}'); } catch (_) { return {}; } }
-async function edFillArt(data, { cacheOnly = false } = {}) {
+async function edFillArt(data, { cacheOnly = false, limit = 80 } = {}) {
+  if (!data) return;
   const cache = edArtCache(); let changed = false;
   for (const it of data.items) if (!it.art && cache[it.id]) { it.art = cache[it.id]; changed = true; }
-  if (changed) renderEditorialPage();
-  if (!data || data.artTried || cacheOnly) return; data.artTried = true;
-  const need = data.items.filter(it => !it.art).slice(0, 80);
-  for (let i = 0; i < need.length; i += 6) {
-    let got = 0;
-    await Promise.all(need.slice(i, i + 6).map(async it => { try { const r = await edLookup(it); if (r?.art) { it.art = r.art; cache[it.id] = r.art; got++; } } catch (_) {} }));
-    if (!got) continue;
-    try { localStorage.setItem('tl_ed_art', JSON.stringify(cache)); } catch (_) {}
-    if (edState.data.get(edState.slug) === data && !document.getElementById('edit-page')?.hidden) renderEditorialPage();
-  }
+  if (changed && edState.data.get(edState.slug) === data) renderEditorialPage();
+  if (cacheOnly) return;
+  // Previews (Discover, the hub, the feed card) only need the first few covers; a list page asks for all.
+  const need = data.items.filter(it => !it.art && !it._artTried).slice(0, limit);
+  need.forEach(it => { it._artTried = true; });
+  const slug = data.col?.slug;
+  // All at once: Apple's queue paces them, and each cover shows as soon as it's found.
+  let redraw = null;
+  await Promise.all(need.map(async it => {
+    try {
+      const r = await edLookup(it, slug); if (!r?.art) return;
+      it.art = r.art; cache[it.id] = r.art;
+      try { localStorage.setItem('tl_ed_art', JSON.stringify(cache)); } catch (_) {}
+      if (edState.data.get(edState.slug) === data && !document.getElementById('edit-page')?.hidden) { clearTimeout(redraw); redraw = setTimeout(renderEditorialPage, 250); }
+    } catch (_) {}
+  }));
 }
 // Look an item up with the integrations TasteList already uses (TMDB, Open Library, Apple Music).
 // Returns ids, artwork and how sure we are: 'matched' only when exactly one result fits title, creator and year.
-let edAppleNext = 0;
-async function edApple(url) {
-  for (let attempt = 0; ; attempt++) {
-    const now = Date.now(), wait = Math.max(0, edAppleNext - now);
-    edAppleNext = Math.max(now, edAppleNext) + 3100;
-    if (wait) await new Promise(r => setTimeout(r, wait));
-    try { return await onboardingSearchJSON(url); }
-    catch (e) { if (attempt >= 1) throw e; edAppleNext = Math.max(edAppleNext, Date.now() + 20000); }
-  }
+const edAppleQ = []; let edAppleBusy = false, edAppleLast = 0;
+function edApple(slug, url) { return new Promise((res, rej) => { edAppleQ.push({ slug, url, res, rej, tries: 0 }); edApplePump(); }); }
+async function edApplePump() {
+  if (edAppleBusy) return; edAppleBusy = true;
+  try {
+    while (edAppleQ.length) {
+      const open = document.getElementById('edit-page')?.hidden === false;
+      let k = open ? edAppleQ.findIndex(q => q.slug && q.slug === edState.slug) : -1; if (k < 0) k = 0;
+      const job = edAppleQ.splice(k, 1)[0];
+      const wait = edAppleLast + 3100 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      edAppleLast = Date.now();
+      try { job.res(await onboardingSearchJSON(job.url)); }
+      catch (e) { if (job.tries++ < 1) { edAppleLast = Date.now() + 17000; edAppleQ.unshift(job); } else job.rej(e); }
+    }
+  } finally { edAppleBusy = false; }
 }
 // "Crash Out (feat. X)", "Crash Out - Single" and "Crash Out" are the same song.
 const edTrackNorm = t => obNorm(String(t || '').replace(/\s*[\(\[](feat|ft|with)\.?\s[^\)\]]*[\)\]]/ig, '').replace(/\s+-\s+(single|ep)$/i, ''));
-async function edLookup(it) {
+async function edLookup(it, slug) {
   if (it.kind === 'movie' || it.kind === 'tv') {
     const q = encodeURIComponent(it.title.replace(/:.*$/, ''));
     const [a, b] = await Promise.all([tmdbFetch(`/search/${it.kind === 'tv' ? 'tv' : 'movie'}?query=${q}`), it.kind === 'tv' ? null : tmdbFetch(`/search/movie?query=${q}&year=${YR_YEAR}`)]);
@@ -24163,7 +24176,7 @@ async function edLookup(it) {
     } catch (_) {}
     // New books often have no Open Library cover yet: try Apple Books, then Google Books.
     if (!art) { try {
-      const d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + it.creator)}&media=ebook&entity=ebook&limit=8`);
+      const d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + it.creator)}&media=ebook&entity=ebook&limit=8`);
       const hit = (d.results || []).find(x => obNorm(x.trackName) === obNorm(short) && byAuthor([x.artistName]));
       if (hit?.artworkUrl100) art = hit.artworkUrl100.replace('100x100bb', '600x900bb');
     } catch (_) {} }
@@ -24177,7 +24190,7 @@ async function edLookup(it) {
     return { status: found ? 'matched' : 'needs_review', ol: pick?.key || '', isbn: (pick?.isbn || [])[0] || gIsbn, art, note: found ? '' : 'Not found in Open Library, Apple Books or Google Books' };
   }
   if (it.kind === 'album') {
-    const d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(it.title + ' ' + obNames(it.creator)[0])}&media=music&entity=album&limit=10`);
+    const d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(it.title + ' ' + obNames(it.creator)[0])}&media=music&entity=album&limit=10`);
     const people = obPeople(it.creator);
     const hits = (d.results || []).filter(x => obNorm(String(x.collectionName || '').replace(/\s+-\s+(EP|Single)$/i, '')) === obNorm(it.title) && obPeople(x.artistName).some(p => people.includes(p)));
     const pick = hits[0] || null;
@@ -24189,10 +24202,10 @@ async function edLookup(it) {
     const fits = name => want.includes(edTrackNorm(name));
     const short = it.title.replace(/\s*\(.*\)$/, '');
     // Title and lead artist; then the title alone (catches songs filed under a featured artist); then the single's cover.
-    let d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + obNames(it.creator)[0])}&media=music&entity=song&limit=25`);
+    let d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + obNames(it.creator)[0])}&media=music&entity=song&limit=25`);
     let pick = (d.results || []).find(x => fits(x.trackName) && byThem(x));
-    if (!pick) { d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short)}&media=music&entity=song&limit=50`); pick = (d.results || []).find(x => fits(x.trackName) && byThem(x)); }
-    if (!pick) { d = await edApple(`https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + obNames(it.creator)[0])}&media=music&entity=album&limit=25`); pick = (d.results || []).find(x => fits(x.collectionName) && byThem(x)); if (pick) pick = { ...pick, trackId: pick.collectionId }; }
+    if (!pick) { d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(short)}&media=music&entity=song&limit=50`); pick = (d.results || []).find(x => fits(x.trackName) && byThem(x)); }
+    if (!pick) { d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(short + ' ' + obNames(it.creator)[0])}&media=music&entity=album&limit=25`); pick = (d.results || []).find(x => fits(x.collectionName) && byThem(x)); if (pick) pick = { ...pick, trackId: pick.collectionId }; }
     return { status: pick ? 'matched' : 'needs_review', apple: pick ? String(pick.trackId) : '', art: pick?.artworkUrl100 ? pick.artworkUrl100.replace('100x100bb', '600x600bb') : '', note: pick ? '' : 'No Apple Music song with this title and artist' };
   }
   return null;
@@ -24202,7 +24215,7 @@ async function edResolveAll({ quiet = false } = {}) {
   edState.resolving = true; if (!quiet) renderEditorialPage();
   for (const it of data.items.filter(i => i.status !== 'matched')) {
     try {
-      const r = await edLookup(it); if (!r) continue;
+      const r = await edLookup(it, data.col?.slug); if (!r) continue;
       const { error } = await sb.rpc('editorial_set_match', { p_item: it.id, p_status: r.status, p_tmdb: r.tmdb || null, p_isbn: r.isbn || '', p_ol: r.ol || '', p_apple: r.apple || '', p_art: r.art || '', p_note: r.note || '', p_year: r.year || null });
       if (!error) Object.assign(it, { status: r.status, tmdbId: r.tmdb || null, isbn: r.isbn || '', olKey: r.ol || '', appleId: r.apple || '', art: r.art || it.art, note: r.note || '', year: r.year || it.year });
       if (r.art && edState.data.get(edState.slug) === data && !document.getElementById('edit-page')?.hidden) renderEditorialPage();
@@ -24234,7 +24247,7 @@ async function openEditHub({ push = true } = {}) {
   if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
   track('edit_hub_view', { signed_in: !!currentUser, has_list: !!edState.mine });
   renderEditHub();
-  for (const c of cols) edFillArt(c).then(() => { if (edState.slug === ED_HUB) renderEditHub(); });
+  for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (edState.slug === ED_HUB) renderEditHub(); });
 }
 function renderEditHub() {
   const el = document.getElementById('edit-page'), cols = edState.yearCols || []; if (!el) return;
@@ -24302,7 +24315,7 @@ async function loadDiscover() {
   if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
   el.dataset.ready = '1'; renderDiscover();
   dsFillTrendingArt();
-  for (const c of cols) edFillArt(c).then(() => { if (currentTopView === 'discover') renderDiscover(); });
+  for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (currentTopView === 'discover') renderDiscover(); });
 }
 async function dsFillTrendingArt() {
   const need = (DS.trending || []).filter(r => !r.art_url).slice(0, 24); if (!need.length) return;
@@ -24416,7 +24429,7 @@ async function renderEditFeedCard() {
     <button type="button" class="efc-x" aria-label="Dismiss" onclick="dismissEditFeedCard()">×</button>`;
   const pageOpen = document.getElementById('edit-page') && !document.getElementById('edit-page').hidden;
   try { if (!pageOpen && !sessionStorage.getItem('tl_edit_imp')) { sessionStorage.setItem('tl_edit_imp', '1'); track('edit_card_impression', { slug: ED_SLUG }); } } catch (_) {}
-  if (!pick.length && !edState.cardArtTried) { edState.cardArtTried = true; edFillArt(data).then(() => { if (document.getElementById('edit-feed-card')) renderEditFeedCard(); }); }
+  if (!pick.length && !edState.cardArtTried) { edState.cardArtTried = true; edFillArt(data, { limit: 4 }).then(() => { if (document.getElementById('edit-feed-card')) renderEditFeedCard(); }); }
 }
 function dismissEditFeedCard() { try { localStorage.setItem('tl_edit_dismiss_' + ED_SLUG, '1'); } catch (_) {} track('edit_card_dismiss', { slug: ED_SLUG }); document.getElementById('edit-feed-card')?.remove(); }
 // The quiet link under your own year list.
