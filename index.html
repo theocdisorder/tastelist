@@ -29590,9 +29590,10 @@ html body .endorse-opt{min-width:0}
 .tlp-title{margin:10px 0 2px;font-family:var(--ob-serif,'Newsreader',Georgia,serif);font-weight:500;font-size:22px;letter-spacing:-.02em;color:#f4f0e9}
 html body .tlp-title{font-family:var(--ob-serif,'Newsreader',Georgia,serif)!important}
 .tlp-sub{margin:0 0 6px;font-size:14px;color:#a6a3a1}
-.tlp-collage{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:12px 0 10px}
-.tlp-collage>span{display:block;min-width:0}
-.tlp-tile{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:9px;overflow:hidden;background:linear-gradient(145deg,#2a2236,#17141d);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);cursor:pointer;transition:transform .15s,box-shadow .15s}
+.tlp-collage{display:flex;gap:8px;margin:12px 0 8px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;padding-bottom:2px}
+.tlp-collage::-webkit-scrollbar{display:none}
+.tlp-collage>span{display:block;flex:0 0 auto;scroll-snap-align:start}
+.tlp-tile{position:relative;display:block;height:126px;width:auto;aspect-ratio:2/3;padding:0;border:0;border-radius:9px;overflow:hidden;background:linear-gradient(145deg,#2a2236,#17141d);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);cursor:pointer;transition:transform .15s,box-shadow .15s}
 span.tlp-tile{cursor:default}
 html body button.tlp-tile{min-height:0!important;min-width:0!important}
 .tlp-tile img{position:relative;width:100%;height:100%;object-fit:cover;display:block}
@@ -29600,10 +29601,10 @@ html body button.tlp-tile{min-height:0!important;min-width:0!important}
 .tlp-tile .yr-tile-bg{position:absolute;inset:-10%;background-size:cover;background-position:center;filter:blur(14px) brightness(.6)}
 .tlp-tile .yr-ctile-name{position:absolute;inset:auto 7px 9px 7px;font-family:'Newsreader',ui-serif,Georgia,serif;font-size:12.5px;line-height:1.2;color:#f4efe6;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-align:left}
 .tlp-tile::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c)}
-button.tlp-tile:hover{transform:translateY(-2px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 8px 18px #0008}
+button.tlp-tile:hover{box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 8px 18px #0008}
 button.tlp-tile:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
 .tlp-more{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#cbb0f4;background:#cbb0f414!important;box-shadow:inset 0 0 0 1px #cbb0f455!important}
-.tlp-more b{font-family:'Newsreader',Georgia,serif;font-size:24px;font-weight:500}.tlp-more small{font-size:12px;color:#a6a3a1}
+.tlp-more b{font-family:'Newsreader',Georgia,serif;font-size:20px;font-weight:500}.tlp-more small{font-size:12px;color:#a6a3a1}
 .tlp-more::after{display:none}
 .tlp-open{display:inline-flex;align-items:center;gap:6px;margin:0 0 6px;padding:6px 0;border:0;background:none;color:#cbb0f4;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
 .tlp-open:hover{text-decoration:underline;text-underline-offset:3px}
@@ -29612,10 +29613,11 @@ button.tlp-tile:focus-visible{outline:2px solid #cbb0f4;outline-offset:2px}
 .tlp-dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .tlp-dialog-head h2{margin:0;font-size:18px}
 .tlp-preview{padding:4px 0}
+.tlp-preview .tlp-collage{flex-wrap:wrap;overflow:visible}.tlp-preview .tlp-tile{height:96px}
 .tlp-text{width:100%;min-height:76px;margin:8px 0 6px;padding:10px 12px;border-radius:12px;border:1px solid #45423c;background:#ffffff08;color:#f4f0e9;font:inherit;font-size:15px;resize:vertical}
 .tlp-note{margin:4px 0;font-size:13px;color:#a6a3a1}
 .tlp-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
-@media (max-width:520px){.tlp-collage{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.tlp-tile .yr-ctile-name{font-size:11px;inset:auto 5px 7px 5px}.tlp-title{font-size:20px}}
+@media (max-width:520px){.tlp-collage{gap:6px}.tlp-tile{height:104px}.tlp-tile .yr-ctile-name{font-size:11px;inset:auto 5px 7px 5px}.tlp-title{font-size:20px}}
 </style>
 </body>
 </html>
