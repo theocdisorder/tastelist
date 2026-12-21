@@ -6413,6 +6413,45 @@ function renderActivityNote(note,key,links) {
   const {text,people}=parseActivityPeople(note);
   return spoilerHtml(text,key||'n:'+text.slice(0,60),{links})+(people.length?`<div class="activity-people">With ${people.map(username=>`<button type="button" data-username="${esc(username)}" onclick="event.stopPropagation();goToProfile(this.dataset.username)">@${esc(username)}</button>`).join('')}</div>`:'');
 }
+
+// ── "Would you recommend it?" on posts ──
+// Optional, one of three, never pre-selected: Recommend (thumb up), With reservations (thumb sideways),
+// Wouldn't recommend (thumb down). Stored on the post (activity_feed.endorsement); no scores, no totals.
+const ENDORSE = {
+  recommend: { label: 'Recommend', color: '#83BA9B', t: '' },
+  recommend_with_reservations: { label: 'With reservations', color: '#D6B477', t: 'rotate(-90 12 12)' },
+  would_not_recommend: { label: 'Wouldn’t recommend', color: '#D9938B', t: 'matrix(1 0 0 -1 0 24)' }
+};
+const ENDORSE_ORDER = ['recommend', 'recommend_with_reservations', 'would_not_recommend'];
+function endorseIconSvg(v, size = 16) {
+  const t = ENDORSE[v]?.t || '';
+  return `<svg class="endorse-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g${t ? ` transform="${t}"` : ''}><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 7.6A2 2 0 0 1 17.5 21.7H4a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9Z"/></g></svg>`;
+}
+// Under the title and details, above the note.
+function endorsementLineHtml(v) {
+  const e = ENDORSE[v]; if (!e) return '';
+  return `<div class="endorse-line" style="--endorse:${e.color}" title="${esc(e.label)}">${endorseIconSvg(v, 15)}<span>${esc(e.label)}</span></div>`;
+}
+// The three choices in a composer. Tapping the chosen one again clears it.
+function endorsePickerHtml(scope, value) {
+  return `<div class="endorse-pick" role="group" aria-labelledby="endorse-q-${scope}"><span class="endorse-q" id="endorse-q-${scope}">Would you recommend it?</span><div class="endorse-opts">${ENDORSE_ORDER.map(v => {
+    const on = value === v;
+    return `<button type="button" class="endorse-opt${on ? ' is-on' : ''}" style="--endorse:${ENDORSE[v].color}" aria-pressed="${on}" onclick="pickEndorsement('${scope}','${v}')">${endorseIconSvg(v, 18)}<span>${esc(ENDORSE[v].label)}</span></button>`;
+  }).join('')}</div></div>`;
+}
+function endorsementOf(scope) { return scope === 'feed' ? (feedPostDraft.endorsement || null) : (activityItemFormState.endorsement || null); }
+function pickEndorsement(scope, v) {
+  const next = endorsementOf(scope) === v ? null : v;
+  if (scope === 'feed') { feedPostDraft.endorsement = next; persistFeedDraft(); }
+  else activityItemFormState.endorsement = next;
+  const slot = document.getElementById('endorse-slot-' + scope);
+  if (slot) slot.innerHTML = endorsePickerHtml(scope, next);
+}
+function renderActivityEndorsePicker() {
+  const slot = document.getElementById('endorse-slot-activity'); if (!slot) return;
+  slot.innerHTML = endorsePickerHtml('activity', activityItemFormState.endorsement || null);
+}
+
 // ── Linked titles in posts ──
 // A post can link titles it mentions ("Sing Sing", "Hamnet") to the real movie, show, book or album.
 // The links live in catalog_item.links as [{text, kind, id, title, year, art, artist, author}], where
@@ -6808,6 +6847,7 @@ function openActivityItemForm(globalIndex, rowItem) {
     if (item) {
       activityItemFormState.id = item.id;
       activityItemFormState.links = noteLinksOf(item);
+      activityItemFormState.endorsement = item.endorsement || null;
       activityItemFormState.tmdbId=item.tmdbId||item.tmdbTvId||null;
       activityCatalog.selected=item.catalogItem||null;
       activityCatalog.manual=!item.catalogItem;
@@ -6832,6 +6872,7 @@ function openActivityItemForm(globalIndex, rowItem) {
       }
     }
   }
+  renderActivityEndorsePicker();
   noteLinkerBind('activity-item-note',{get:()=>activityItemFormState.links||[],set:v=>{activityItemFormState.links=v;},own:()=>document.getElementById('activity-item-label')?.value||''});
   renderActivityTypes();renderActivityTags();
   document.getElementById('activity-save-button').textContent=activityItemFormState.id?'Save changes':'Post update ↑';
@@ -6900,7 +6941,7 @@ async function persistActivityItemForm() {
     const year = await tmdbReleaseYear(type, activityItemFormState.tmdbId);
     if (year) catalogItem = {...catalogItem, year};
   }
-  const row = { label, type, sub: sub || null, note: note || null, activity_date: date, art_url: art || null, tmdb_id: activityItemFormState.tmdbId || null, catalog_item: catalogItem, tags: await tagFieldValue('activity'), is_private: !!document.getElementById('activity-item-private')?.checked };
+  const row = { label, type, sub: sub || null, note: note || null, activity_date: date, art_url: art || null, tmdb_id: activityItemFormState.tmdbId || null, catalog_item: catalogItem, endorsement: activityItemFormState.endorsement || null, tags: await tagFieldValue('activity'), is_private: !!document.getElementById('activity-item-private')?.checked };
 
   try {
     if(activityItemFormState.finishCI){
@@ -6911,7 +6952,7 @@ async function persistActivityItemForm() {
       const kind=same?fc.attachment.kind:(['movie','tv','book','song','artist','podcast'].includes(type)?type:'book');
       const {status:_s,...base}=fc.attachment;
       const attachment=same?base:{kind,id:activityItemFormState.tmdbId||null,title:label,art:art||'',year:String(sel.meta||sel.year||''),label:FEED_KIND_LABEL[kind]||''};
-      const post={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:note||null,art_url:attachment.art||art||null,catalog_item:{kind:'text_post',attachment,...(row.catalog_item?.links?{links:row.catalog_item.links}:{})},tags:row.tags,activity_date:date,is_private:row.is_private,user_id:currentUser.id};
+      const post={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:note||null,art_url:attachment.art||art||null,catalog_item:{kind:'text_post',attachment,...(row.catalog_item?.links?{links:row.catalog_item.links}:{})},tags:row.tags,endorsement:row.endorsement||null,activity_date:date,is_private:row.is_private,user_id:currentUser.id};
       const ins=await sb.from('activity_feed').insert(post);if(ins.error)throw ins.error;
       await ciSetState(fc.id,'done');await ciRefreshViews(fc.userId);
       showToast(row.is_private?'Saved for you and moved out of Currently into.':'Posted and moved out of Currently into.');
@@ -6928,6 +6969,7 @@ async function persistActivityItemForm() {
       row.user_id = currentUser.id;
       const { error } = await sb.from('activity_feed').insert(row);
       if (error) throw error;
+      afterPostAutoDone(currentUser.id);
     }
     const wasEdit = !!activityItemFormState.id;
     closeActivityItemModal(true);
@@ -8744,7 +8786,7 @@ async function openTitleConversation(id) {
       g.favs = data.filter(f => favKey(f) === g.key); fans = titleFans(g); window.__titleConversationRender?.();
     }, () => {});
     const { data, error } = await sb.from('activity_feed')
-      .select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)')
+      .select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, endorsement, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)')
       .ilike('label', exact).order('created_at', { ascending: false }).limit(100);
     if (error) throw error;
     rows = (data || []).filter(r => r.profiles?.username && titleKeyOf(r) === g.key);
@@ -9651,6 +9693,7 @@ async function loadFriendRecsFromSupabase(userId) {
         fromPaste: !row.note && !!row.source_text,   // the pasted message, not something the person wrote about this item
         sourceUrl: /^https:\/\//i.test(row.source_url||'') ? row.source_url : '',
         catalogItem: row.catalog_item || null,
+        endorsement: row.endorsement || null,
       });
     });
     renderFriendRecs();
@@ -9726,6 +9769,7 @@ async function loadActivityFeedFromSupabase(userId) {
         user_id: row.user_id || viewedProfile?.id,
         art: row.art_url || '',
         catalogItem: row.catalog_item || null,
+        endorsement: row.endorsement || null,
       };
       if (row.tmdb_id) {
         if (row.type === 'tv') item.tmdbTvId = row.tmdb_id;
@@ -10203,6 +10247,7 @@ const NOTIF_COPY = {
   reaction: (who, n) => n.target_type === 'comment' ? `${who} reacted ${n.reaction || '👍'} to your comment${n.target_label ? `:<span class="notif-comment">“${esc(n.target_label)}”</span>` : ''}` : `${who} reacted ${n.reaction || '👍'} to ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'your ' + (NOTIF_TARGET_NOUN[n.target_type] || 'post')}`,
   comment_reply: (who, n) => `${who} also commented on ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'a post you commented on'}:<span class="notif-comment">“${esc(n.comment_preview || '')}”</span><span class="notif-reply">Reply →</span>`,
   new_post: (who, n) => `${who} posted ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'a new update'}`,
+  rec_finished: (who, n) => `${who} posted about ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'something'}, which you recommended`,
   rec_saved: (who, n) => `${who} added your pick ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : ''} to their What’s Next`,
   list_item: (who, n) => `${who} added ${n.comment_preview ? `<strong>${esc(n.comment_preview)}</strong>` : 'something'} to ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'a shared list'}`,
   list_joined: (who, n) => `${who} joined ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'your shared list'}`,
@@ -21661,7 +21706,7 @@ function activityCardHtml(item, globalIndex) {
     <div class="activity-card-body">
             <h3 class="activity-title"><button type="button" class="activity-summary-title" onclick="event.stopPropagation();openActivitySummary(${globalIndex})">${esc(item.label)}</button></h3>
       <div class="activity-meta">${item.sub ? `<span style="color:${iconColor}">${postSubHtml(item, item.sub)}</span>` : ''}${item.sub && item.timestamp ? '<span aria-hidden="true">·</span>' : ''}${item.timestamp ? `<span>${item.timestamp}</span>` : ''}${consumedOnHtml(item) ? `<span aria-hidden="true">·</span>${consumedOnHtml(item)}` : ''}${privateBadgeHtml(item)}</div>
-      ${taggedLineHtml(item.tags, activityEditMode && isOwnProfile && currentUser && viewedProfile?.id === currentUser.id ? item.id : null)}${note}
+      ${taggedLineHtml(item.tags, activityEditMode && isOwnProfile && currentUser && viewedProfile?.id === currentUser.id ? item.id : null)}${recCreditLineHtml(item)}${endorsementLineHtml(item.endorsement)}${note}
       ${item.id ? `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
         ${reactionBadgeHtml('activity_feed', item.id)}
         <span style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer;" onclick="toggleProfileCardComments('${item.id}')">
@@ -22689,6 +22734,14 @@ function taggedLineHtml(tags, postId = null) {
     ? `<button type="button" class="tagged-user" onclick="event.stopPropagation();goToProfile('${jsStr(t.username)}')">@${esc(t.username)}</button>`
     : `<span class="tagged-name">${esc(t.name)}</span>`) + x(t, i)).join('<span aria-hidden="true"> · </span>')}</div>`;
 }
+// "Recommended by @hope · Ritu": who recommended it, kept from the poster's What's Next even if they didn't tag anyone.
+function recCreditLineHtml(row) {
+  const ci = row?.catalog_item || row?.catalogItem, list = Array.isArray(ci?.rec_credit) ? ci.rec_credit : [];
+  const people = list.filter(t => t && (t.username || t.name || t.display_name)); if (!people.length) return '';
+  return `<div class="tagged-line rec-credit-line">Recommended by ${people.map(t => t.username
+    ? `<button type="button" class="tagged-user" onclick="event.stopPropagation();goToProfile('${jsStr(t.username)}')">@${esc(t.username)}</button>`
+    : `<span class="tagged-name">${esc(t.name || t.display_name)}</span>`).join('<span aria-hidden="true"> · </span>')}</div>`;
+}
 // Small × that removes a tag (shown only on your own content).
 function untagButtonHtml(onclick, who) {
   return `<button type="button" class="untag-btn" aria-label="Remove ${esc(who || 'tag')}" title="Remove tag" onclick="event.stopPropagation();${onclick}">×</button>`;
@@ -22813,7 +22866,7 @@ function persistFeedDraft() {
   try {
     const d = feedPostDraft; if (!d?.userId || d.id) return;
     if (!feedDraftHasContent()) { localStorage.removeItem(feedDraftKey(d.userId)); return; }
-    localStorage.setItem(feedDraftKey(d.userId), JSON.stringify({ text: d.text || '', attachment: d.attachment || null, spoiler: !!d.spoiler, private: !!d.private, date: d.date || null, links: (d.links || []).filter(l => (d.text || '').includes(l.text)), tags: TAG_FIELDS.feed?.selected || [], at: Date.now() }));
+    localStorage.setItem(feedDraftKey(d.userId), JSON.stringify({ text: d.text || '', attachment: d.attachment || null, spoiler: !!d.spoiler, private: !!d.private, date: d.date || null, links: (d.links || []).filter(l => (d.text || '').includes(l.text)), endorsement: d.endorsement || null, tags: TAG_FIELDS.feed?.selected || [], at: Date.now() }));
   } catch (_) {}
 }
 function savedFeedDraft(uid) {
@@ -23128,6 +23181,26 @@ function renderCurrentlyInto() {
 async function ciSetState(id, state) {
   const { error } = await sb.from('currently_into').update({ state, ended_at: new Date().toISOString() }).eq('id', id).eq('user_id', currentUser.id);
   if (error) throw error;
+}
+// Posting about a title tidies your lists (done in the database, see post_auto_complete_lists): it comes off
+// What's Next, and a finished post marks it done in Currently into. This reads what happened to that post,
+// tells the person in one line, and refreshes the lists on screen.
+async function afterPostAutoDone(uid, postId = null) {
+  try {
+    if (!sb || !uid) return;
+    let q = sb.from('activity_feed').select('id,catalog_item').eq('user_id', uid);
+    q = postId ? q.eq('id', postId) : q.gte('created_at', new Date(Date.now() - 120000).toISOString()).order('created_at', { ascending: false }).limit(1);
+    const { data } = await q;
+    const done = data?.[0]?.catalog_item?.auto_done; if (!done) return;
+    const wn = (done.whats_next || []).filter(Boolean), cin = (done.currently_into || []).filter(Boolean);
+    if (!wn.length && !cin.length) return;
+    const name = (wn[0] || cin[0]);
+    const parts = [wn.length ? 'took it off your What’s Next' : '', cin.length ? 'marked it finished in Currently into' : ''].filter(Boolean);
+    setTimeout(() => showToast(`${name}: ${parts.join(' and ')}.`), 1400);
+    if (currentUser?.id !== uid) return;
+    if (wn.length) { try { await loadFriendRecsFromSupabase(uid); renderFriendRecs(); } catch (_) {} }
+    if (cin.length) { try { await ciRefreshViews(uid); } catch (_) {} }
+  } catch (_) {}
 }
 async function ciRefreshViews(uid) {
   if (viewedProfile?.id === uid) await loadCurrentlyInto(uid, true);
@@ -23637,7 +23710,7 @@ function editCiPost(id) {
 function renderFeedComposer(){
  const host=document.getElementById('feed-composer');if(!host)return;
  if(!currentUser){host.innerHTML='';feedComposerOpen=false;const m=document.getElementById('feed-composer-modal');if(m)m.hidden=true;document.body.classList.remove('fc-open');return;}
- if(feedPostDraft.userId!==currentUser.id){const sv=savedFeedDraft(currentUser.id);feedPostDraft={userId:currentUser.id,text:sv?.text||'',id:null,saving:false,requestId:null,attachment:sv?.attachment||null,spoiler:!!sv?.spoiler,private:!!sv?.private,date:sv?.date||null,links:Array.isArray(sv?.links)?sv.links:[]};tagFieldInit('feed',sv?.tags||[]);}
+ if(feedPostDraft.userId!==currentUser.id){const sv=savedFeedDraft(currentUser.id);feedPostDraft={userId:currentUser.id,text:sv?.text||'',id:null,saving:false,requestId:null,attachment:sv?.attachment||null,spoiler:!!sv?.spoiler,private:!!sv?.private,date:sv?.date||null,links:Array.isArray(sv?.links)?sv.links:[],endorsement:ENDORSE[sv?.endorsement]?sv.endorsement:null};tagFieldInit('feed',sv?.tags||[]);}
  persistFeedDraft();
  // Collapsed entry on the Feed
  const draft=feedDraftHasContent(), p=feedPostDraft.attachment;
@@ -23658,6 +23731,7 @@ function renderFeedComposer(){
   <div class="fc-body">
    <div class="fc-media">${feedComposerMediaMarkup()}</div>
    ${feedPostDraft.attachment||feedPostDraft.id?'':`<button type="button" class="save-apps-link fc-save-apps" onclick="openShortcutInfo()"><span class="save-apps-icon" aria-hidden="true"></span>Save from other apps</button>`}
+   ${feedPostDraft.attachment?`<div id="endorse-slot-feed" class="endorse-slot">${endorsePickerHtml('feed',feedPostDraft.endorsement||null)}</div>`:''}
    <label class="update-sr" for="feed-post-text">Your take</label>
    <textarea id="feed-post-text" class="fc-text" rows="3" maxlength="3000" placeholder="${feedPostDraft.private?'A note for yourself (optional)':'What did you think?'}" oninput="updateFeedPostDraft(this.value)" ${feedPostDraft.saving?'disabled':''}>${esc(feedPostDraft.text)}</textarea>
    <div id="feed-tag-wrap" ${feedComposerTagsOpen()?'':'hidden'}>${tagFieldMarkup('feed','Tag people','search TasteList, or type any name').replace('placeholder="Search a name or @username"','placeholder="Add a name or @username…"')}</div>
@@ -23714,7 +23788,7 @@ async function publishFeedPost(){
   if(!(await requireFreshSession())||currentUser?.id!==userId)throw Error('Please sign in again to post.');
   const attachment=feedPostDraft.attachment;
   const saved=Object.fromEntries(Object.entries(attachment).filter(([k])=>!k.startsWith('_')));
-  const row={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:text,art_url:onboardingArt(attachment)||null,catalog_item:{kind:'text_post',attachment:saved,...(feedPostDraft.spoiler?{spoiler:true}:{}),...((feedPostDraft.links||[]).some(l=>text.includes(l.text))?{links:feedPostDraft.links.filter(l=>text.includes(l.text))}:{})},tags:await tagFieldValue('feed'),activity_date:feedPostDateValue(),is_private:!!feedPostDraft.private};
+  const row={label:attachment.title,type:'other',sub:[attachment.label,tvPartLabel(attachment)].filter(Boolean).join(' · '),note:text,art_url:onboardingArt(attachment)||null,catalog_item:{kind:'text_post',attachment:saved,...(feedPostDraft.spoiler?{spoiler:true}:{}),...((feedPostDraft.links||[]).some(l=>text.includes(l.text))?{links:feedPostDraft.links.filter(l=>text.includes(l.text))}:{})},tags:await tagFieldValue('feed'),endorsement:feedPostDraft.endorsement||null,activity_date:feedPostDateValue(),is_private:!!feedPostDraft.private};
   let result;
   if(feedPostDraft.id)result=await sb.from('activity_feed').update(row).eq('id',feedPostDraft.id).eq('user_id',userId).select('id').single();
   else{
@@ -23725,6 +23799,7 @@ async function publishFeedPost(){
   }
   if(result.error)throw result.error;
   if(currentUser?.id!==userId)return;
+  afterPostAutoDone(userId,result.data?.id||null);
   feedPostDraft={userId,text:'',id:null,saving:false,requestId:null};tagFieldInit('feed');feedTitleSearch.manual=false;feedTitleSearch.seq++;feedTitleSearch.pickedFrom=null;feedComposerOpen=false;renderFeedComposer();
   showToast(row.is_private?'Saved — only you can see it':'Update posted');await loadPublicFeed();
   if(viewedProfile?.id===userId)await loadActivityFeedFromSupabase(userId);
@@ -23735,7 +23810,7 @@ function editFeedTextPost(id){
  const r=feedRows.find(r=>r.id===id)||ACTIVITY_FEED_ITEMS.find(r=>r.id===id);
  if(!r||feedPostDraft.saving)return;
  if(feedPostDraft.text.trim()&&!confirm('Replace your current draft with this post?'))return;
- feedTitleSearch.manual=false;feedTitleSearch.seq++;feedTitleSearch.pickedFrom=null;feedPostDraft={userId:currentUser?.id,text:r.note||'',id,saving:false,requestId:null,links:noteLinksOf(r),attachment:(r.catalog_item||r.catalogItem)?.attachment||null,spoiler:isSpoilerPost(r),private:isPrivatePost(r),date:String(r.activity_date||r.activityDate||r.rawDate||'').slice(0,10)||null};tagFieldInit('feed',r.tags||[]);goToFeedView();feedComposerOpen=true;renderFeedComposer();document.getElementById('feed-post-text').focus();document.getElementById('feed-composer').scrollIntoView({behavior:'smooth'});inferFeedTitle(feedPostDraft.text);
+ feedTitleSearch.manual=false;feedTitleSearch.seq++;feedTitleSearch.pickedFrom=null;feedPostDraft={userId:currentUser?.id,text:r.note||'',id,saving:false,requestId:null,links:noteLinksOf(r),endorsement:r.endorsement||null,attachment:(r.catalog_item||r.catalogItem)?.attachment||null,spoiler:isSpoilerPost(r),private:isPrivatePost(r),date:String(r.activity_date||r.activityDate||r.rawDate||'').slice(0,10)||null};tagFieldInit('feed',r.tags||[]);goToFeedView();feedComposerOpen=true;renderFeedComposer();document.getElementById('feed-post-text').focus();document.getElementById('feed-composer').scrollIntoView({behavior:'smooth'});inferFeedTitle(feedPostDraft.text);
 }
 async function deleteFeedTextPost(id){
  if(!currentUser||!confirm('Delete this update?'))return;
@@ -23752,7 +23827,7 @@ function feedTextPostHtml(row,profile=false){
  const panelId=profile?`inline-comments-profile-${row.id}`:`inline-comments-activity_feed-${row.id}`;
  const commentsOpen=(profile?openProfileCommentPanels:openFeedCommentPanels).has(row.id);
  const who=row.profiles?.display_name||row.profiles?.username||'TasteList member',username=row.profiles?.username||'';
- return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarLinkHtml(row.profiles,38,username)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id,{links:noteLinksOf(row)})}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
+ return `<article class="feed-text-post${profile?'':' fp'}" data-post-id="${esc(String(row.id||''))}"><header>${profile?`<div><small style="margin-top:0">${shortActivityDate(postedDateOf(row))}${consumedOnHtml(row)?` · ${consumedOnHtml(row)}`:''}${privateBadgeHtml(row)}</small></div>`:`${profileAvatarLinkHtml(row.profiles,38,username)}<div class="fp-who"><button class="feed-author fp-name" onclick="goToProfile('${jsStr(username)}')">${esc(firstNameOnly(who))}</button><span class="fp-dot" aria-hidden="true">·</span>${feedTimeHtml(row)}${consumedOnHtml(row)?`<span class="fp-consumed">· ${consumedOnHtml(row)}</span>`:''}${privateBadgeHtml(row)}</div>`}${row.user_id===currentUser?.id&&(!profile||activityEditMode)?(()=>{const b=`<button class="list-icon-control" aria-label="Edit update" title="Edit update" onclick="editFeedTextPost('${jsStr(row.id)}')">${listActionIcon('edit')}</button><button class="list-icon-control" aria-label="Delete update" title="Delete update" onclick="deleteFeedTextPost('${jsStr(row.id)}')">${listActionIcon('trash')}</button>`;return profile?`<div class="feed-post-owner">${b}</div>`:fpMoreHtml(b);})():''}</header>${(()=>{const body=`<div class="feed-post-body">${spoilerHtml(row.note,'p:'+row.id,{links:noteLinksOf(row)})}</div>`;return isSpoilerPost(row)?spoilerPostWrap(row.id,'',body):body;})()}${taggedLineHtml(row.tags,row.user_id&&row.user_id===currentUser?.id?row.id:null)+recCreditLineHtml(row)}${feedPostAttachmentHtml(row)}<footer class="post-foot">${reactionBadgeHtml('activity_feed',row.id)}<button type="button" class="feed-comment-btn" aria-label="Comments${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count?', '+COMMENT_CACHE[engagementKey('activity_feed',row.id)].count:''}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${jsStr(row.id)}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg><span>${(COMMENT_CACHE[engagementKey('activity_feed',row.id)]||{}).count||''}</span></button>${postShareBtnHtml(row)}</footer><div id="${panelId}" style="display:${commentsOpen?'block':'none'}">${commentsOpen?commentsSectionHtml('activity_feed',row.id):''}</div></article>`;
 }
 
 // ── Currently into in the feed: compact status cards ──
@@ -23900,7 +23975,7 @@ async function fetchFeedPage(isFirstPage) {
     document.getElementById('feed-heading').textContent="What's New";
     document.getElementById('feed-context').textContent='Updates from you, people you follow and public profiles';
     let query = sb.from('activity_feed')
-      .select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)')
+      .select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, endorsement, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)')
       .order('created_at', { ascending: false }).order('activity_date', { ascending: false })
       .range(feedOffset, feedOffset + FEED_PAGE_SIZE - 1);
     query = query.in('user_id', followedIds);
@@ -24414,7 +24489,7 @@ function publicActivityCardHtml(row,profile=false) {
         <span style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${row._editableStatus ? esc(row.sub) : postSubHtml(row, row.sub)}</span>
       </div>
       `}
-      ${taggedLineHtml(row.tags, activityEditMode && row.user_id && row.user_id === currentUser?.id ? row.id : null)}${note}${listenLinkHtml(row.catalog_item?.attachment)}
+      ${taggedLineHtml(row.tags, activityEditMode && row.user_id && row.user_id === currentUser?.id ? row.id : null)}${recCreditLineHtml(row)}${endorsementLineHtml(row.endorsement)}${note}${listenLinkHtml(row.catalog_item?.attachment)}
       <div class="activity-actions post-foot" style="display:flex;align-items:center;gap:12px;margin-top:${profile ? 14 : 10}px;" onclick="event.stopPropagation()">
         ${reactionBadgeHtml('activity_feed', row.id)}
         <span style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer;" role="button" tabindex="0" aria-label="Comments" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${row.id}')">
@@ -24945,7 +25020,7 @@ async function notificationFeedRow(n) {
   if (n.target_type !== 'activity_feed' || !n.target_id || !sb) return null;
   const cached = summaryFeedRows.get(String(n.target_id));
   if (cached && cached.profiles) return cached;
-  const { data } = await sb.from('activity_feed').select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)').eq('id', n.target_id).maybeSingle();
+  const { data } = await sb.from('activity_feed').select('id, label, sub, type, note, activity_date, created_at, is_private, art_url, tmdb_id, catalog_item, endorsement, tags, user_id, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url, is_public)').eq('id', n.target_id).maybeSingle();
   if (data) { if (!data.profiles) data.profiles = n.profiles || {}; summaryFeedRows.set(String(data.id), data); }
   return data || null;
 }
@@ -27642,7 +27717,7 @@ renderTasteInfluences();
     <select id="activity-item-type" hidden><option value="movie">Movie</option><option value="tv">TV Show</option><option value="book">Book</option><option value="song">Song</option><option value="artist">Artist</option><option value="podcast">Podcast</option><option value="article">Article</option><option value="other">Other</option></select>
     <label class="update-sr" for="activity-item-label">Title</label><input id="activity-item-label" oninput="activityCatalogInput()" autocomplete="off" class="update-title" placeholder="What’s caught your attention?" maxlength="300">
     <button type="button" id="activity-change-cancel" class="update-change-link" onclick="cancelActivityChange()"></button><div id="activity-catalog-results" aria-live="polite"></div><div id="activity-catalog-selected" aria-live="polite"></div>
-    <label class="update-sr" for="activity-item-note">Your note</label><textarea id="activity-item-note" class="update-note" rows="4" oninput="autoGrowActivityNote(this)" placeholder="The scene that stuck with you. The song on repeat. Tell us about it."></textarea>
+    <div id="endorse-slot-activity" class="endorse-slot"></div><label class="update-sr" for="activity-item-note">Your note</label><textarea id="activity-item-note" class="update-note" rows="4" oninput="autoGrowActivityNote(this)" placeholder="The scene that stuck with you. The song on repeat. Tell us about it."></textarea>
     <div class="update-tag-area" id="activity-tag-area"><button type="button" id="activity-tag-toggle" class="update-row-toggle" aria-expanded="false" aria-controls="activity-tag-field" onclick="toggleActivityTagField()"><span class="update-row-label">With / recommended by</span><span id="activity-tag-summary" class="update-row-value">Add</span><span class="update-row-chev" aria-hidden="true"></span></button><div class="tag-field" id="activity-tag-field"><label class="tl-label" for="tag-activity-input">With / recommended by <span class="tl-hint">optional — search TasteList, or type any name</span></label><div id="tag-activity-chips" class="tag-chips"></div><input id="tag-activity-input" class="tl-input" autocomplete="off" placeholder="Search a name or @username" oninput="tagFieldSearch('activity',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();tagFieldEnter('activity')}"><div id="tag-activity-results" class="tag-results" aria-live="polite"></div></div></div>
     <details id="activity-update-details"><summary>More details <span>Date, status & artwork</span></summary><div class="update-detail-grid"><label>Date<input id="activity-item-date" type="date"></label><label>Status<input id="activity-item-sub" placeholder="Watched, finished reading…"></label></div><label>Artwork link <span>(optional)</span><input id="activity-item-art" type="url" placeholder="https://…"></label></details>
     <div id="activity-private-slot"></div>
@@ -28912,6 +28987,7 @@ async function sharedInboxPost(p){
   // A lost response may hide a successful insert: confirm this exact post before calling it a failure.
   if(result.error?.code==='23505')result=await sb.from('activity_feed').select('id').eq('id',st.requestId).eq('user_id',uid).single();
   if(result.error)throw result.error;
+  afterPostAutoDone(uid,result.data?.id||null);
   sharedInboxClear();sharedInbox.saved=true;
   sharedInboxStatus(row.is_private?'✓ Saved — only you can see it.':'✓ Posted to What’s New.');
   if(currentUser?.id===uid){loadPublicFeed?.().catch?.(()=>{});if(viewedProfile?.id===uid)loadActivityFeedFromSupabase(uid).catch(()=>{});}
@@ -29390,6 +29466,21 @@ html body .fy-actions-labelled button svg{width:15px;height:15px}
 .sl-desc.is-editable:hover,.sl-desc.is-editable:focus-visible{outline-color:rgba(203,176,244,.55)}
 .sl-desc.is-placeholder{color:#8d8a86;font-style:italic}
 .sl-desc .inline-title-input{width:100%;max-width:520px;font:inherit;color:#f4f0e9;background:rgba(255,255,255,.06);border:1px solid #55524d;border-radius:8px;padding:6px 10px}
+</style>
+
+<style id="endorse-styles">
+/* "Would you recommend it?": quiet outline thumbs; color only when chosen. */
+.endorse-slot:empty{display:none}
+.endorse-pick{display:flex;flex-direction:column;gap:8px;margin:4px 0 10px}
+.endorse-q{font-size:12.5px;color:#a6a3a1}
+.endorse-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.endorse-opt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:58px;padding:8px 4px;border-radius:12px;border:1px solid #343432;background:transparent;color:#8d8a86;font:inherit;font-size:12px;line-height:1.2;text-align:center;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.endorse-opt:hover{border-color:#55524d;color:#d8d3cc}
+.endorse-opt.is-on{color:var(--endorse);border-color:color-mix(in srgb,var(--endorse) 65%,transparent);background:color-mix(in srgb,var(--endorse) 10%,transparent)}
+.endorse-opt:focus-visible{outline:2px solid var(--endorse);outline-offset:2px}
+html body .endorse-opt{min-width:0}
+.endorse-line{display:flex;align-items:center;gap:6px;margin:6px 0 4px;font-size:13px;font-weight:500;color:var(--endorse)}
+.endorse-line .endorse-ico{flex:none}
 </style>
 </body>
 </html>
