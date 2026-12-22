@@ -9396,7 +9396,9 @@ async function friendInviteLink(){
  if(friendInviteState&&friendInviteState.uid===currentUser?.id)return friendInviteState.url;
  const uid=currentUser?.id;
  const {data,error}=await sb.rpc('create_friend_invite');if(error||!data)throw error||Error('Could not create invitation.');
- friendInviteState={uid,token:data,url:'https://tastelist.app/invite/'+data};
+ // Share the short form, tastelist.app/invite/<username>; the preview script turns it into the same invite.
+ const uname=String(currentProfile?.id===uid&&currentProfile?.username||'').trim();
+ friendInviteState={uid,token:data,url:'https://tastelist.app/invite/'+(/^[A-Za-z0-9_.-]{1,40}$/.test(uname)?encodeURIComponent(uname.toLowerCase()):data)};
  return friendInviteState.url;
 }
 function logInviteEvent(token,event,detail){if(sb&&token)sb.rpc('log_invite_event',{p_token:token,p_event:event,p_detail:detail||null}).then(()=>{},()=>{});}
