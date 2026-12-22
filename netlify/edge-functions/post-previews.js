@@ -17,6 +17,8 @@ const SHORT = /^\/([pc])\/([0-9a-f]{8})\/?$/i;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const INVITE = new RegExp(`^\\/(?:invite\\/(${UUID})|i\\/[A-Za-z0-9_.-]{1,40}(?:\\/(${UUID}))?)\\/?$`, 'i');
 const INVITE_IMAGE = 'https://tastelist.app/og-invite.png';
+// Short invites: tastelist.app/invite/<username> (anything that isn't a full token).
+const INVITE_NAME = /^\/invite\/([A-Za-z0-9_.-]{1,40})\/?$/i;
 // Link-preview readers (iMessage uses the Facebook and Twitter ones). Used only for /c/ links.
 const PREVIEW_BOT = /facebookexternalhit|facebot|twitterbot|slackbot|whatsapp|discordbot|telegrambot|linkedinbot|skypeuripreview|redditbot|embedly|pinterest|applebot|iframely|vkshare|bingpreview|googlebot|opengraph/i;
 
@@ -24,11 +26,13 @@ export default async (request, context) => {
   const url = new URL(request.url);
   if (request.method !== 'GET') return context.next();
 
-  // Friend invites: tastelist.app/invite/<token> (and the older /i/<username>/<token>).
+  // Friend invites: tastelist.app/invite/<username>, tastelist.app/invite/<token> (and the older /i/<username>/<token>).
   // Preview: "Join Sreya on TasteList" with her personal card image, or the branded fallback.
-  const inv = url.pathname.match(INVITE);
+  const inv = url.pathname.match(INVITE) || url.pathname.match(INVITE_NAME);
   if (inv) {
-    const token = inv[1] || inv[2] || '';
+    let token = inv[1] || inv[2] || '';
+    // A username: look up that person's current invite, so the short link works just like the long one.
+    if (!new RegExp(`^${UUID}$`, 'i').test(token)) { try { token = (await loadInviteForName(token)) || ''; } catch (_) { token = ''; } }
     let info = null;
     try { info = token ? await loadInvite(token) : null; } catch (_) {}
     const page = await fetch(new URL('/index.html', url.origin));
@@ -87,6 +91,17 @@ export default async (request, context) => {
 
 // Runs for the home page (full post links), short post links (/p/ with preview, /c/ without) and invites (/invite/).
 export const config = { path: ['/', '/p/*', '/c/*', '/i/*', '/invite/*'] };
+
+async function loadInviteForName(name) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/invite_token_for_username`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ p_username: name }),
+  });
+  if (!res.ok) return null;
+  const t = await res.json();
+  return typeof t === 'string' && new RegExp(`^${UUID}$`, 'i').test(t) ? t : null;
+}
 
 async function loadInvite(token) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/invite_landing`, {
