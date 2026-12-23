@@ -24906,7 +24906,17 @@ function discardFeedDraft() {
   tagFieldInit('feed'); feedTitleSearch.manual = false; feedTitleSearch.seq++;
   feedDiscardConfirm = false; feedComposerOpen = false; renderFeedComposer();
 }
-function sizeFeedPostInput(){const input=document.getElementById('feed-post-text');if(!input)return;input.style.height='auto';const cap=parseFloat(getComputedStyle(input).maxHeight)||280,sh=input.scrollHeight;input.style.height=Math.min(cap,Math.max(110,sh))+'px';input.style.overflowY=sh>cap+1?'auto':'hidden';}
+function sizeFeedPostInput(){const input=document.getElementById('feed-post-text');if(!input)return;input.style.height='auto';const mh=getComputedStyle(input).maxHeight,cap=mh==='none'?Infinity:(parseFloat(mh)||280),sh=input.scrollHeight;input.style.height=Math.min(cap,Math.max(110,sh))+'px';input.style.overflowY=sh>cap+1?'auto':'hidden';fcKeepCaretVisible(input);}
+// Phones: the post grows and the whole sheet scrolls (no box-in-a-box), so keep the line being typed above the keyboard.
+function fcKeepCaretVisible(input){
+ if(cap_isInner(input)||document.activeElement!==input)return;const body=input.closest('.fc-body');if(!body)return;
+ if(input.selectionEnd<input.value.length-1)return;   // only follow the caret when typing at the end
+ const r=input.getBoundingClientRect(),br=body.getBoundingClientRect();if(r.bottom>br.bottom-12)body.scrollTop+=r.bottom-br.bottom+24;
+}
+function cap_isInner(input){return input.style.overflowY==='auto';}
+// The keyboard covers the bottom of the screen without shrinking it (iOS), so size the sheet to what's visible.
+function fcFitToKeyboard(){const vv=window.visualViewport;if(!vv)return;const root=document.documentElement;root.style.setProperty('--fc-vvh',vv.height+'px');root.style.setProperty('--fc-vvt',vv.offsetTop+'px');}
+if(window.visualViewport){visualViewport.addEventListener('resize',fcFitToKeyboard);visualViewport.addEventListener('scroll',fcFitToKeyboard);fcFitToKeyboard();}
 function updateFeedPostDraft(text){feedPostDraft.text=text;persistFeedDraft();const count=document.getElementById('feed-post-count');if(count){count.hidden=text.length<2800;count.textContent=text.length.toLocaleString()+' / 3,000';}sizeFeedPostInput();const submit=document.getElementById('feed-post-submit');if(submit)submit.disabled=!feedPostReady();updateFeedComposerHint();inferFeedTitle(text);}
 function useFeedPostPrompt(i){const input=document.getElementById('feed-post-text');input.placeholder=FEED_POST_PROMPTS[i];input.focus();}
 function cancelFeedPostEdit(){if(feedPostDraft.saving)return;feedComposerOpen=false;tagFieldInit('feed');feedPostDraft.text='';feedPostDraft.attachment=null;feedTitleSearch.manual=false;feedTitleSearch.seq++;feedPostDraft.id=null;feedPostDraft.requestId=null;renderFeedComposer();}
@@ -30944,6 +30954,23 @@ html body .fav-sheet-x{min-height:0!important;min-width:0!important}
   .fav-sheet-bg{background:rgba(0,0,0,.45)}
   .fav-sheet-card{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:18px 18px 0 0;padding:18px 20px calc(18px + env(safe-area-inset-bottom))}
   .fav-check{padding:14px 2px;font-size:15px}
+}
+</style>
+<style id="fc-small-screen-fix">
+/* Small screens (phones, folding phones' cover screens, short windows): one scroll area, sized to the visible screen. */
+@media (max-width: 600px), (max-height: 640px) {
+  #feed-composer-panel #feed-post-text.fc-text { max-height: none; flex-shrink: 0; }   /* the body is a column: don't let it squeeze the post */
+  .fc-overlay { top: var(--fc-vvt, 0px); bottom: auto; height: var(--fc-vvh, 100dvh); padding: 0; align-items: stretch; }
+  .fc-panel { height: var(--fc-vvh, 100dvh) !important; max-height: var(--fc-vvh, 100dvh) !important; min-height: 0 !important; display: flex; flex-direction: column; }
+  .fc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .fc-foot { flex: 0 0 auto; position: static; }
+}
+/* Very short (a folding phone's cover screen with the keyboard up): options on one swipeable line. */
+@media (max-height: 520px) {
+  #feed-composer-panel .composer-chips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #feed-composer-panel .composer-chips::-webkit-scrollbar { display: none; }
+  #feed-composer-panel .composer-chips > * { flex: 0 0 auto; }
+  #feed-composer-panel .fc-foot { padding-top: 6px !important; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important; }
 }
 </style>
 </body>
