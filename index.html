@@ -25824,7 +25824,7 @@ async function sharePost(id) {
   openPostShare(row);
 }
 // ── The share sheet for a post: an image of the post (Post 4:5 or Story 9:16) plus its link, like "Share your TasteList".
-let postShareState = null, postShareFormat = 'post', postShareRevision = 0;
+let postShareState = null, postShareFormat = 'post', postShareRevision = 0;   // one shape (4:5): it also works as an Instagram Story
 const POST_SHARE_FORMATS = { post: { W: 1080, H: 1350, top: 72, bottom: 60, file: 'tastelist-post.png' }, story: { W: 1080, H: 1920, top: 210, bottom: 250, file: 'tastelist-post-story.png' } };
 function postShareAuthor(row) {
   const p = row.profiles || (viewedProfile?.id === row.user_id ? viewedProfile : null) || (currentUser?.id === row.user_id ? currentProfile : null) || {};
@@ -25873,11 +25873,13 @@ function postShareFitNote(ctx, text, width, maxLines) {
   if (!endsSentence) lines[lines.length - 1] = lines[lines.length - 1].replace(/[,;:—–-]+$/, '') + '…';
   return { lines, cut: true };
 }
-async function drawPostShareCard(row, format = postShareFormat) {
-  const F = POST_SHARE_FORMATS[format] || POST_SHARE_FORMATS.post, W = F.W, H = F.H, PAD = 80, INNER = W - PAD * 2;
+async function drawPostShareCard(row, format = postShareFormat, opts = {}) {
+  const F = POST_SHARE_FORMATS[format] || POST_SHARE_FORMATS.post, W = F.W, H = opts.H || F.H, PAD = 80, INNER = W - PAD * 2, MIN_NOTE = opts.minNote || 42;
   const ui = getComputedStyle(document.body).fontFamily || 'Arial, sans-serif', serif = `'Newsreader', ui-serif, Georgia, serif`;
   try { await Promise.all([document.fonts?.load?.('500 80px Newsreader'), document.fonts?.load?.('400 40px Newsreader'), document.fonts?.load?.('italic 400 36px Newsreader'), document.fonts?.ready]); } catch (_) {}
   const who = postShareAuthor(row), c0 = postShareContent(row);
+  // Her paragraphs, for the whole-review card.
+  const paras = String(row.note || '').replace(SPOILER_RE, '[spoiler]').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const [assets, logo, avatar] = await Promise.all([Promise.all(c0.items.map(i => i.art ? loadShareImage(i.art) : null)), loadShareImageDirect(TL_LOGO_SRC), who.avatar ? loadShareImage(who.avatar) : null]);
   const SC = 2, c = document.createElement('canvas'); c.width = W * SC; c.height = H * SC;
   const ctx = c.getContext('2d'); ctx.scale(SC, SC);
@@ -25900,7 +25902,7 @@ async function drawPostShareCard(row, format = postShareFormat) {
   // Footer (drawn first so the middle knows its space): one call to action, logo, tagline and address.
   const footTop = H - F.bottom - 140;
   ctx.fillStyle = 'rgba(244,239,230,.14)'; ctx.fillRect(PAD, footTop, INNER, 1.5);
-  ctx.fillStyle = CREAM; ctx.font = `500 38px ${serif}`; const cta = `Read ${who.name}’s full post`; ctx.fillText(cta, PAD, footTop + 72);
+  ctx.fillStyle = CREAM; ctx.font = `500 38px ${serif}`; const cta = opts.full ? `See more from ${who.name}` : `Read ${who.name}’s full post`; ctx.fillText(cta, PAD, footTop + 72);
   const cw = ctx.measureText(cta).width, ax = PAD + cw + 18, ay = footTop + 60; ctx.strokeStyle = LAV; ctx.lineWidth = 2.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 26, ay); ctx.moveTo(ax + 16, ay - 10); ctx.lineTo(ax + 26, ay); ctx.lineTo(ax + 16, ay + 10); ctx.stroke();
   ctx.font = `italic 400 28px ${serif}`; ctx.fillStyle = LAV; const tag = 'You are what you love'; ctx.fillText(tag, PAD, footTop + 118);
@@ -25928,6 +25930,11 @@ async function drawPostShareCard(row, format = postShareFormat) {
   // Her words at a given size, in the room left; the quote mark sits just above the first line.
   const layoutNote = (size, room) => {
     ctx.font = `400 ${size}px ${serif}`; const lh = Math.round(size * 1.4), qH = Math.round(size * 1.25);
+    if (opts.full && !opts.noParas && paras.length > 1) {   // keep her paragraphs, with a half-line between them
+      const lines = []; paras.forEach((pp, i) => { if (i) lines.push(''); lines.push(...postShareFitNote(ctx, pp, INNER, 999).lines); });
+      const h = qH + lines.reduce((t, l) => t + (l ? lh : lh * .5), 0);
+      return { size, lh, qH, fit: { lines, cut: h > room }, h };
+    }
     const max = Math.max(1, Math.floor((room - qH) / lh)); const fit = postShareFitNote(ctx, c0.note, INNER, max);
     return { size, lh, qH, fit, h: qH + fit.lines.length * lh };
   };
@@ -25937,11 +25944,11 @@ async function drawPostShareCard(row, format = postShareFormat) {
   outer: for (const a of artChoices) {
     const h = layoutHero(a); if (!hasNote) { if (h.h <= midH * .85 || a === artChoices[artChoices.length - 1]) { hero = h; break; } continue; }
     const room = midH - h.h - GAP;
-    for (let size = c0.textOnly ? 64 : 54; size >= 42; size -= 2) {
+    for (let size = c0.textOnly ? 64 : 54; size >= MIN_NOTE; size -= 2) {
       const nt = layoutNote(size, room);
       if (!nt.fit.cut && nt.h <= room) { hero = h; note = nt; break outer; }
     }
-    if (a === artChoices[artChoices.length - 1]) { hero = h; note = layoutNote(42, room); }   // long posts: stop at a natural point
+    if (a === artChoices[artChoices.length - 1]) { hero = h; note = layoutNote(MIN_NOTE, room); }   // long posts: stop at a natural point
   }
   // Center the whole composition between header and footer.
   const blockH = hero.h + (note ? GAP + note.h : 0);
@@ -25966,9 +25973,9 @@ async function drawPostShareCard(row, format = postShareFormat) {
     ctx.font = `500 ${qf}px ${serif}`; ctx.fillStyle = 'rgba(203,176,244,.45)'; ctx.fillText('“', PAD - 4, qTop + qf * .72);
     ctx.font = `400 ${note.size}px ${serif}`; ctx.fillStyle = CREAM;
     let ty = qTop + note.qH + note.size * .9;
-    note.fit.lines.forEach(l => { ctx.fillText(l, PAD, ty); ty += note.lh; });
+    note.fit.lines.forEach(l => { if (!l) { ty += note.lh * .5; return; } ctx.fillText(l, PAD, ty); ty += note.lh; });
   }
-  return { canvas: c, missing: c0.items.filter((it, i) => it.art && !assets[i]).length };
+  return { canvas: c, cut: !!note?.fit.cut, missing: c0.items.filter((it, i) => it.art && !assets[i]).length };
 }
 function postShareEnsureDialog() {
   let d = document.getElementById('post-share-dialog'); if (d) return d;
@@ -25977,11 +25984,9 @@ function postShareEnsureDialog() {
   d.addEventListener('cancel', e => { e.preventDefault(); closePostShare(); });
   d.addEventListener('click', e => { if (e.target === d) closePostShare(); });
   d.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px"><h2 id="post-share-title" tabindex="-1" autofocus style="outline:none;margin:0">Share this post</h2><button type="button" aria-label="Close sharing" onclick="closePostShare()" class="post-share-x">✕</button></div>
-  <div id="post-share-format" class="taste-share-format" role="group" aria-label="Image size"><button type="button" data-fmt="post" aria-pressed="true" onclick="setPostShareFormat('post')">Post <small>4:5</small></button><button type="button" data-fmt="story" aria-pressed="false" onclick="setPostShareFormat('story')">Story <small>9:16</small></button></div>
   <div id="post-share-preview"></div>
-  <div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="post-share-native" class="ob-button ob-primary" style="min-width:150px" onclick="nativePostShare()">Share image</button><button id="post-share-link" class="ob-button ob-secondary" style="min-width:150px" onclick="sharePostLinkOnly()">Share link</button></div>
-  <p id="post-share-hint" style="font-size:12.5px;color:var(--muted);line-height:1.5;text-align:center;margin:10px auto 0;max-width:380px">Share link sends just the link, which shows a preview of the post in most messaging apps.</p>
-  <div style="display:flex;gap:18px;justify-content:center;margin-top:10px"><button id="post-share-download" class="ob-text-link" onclick="downloadPostShareImage()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Save image</button><button id="post-share-copy" class="ob-text-link" onclick="copyPostShareLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div>
+  <div class="taste-share-actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:20px"><button id="post-share-native" class="ob-button ob-primary" style="min-width:200px" onclick="nativePostShare()">Share</button></div>
+ <div style="display:flex;gap:18px;justify-content:center;margin-top:10px"><button id="post-share-download" class="ob-text-link" onclick="downloadPostShareImage()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Save image</button><button id="post-share-copy" class="ob-text-link" onclick="copyPostShareLink()" style="font-size:13px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit">Copy link</button></div>
   <p id="post-share-status" role="status" style="font-size:13px;color:var(--muted);line-height:1.5;text-align:center;min-height:1.5em;margin:6px 0 0"></p>`;
   document.body.appendChild(d); return d;
 }
@@ -25991,27 +25996,17 @@ function openPostShare(row) {
   const c0 = postShareContent(row);
   const about = c0.shareTitle || '';
   postShareState = { row, url, file: null, text: c0.shareText ? c0.shareText(who.name) : about ? `${who.name}’s take on ${about}` : `${who.name}’s take on TasteList` };
-  document.querySelectorAll('#post-share-format button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fmt === postShareFormat ? 'true' : 'false'));
+  postShareFormat = 'post';
   document.getElementById('post-share-preview').innerHTML = postShareLoadingHtml();
   // Phones: Share image / Share link open the share sheet. Computers without one: save the image or copy the link.
   const hasNative = !!navigator.share;
   document.getElementById('post-share-native').hidden = !hasNative;
-  document.getElementById('post-share-link').hidden = !hasNative;
-  document.getElementById('post-share-hint').hidden = !hasNative;
   const dl = document.getElementById('post-share-download'); dl.disabled = true; dl.hidden = false;
   document.getElementById('post-share-status').textContent = '';
   if (!d.open) d.showModal();
   preparePostShareImage(++postShareRevision);
 }
 function closePostShare() { ++postShareRevision; postShareState = null; const d = document.getElementById('post-share-dialog'); if (d?.open) d.close(); }
-function setPostShareFormat(fmt) {
-  if (!POST_SHARE_FORMATS[fmt] || fmt === postShareFormat || !postShareState) return;
-  postShareFormat = fmt; postShareState.file = null;
-  document.querySelectorAll('#post-share-format button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fmt === fmt ? 'true' : 'false'));
-  document.getElementById('post-share-preview').innerHTML = postShareLoadingHtml();
-  document.getElementById('post-share-download').disabled = true;
-  preparePostShareImage(++postShareRevision);
-}
 async function preparePostShareImage(rev) {
   const st = postShareState; if (!st) return;
   try {
