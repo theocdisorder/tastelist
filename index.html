@@ -16982,9 +16982,8 @@ async function goToMyProfileView() {
     viewedProfile = { id: currentUser.id, username: currentProfile?.username, display_name: currentProfile?.display_name, avatar_url: currentProfile?.avatar_url, bio: currentProfile?.bio, taste_sentence: currentProfile?.taste_sentence, is_public: currentProfile?.is_public, section_labels: currentProfile?.section_labels };
     isOwnProfile = true;
     switchTab('profile');   // a profile opens on What's New / Next
-    await checkFollowStatus();
-    updateProfileHeaderAndBanner();
-    await loadViewedProfileData();
+    // Both at once (they don't depend on each other) instead of one after the other.
+    await Promise.all([checkFollowStatus().then(() => updateProfileHeaderAndBanner()), loadViewedProfileData()]);
   }
   setTopView('profile');
   renderProfileTab();
@@ -22067,20 +22066,15 @@ let feedFollowCount = 0;
 async function resolveFeedAudience() {
   if (!currentUser) return [];
   const ids = [currentUser.id];
-  try {
-    const { data, error } = await sb.from('follows')
-      .select('followed_id')
-      .eq('follower_id', currentUser.id)
-      .eq('status', 'accepted');
-    if(error)throw error;
-    (data || []).forEach(r => { if (!ids.includes(r.followed_id)) ids.push(r.followed_id); });
-  } catch (e) { console.error('Failed to resolve feed audience:', e); throw e; }
+  // Who you follow and which profiles are public, fetched together rather than one after the other.
+  const [follows, open] = await Promise.all([
+    sb.from('follows').select('followed_id').eq('follower_id', currentUser.id).eq('status', 'accepted'),
+    sb.from('profiles').select('id').eq('is_public', true).then(r => r, () => ({ data: [] }))]);
+  if (follows.error) { console.error('Failed to resolve feed audience:', follows.error); throw follows.error; }
+  (follows.data || []).forEach(r => { if (!ids.includes(r.followed_id)) ids.push(r.followed_id); });
   feedFollowCount = ids.length - 1;
   // Public profiles (featured ones included) show up in everyone's feed, followed or not.
-  try {
-    const { data: open } = await sb.from('profiles').select('id').eq('is_public', true);
-    (open || []).forEach(r => { if (!ids.includes(r.id)) ids.push(r.id); });
-  } catch (_) {}
+  (open.data || []).forEach(r => { if (!ids.includes(r.id)) ids.push(r.id); });
   return ids;
 }
 
@@ -24338,6 +24332,23 @@ function dsTile(it, meta, tip, ctx = 'all') {
   return `<li class="ed-card ds-card"${tip ? ` title="${esc(tip)}"` : ''}><button type="button" class="ed-cover${sq ? ' is-sq' : ''}" aria-label="${esc([it.title, edKindLabel(it.kind), it.creator, tip].filter(Boolean).join(', '))}" onclick="dsOpenItem('${esc(jsStr(id))}')">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ed-cover-fallback">${esc(it.title.replace(/:.*$/, ''))}</span></button>${plus}
     <div class="ed-card-text"><b>${esc(it.title.replace(/:.*$/, ''))}</b><span>${esc(meta)}</span></div></li>`;
 }
+// After the Feed first shows, quietly fetch what Discover needs, so opening it is instant.
+let tabsPrefetched = false;
+function prefetchOtherTabs() {
+  if (tabsPrefetched) return; tabsPrefetched = true;
+  const go = async () => {
+    try {
+      if (!(await dsFlagOn())) return;
+      await Promise.all([
+        edLoadYear().catch(() => []),
+        DS.trending ? null : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => { if (!DS.trending) DS.trending = r.data || []; }, () => {}),
+        currentUser && edState.mine === null ? edMyYearItems().then(m => { if (edState.mine === null) edState.mine = m; }, () => {}) : null,
+        currentUser && !edState.savedLoaded ? sb.from('friend_recs').select('title').eq('user_id', currentUser.id).then(({ data }) => { if (!edState.savedLoaded) { edState.saved = new Set((data || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } }, () => {}) : null,
+        currentUser ? favAllIndex().catch(() => {}) : null]);
+    } catch (_) {}
+  };
+  (window.requestIdleCallback || (f => setTimeout(f, 1200)))(() => go(), { timeout: 4000 });
+}
 function dsRefreshHero() { if (currentTopView === 'discover') renderDiscover(); }
 function dsOpenItem(id) { const it = DS.items.get(id); if (!it) return; track('discover_item_open', { kind: it.kind, title: it.title.slice(0, 80) }); edOpenItemObj(it); }
 function dsSection(id, title, inner, note, more) {
@@ -25099,6 +25110,7 @@ async function loadPublicFeed() {
   feedStatusGroups = []; feedStatusFloor = null;
   checkAndRenderOnboarding();
   await fetchFeedPage(true);
+  prefetchOtherTabs();   // whatever the Feed showed (posts or people to follow), warm up Discover
 }
 
 async function loadMoreFeed() {
@@ -25108,14 +25120,19 @@ async function loadMoreFeed() {
   await fetchFeedPage(false);
 }
 
+// Each fresh load gets a number; an older load that finishes late is ignored, so coming back to the Feed
+// mid-load can't leave it empty or stuck (it used to skip the new load while the old one was "busy").
+let feedLoadSeq = 0;
 async function fetchFeedPage(isFirstPage) {
   const el = document.getElementById('public-feed-items');
-  if (!el || publicFeedLoading) return;
+  if (!el || (!isFirstPage && publicFeedLoading)) return;
   if (!sb) { el.innerHTML = '<div style="padding:40px 0;text-align:center;color:var(--muted);font-size:13px;">Feed unavailable.</div>'; return; }
+  const seq = isFirstPage ? ++feedLoadSeq : feedLoadSeq, stale = () => seq !== feedLoadSeq;
   publicFeedLoading = true;
-  if (isFirstPage) el.innerHTML = '<div style="padding:40px 0;text-align:center;color:var(--muted);font-size:13px;">Loading feed…</div>';
+  // Coming back to the Feed: keep showing what was there while the fresh copy loads (it swaps in when ready).
+  if (isFirstPage && !el.dataset.loaded) el.innerHTML = '<div style="padding:40px 0;text-align:center;color:var(--muted);font-size:13px;">Loading feed…</div>';
   try {
-    if (feedAudienceIds === null) feedAudienceIds = await resolveFeedAudience();
+    if (feedAudienceIds === null) { const aud = await resolveFeedAudience(); if (stale()) return; feedAudienceIds = aud; }
     const followedIds=[...new Set([...feedAudienceIds,currentUser?.id].filter(Boolean))];
     document.getElementById('feed-heading').textContent="What's New";
     document.getElementById('feed-context').textContent='Updates from you, people you follow and public profiles';
@@ -25125,6 +25142,7 @@ async function fetchFeedPage(isFirstPage) {
       .range(feedOffset, feedOffset + FEED_PAGE_SIZE - 1);
     query = query.in('user_id', followedIds);
     const { data, error } = await query;
+    if (stale()) return;
     if (error || !data) throw error || new Error('No data');
     const pageRows=data.filter(row=>row.profiles?.username && followedIds.includes(row.user_id));
     if(isFirstPage&&!pageRows.length&&feedFollowCount===0){feedMode='suggestions';feedHasMore=false;await showPeopleToFollow();return;}
@@ -25133,14 +25151,18 @@ async function fetchFeedPage(isFirstPage) {
     feedOffset += data.length;
     feedRows = feedRows.concat(pageRows);
     await loadFeedStatuses(followedIds, null, pageRows.length ? pageRows[pageRows.length - 1].created_at : null, isFirstPage, !feedHasMore);
+    if (stale()) return;
     renderPublicFeed(feedRows, feedMode, feedHasMore);
+    el.dataset.loaded = '1';
     resolvePublicFeedArt(pageRows);
+    if (isFirstPage) prefetchOtherTabs();
     initFeedEngagement(pageRows);
   } catch (e) {
+    if (stale()) return;
     console.error('Failed to load feed:', e);
     if (isFirstPage) el.innerHTML = '<div style="padding:40px 0;text-align:center;color:var(--muted);font-size:13px;">Couldn\'t load the feed right now.</div>';
   } finally {
-    publicFeedLoading = false;
+    if (!stale()) publicFeedLoading = false;
   }
 }
 
