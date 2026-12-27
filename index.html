@@ -4907,6 +4907,24 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 #view-onboarding-container .ob-cat-view .ob-footer #ob-selection-count{white-space:nowrap;}
 #view-onboarding-container .ob-cat-view .ob-footer:has(#ob-footer-feedback:not([hidden])){flex-wrap:wrap;}
 </style>
+<style id="ob-review-view">
+/* Final review: the collected artwork is the focal point; header and footer stay out of its way. */
+#view-onboarding-container .ob-review-view .ob-content{padding-top:16px!important;padding-bottom:16px!important;}
+.ob-review-view .ob-heading{margin:0 0 16px!important;}
+.ob-review-view .ob-heading h1{margin:0 0 6px!important;}
+.ob-review-view .ob-heading p{margin:0;}
+.ob-review-view .ob-review-count{margin:12px 0 0!important;font-size:12px!important;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#cbb0f4!important;}
+#view-onboarding-container .ob-review-view .ob-review-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:16px 12px;align-items:end;margin:0;}
+#view-onboarding-container .ob-review-view .ob-content{flex:0 0 auto!important;}   /* a short collection: the footer follows it, no empty gap */
+@media(min-width:701px){#view-onboarding-container .ob-review-view .ob-review-grid{grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:20px 16px;}}
+.ob-review-view .ob-review-grid .ob-art{border-radius:8px;box-shadow:0 10px 24px rgba(0,0,0,.35);}
+.ob-review-view .ob-review-grid .ob-art img{object-fit:cover;}
+.ob-review-view .ob-review-grid .ob-art.ob-podcast-art img{object-fit:cover!important;}
+.ob-review-view .ob-review-grid .ob-pick-card strong{margin:8px 0 0;font-size:12.5px;line-height:1.3;height:2.6em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}   /* two lines reserved so covers line up */
+#view-onboarding-container .ob-review-view .ob-footer{gap:12px!important;padding-top:10px!important;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;margin-top:8px!important;flex-wrap:nowrap;background:#0e0e10!important;backdrop-filter:none!important;}
+#view-onboarding-container .ob-review-view .ob-footer .ob-primary{flex:1 1 auto;white-space:nowrap;min-height:46px;}
+#view-onboarding-container .ob-review-view .ob-footer .ob-text-link{flex:0 0 auto;white-space:nowrap;}
+</style>
 </head>
 <body>
 <div id="list-route-loader" role="status" aria-live="polite"><span class="list-route-spinner" aria-hidden="true"></span><span>Opening list…</span></div>
@@ -13643,8 +13661,9 @@ function renderOnboardingJourney() {
   footer=picks.length?`<button class="ob-button ob-primary" onclick="obGoReview()">See my favorites →</button>${obLeaveLink(picks)}`:obLeaveLink(picks);
   obLogEvent('start');
  }else if(review){
-  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'Your taste profile is taking shape.':'Make yourself at home.'}</h1><p>${picks.length?'Here’s the beginning of your cultural fingerprint. You can keep adding favorites whenever something comes to mind.':'You can add favorites whenever something comes to mind.'}</p></div><div class="ob-pick-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
-  footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my profile →</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
+  // The artwork is the payoff: a quiet header, the count, then the collection.
+  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'A few of your favorite things.':'Make yourself at home.'}</h1><p>You can always come back and add more.</p>${picks.length?`<p class="ob-review-count">${picks.length} ${picks.length===1?'favorite':'favorites'} added</p>`:''}</div><div class="ob-pick-grid ob-review-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p,['artist','author','comedian'].includes(p.kind)?' ob-podcast-art':'')}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
+  footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my TasteList</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
  }else{
   const deck=st.mode==='deck';
   // Search first; "Help me remember" (the swipe deck) is a card below the search field.
@@ -13652,7 +13671,7 @@ function renderOnboardingJourney() {
   body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label>${obRememberCardHtml(cat)}<div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
   footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>`;
  }
- el.innerHTML=`<section class="ob-frame${!choose&&!review?' ob-cat-view':''}" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!picks.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
+ el.innerHTML=`<section class="ob-frame${!choose&&!review?' ob-cat-view':''}${review?' ob-review-view':''}" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!picks.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
  if(!choose&&!review){if(st.mode==='deck')loadObDeck();else{loadOnboardingStarters();renderOnboardingSearchResults();}updateOnboardingFooter(st);}
 }
 
