@@ -24805,16 +24805,35 @@ async function loadDiscover() {
     edLoadYear().catch(() => []),
     DS.trending ? DS.trending : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => r.data || []).catch(() => []),
     currentUser && edState.mine === null ? edMyYearItems().catch(() => null) : Promise.resolve(edState.mine),
-    DS.alltime ? DS.alltime : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 10 }).then(r => r.data || []).catch(() => [])]);
+    DS.alltime ? DS.alltime : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 12 }).then(r => r.data || []).catch(() => [])]);
   DS.trending = trending; DS.alltime = alltime; edState.mine = mine ?? edState.mine;
   if (currentUser && !favAll) favAllIndex().then(() => { if (currentTopView === 'discover') renderDiscover(); }).catch(() => {});
   if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(edRecKey)); edState.savedLoaded = true; } catch (_) {} }
   el.dataset.ready = '1'; renderDiscover();
   dsFillTrendingArt();
+  dsRefreshCommunity();
   for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (currentTopView === 'discover') renderDiscover(); });
 }
+// Trending and All-Time are worked out live in the database; the page shows what it has at once, then
+// asks again (at most once a minute) so new favorites and posts show up without a reload.
+let dsCommunityAt = 0;
+async function dsRefreshCommunity() {
+  if (!sb || Date.now() - dsCommunityAt < 60000) return;
+  dsCommunityAt = Date.now();
+  const keep = (old, fresh) => { const art = new Map((old || []).map(r => [r.kind + '|' + r.title, r.art_url])); return fresh.map(r => ({ ...r, art_url: r.art_url || art.get(r.kind + '|' + r.title) || '' })); };
+  try {
+    const [t, a] = await Promise.all([
+      sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => r.error ? null : r.data || []),
+      sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 12 }).then(r => r.error ? null : r.data || [])]);
+    const sig = rows => JSON.stringify((rows || []).map(r => [r.kind, r.title, r.people]));
+    const changed = (t && sig(t) !== sig(DS.trending)) || (a && sig(a) !== sig(DS.alltime));
+    if (t) DS.trending = keep(DS.trending, t);
+    if (a) DS.alltime = keep(DS.alltime, a);
+    if (changed && currentTopView === 'discover') { renderDiscover(); dsFillTrendingArt(); }
+  } catch (_) {}
+}
 async function dsFillTrendingArt() {
-  const need = [...(DS.trending || []).slice(0, 24), ...(DS.alltime || []).slice(0, 10)].filter(r => !r.art_url && !r._artTried);
+  const need = [...(DS.trending || []).slice(0, 24), ...(DS.alltime || []).slice(0, 12)].filter(r => !r.art_url && !r._artTried);
   need.forEach(r => { r._artTried = true; }); if (!need.length) return;
   await Promise.all(need.map(async r => {
     try {
@@ -24844,7 +24863,7 @@ function prefetchOtherTabs() {
       await Promise.all([
         edLoadYear().catch(() => []),
         DS.trending ? null : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => { if (!DS.trending) DS.trending = r.data || []; }, () => {}),
-        DS.alltime ? null : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 10 }).then(r => { if (!DS.alltime) DS.alltime = r.data || []; }, () => {}),
+        DS.alltime ? null : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 12 }).then(r => { if (!DS.alltime) DS.alltime = r.data || []; }, () => {}),
         currentUser && edState.mine === null ? edMyYearItems().then(m => { if (edState.mine === null) edState.mine = m; }, () => {}) : null,
         currentUser && !edState.savedLoaded ? sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id).then(({ data }) => { if (!edState.savedLoaded) { edState.saved = new Set((data || []).map(edRecKey)); edState.savedLoaded = true; } }, () => {}) : null,
         currentUser ? favAllIndex().catch(() => {}) : null]);
