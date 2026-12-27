@@ -13664,7 +13664,7 @@ async function onboardingAutocompleteProvider(kind,q){
     },()=>deezerAlbums(q));
     if(kind==='book') {
       data=await onboardingSearchJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=16&fields=key,title,author_name,cover_i,first_publish_year`);
-      return dedupeCatalog((data.docs||[]).map(r=>({kind,id:r.key,title:r.title,author:r.author_name?.[0]||'',label:'Book',year:String(r.first_publish_year||''),art:preferredBookCover(r.title,r.author_name?.[0]||'')||(r.cover_i?`https://covers.openlibrary.org/b/id/${r.cover_i}-L.jpg?default=false`:'')}))).slice(0,10);
+      return withBookSeries(q, dedupeCatalog((data.docs||[]).map(r=>({kind,id:r.key,title:r.title,author:r.author_name?.[0]||'',label:'Book',year:String(r.first_publish_year||''),art:preferredBookCover(r.title,r.author_name?.[0]||'')||(r.cover_i?`https://covers.openlibrary.org/b/id/${r.cover_i}-L.jpg?default=false`:'')}))).slice(0,10));
     }
     const response=await tmdbFetch(`/search/${kind}?query=${encodeURIComponent(q)}&page=1`);
     if(!response.ok)throw new Error('Screen search unavailable');data=await response.json();
@@ -13677,6 +13677,28 @@ async function onboardingAutocompleteProvider(kind,q){
  if(onboardingAutocompleteCache.size>=80)onboardingAutocompleteCache.delete(onboardingAutocompleteCache.keys().next().value);
  if(items.length)onboardingAutocompleteCache.set(key,items);return items.map(x=>({...x}));
  }finally{clearTimeout(timer);}
+}
+// Book series ("Harry Potter series"): offered at the top of book search, so a whole series can be added in one go.
+let bookSeriesList = null;
+async function loadBookSeries() {
+  if (bookSeriesList) return bookSeriesList;
+  try { const { data } = await sb.from('book_series').select('slug,name,author,books,match,author_re,author_required'); bookSeriesList = (data || []).map(x => { try { return { ...x, re: new RegExp(x.match, 'i'), are: new RegExp(x.author_re, 'i') }; } catch (_) { return null; } }).filter(Boolean); }
+  catch (_) { bookSeriesList = []; }
+  return bookSeriesList;
+}
+function bookSeriesOf(title, author) {
+  const t = String(title || '').trim().toLowerCase(), a = String(author || '').trim().toLowerCase();
+  return (bookSeriesList || []).filter(x => x.re.test(t) && (x.are.test(a) || (!x.author_required && !a))).sort((p, q) => q.match.length - p.match.length)[0] || null;
+}
+async function withBookSeries(q, rows) {
+  const list = await loadBookSeries(); if (!list.length) return rows;
+  const qn = catalogNorm(q), hits = new Map();
+  // A series shows up when one of its books is in the results, or when you type its name.
+  // A series you typed by name comes first; then any series one of the results belongs to.
+  list.forEach(x => { const n = catalogNorm(x.name.replace(/^(the|a)\s+/i, '').replace(/\s+(series|trilogy|duology|saga)$/i, '')); if (qn.length >= 3 && (n.startsWith(qn) || qn.startsWith(n))) hits.set(x.slug, { x, art: '' }); });
+  rows.forEach(r => { const x = bookSeriesOf(r.title, r.author); if (!x) return; const h = hits.get(x.slug); if (!h) hits.set(x.slug, { x, art: r.art }); else if (!h.art) h.art = r.art; });
+  const series = [...hits.values()].slice(0, 2).map(({ x, art }) => ({ kind: 'book', id: 'series:' + x.slug, title: x.name, author: x.author, label: x.books ? `Book series · ${x.books} books` : 'Book series', year: '', art: art || '', series: x.slug }));
+  return [...series, ...rows];
 }
 async function runOnboardingSearch() {
  const state=onboardingVisualState(),request=++state.request,userId=currentUser?.id,q=state.query.trim();
@@ -24302,11 +24324,12 @@ async function loadDiscover() {
   if (!(await dsFlagOn())) { el.innerHTML = '<div class="ds-wrap"><p class="ed-note">Discover isn’t available yet.</p></div>'; return; }
   if (!el.dataset.ready) el.innerHTML = '<div class="ds-wrap"><h1 id="ds-title" class="ds-title">Discover</h1><p class="ed-note">Loading…</p></div>';
   track('discover_view', { signed_in: !!currentUser });
-  const [cols, trending, mine] = await Promise.all([
+  const [cols, trending, mine, alltime] = await Promise.all([
     edLoadYear().catch(() => []),
     DS.trending ? DS.trending : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => r.data || []).catch(() => []),
-    currentUser && edState.mine === null ? edMyYearItems().catch(() => null) : Promise.resolve(edState.mine)]);
-  DS.trending = trending; edState.mine = mine ?? edState.mine;
+    currentUser && edState.mine === null ? edMyYearItems().catch(() => null) : Promise.resolve(edState.mine),
+    DS.alltime ? DS.alltime : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 40 }).then(r => r.data || []).catch(() => [])]);
+  DS.trending = trending; DS.alltime = alltime; edState.mine = mine ?? edState.mine;
   if (currentUser && !favAll) favAllIndex().then(() => { if (currentTopView === 'discover') renderDiscover(); }).catch(() => {});
   if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
   el.dataset.ready = '1'; renderDiscover();
@@ -24314,7 +24337,8 @@ async function loadDiscover() {
   for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (currentTopView === 'discover') renderDiscover(); });
 }
 async function dsFillTrendingArt() {
-  const need = (DS.trending || []).filter(r => !r.art_url).slice(0, 24); if (!need.length) return;
+  const need = [...(DS.trending || []).slice(0, 24), ...(DS.alltime || []).slice(0, 40)].filter(r => !r.art_url && !r._artTried);
+  need.forEach(r => { r._artTried = true; }); if (!need.length) return;
   await Promise.all(need.map(async r => {
     try {
       if (r.tmdb_id && ['movie', 'tv'].includes(r.kind)) { const x = await tmdbFetch(`/${r.kind}/${r.tmdb_id}`); if (x.ok) { const j = await x.json(); if (j.poster_path) r.art_url = TMDB_IMG + j.poster_path; } }
@@ -24342,6 +24366,7 @@ function prefetchOtherTabs() {
       await Promise.all([
         edLoadYear().catch(() => []),
         DS.trending ? null : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => { if (!DS.trending) DS.trending = r.data || []; }, () => {}),
+        DS.alltime ? null : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 40 }).then(r => { if (!DS.alltime) DS.alltime = r.data || []; }, () => {}),
         currentUser && edState.mine === null ? edMyYearItems().then(m => { if (edState.mine === null) edState.mine = m; }, () => {}) : null,
         currentUser && !edState.savedLoaded ? sb.from('friend_recs').select('title').eq('user_id', currentUser.id).then(({ data }) => { if (!edState.savedLoaded) { edState.saved = new Set((data || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } }, () => {}) : null,
         currentUser ? favAllIndex().catch(() => {}) : null]);
@@ -24399,6 +24424,11 @@ function renderDiscover() {
     .filter(it => f === 'all' || dsKindToFilter(it.kind) === f);
   const trendShown = DS.more.trending ? trend : trend.slice(0, DS_ROW());
   const trendHtml = trend.length ? `<ul class="ds-row${DS.more.trending ? ' is-open' : ''}" role="list">${trendShown.map(it => dsTile(it, edKindLabel(it.kind))).join('')}</ul>` : '';
+  // 3b. TasteList's All-Time Favorites: on the most people's all-time favorites, across every public profile
+  const allt = (DS.alltime || []).map((r, i) => ({ id: 'at' + i, kind: r.kind, title: r.title, creator: r.sub || '', art: r.art_url || '', tmdbId: r.tmdb_id || null }))
+    .filter(it => f === 'all' || dsKindToFilter(it.kind) === f);
+  const alltShown = DS.more.alltime ? allt : allt.slice(0, DS_ROW());
+  const alltHtml = allt.length ? `<ul class="ds-row${DS.more.alltime ? ' is-open' : ''}" role="list">${alltShown.map(it => dsTile(it, [edKindLabel(it.kind), ['book', 'album', 'song'].includes(it.kind) ? it.creator : ''].filter(Boolean).join(' · '))).join('')}</ul>` : '';
   // 4. The Critics Agree: on 2+ editorial lists
   const seen = [];
   for (const c of cols) for (const it of c.items) {
@@ -24416,6 +24446,7 @@ function renderDiscover() {
   const body = (featHtml ? `<section class="ds-sec ds-sec-feature" aria-label="Featured">${featHtml}</section>` : '')
     + dsSection('best', `Best of ${YR_YEAR}`, bestHtml, '', best.length > 6 ? dsMore('best', best.length, 6) : '')
     + dsSection('trending', 'Trending on TasteList', trendHtml, 'Popular in the last 30 days', dsMore('trending', trend.length, DS_ROW()))
+    + dsSection('alltime', 'TasteList All-Time Favorites', alltHtml, 'The most-loved picks across everyone’s profiles', dsMore('alltime', allt.length, DS_ROW()))
     + dsSection('agree', 'Across the lists', agreeHtml, 'Favorites from multiple year-end collections', dsMore('agree', agree.length, DS_ROW()))
     + dsSection('curated', 'Curated Collections', curatedHtml, '', curated.length > 6 ? dsMore('curated', curated.length, 6) : '');
   el.innerHTML = `<div class="ds-wrap"><h1 id="ds-title" class="ds-title">Discover</h1>${filters}${body || '<p class="ed-note">Nothing here for this category yet.</p>'}</div>`;
