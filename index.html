@@ -4874,6 +4874,12 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
  .profile-welcome-copy .ed-primary{display:block;width:100%;max-width:420px;margin:0 auto;min-height:50px;font-size:16px;}
 }
 </style>
+<style id="ob-step2">
+/* Category cards navigate; a saved count replaces the old selection circle. */
+.ob-cat .ob-cat-check{display:none!important}
+.ob-cat-count{position:absolute;top:12px;right:12px;z-index:5;font-style:normal;font-size:11.5px;font-weight:600;line-height:1;color:#e4d6fb;background:#2a2240e6;border:1px solid #cbb0f455;border-radius:999px;padding:5px 9px;letter-spacing:.01em}
+.ob-more-ideas{display:block;margin:14px auto 4px}
+</style>
 </head>
 <body>
 <div id="list-route-loader" role="status" aria-live="polite"><span class="list-route-spinner" aria-hidden="true"></span><span>Opening list…</span></div>
@@ -12959,6 +12965,11 @@ function chooseOnboardingStarter(candidates,seed) {
  return identities.size===1?[...identities.values()][0]:null;
 }
 async function resolveOnboardingStarter(seed) {
+ if(seed[4]?.series){
+  const s=seed[4];let art='';
+  try{const cover=await resolveOnboardingStarter(s.cover);art=cover?onboardingArt(cover):'';}catch(_){}
+  return {kind:'book',id:'series:'+s.series,title:seed[1],author:seed[3]||'',year:'',label:`Book series · ${s.books} books`,series:s.series,art};
+ }
  const [kind,title,year,creator]=seed;let candidates=[];
  if(kind==='movie'||kind==='tv') {
   const screenKind=kind==='tv'?'tv':'movie';
@@ -12997,7 +13008,29 @@ async function resolveOnboardingStarter(seed) {
  return item;
 }
 // Inside a category, suggestions come from that category (its tile covers first, then matching starters).
+// Curated suggestions for a category: `first` shows straight away, `more` behind "More ideas".
+// A series seed ({series}) is the whole series as one favorite; `cover` is the book whose cover represents it.
+const OB_CAT_SUGGESTIONS = {
+ book: {
+  first: [
+   ['book','Harry Potter',null,'J.K. Rowling',{series:'harry-potter',books:7,cover:['book',"Harry Potter and the Sorcerer's Stone",1997,'J.K. Rowling']}],
+   ['book','The Lord of the Rings',null,'J.R.R. Tolkien',{series:'lord-of-the-rings',books:3,cover:['book','The Fellowship of the Ring',1954,'J.R.R. Tolkien']}],
+   ['book','Pride and Prejudice',1813,'Jane Austen'],['book','The Kite Runner',2003,'Khaled Hosseini'],
+   ['book','The Hunger Games',2008,'Suzanne Collins'],['book','The Alchemist',1988,'Paulo Coelho']
+  ],
+  more: [
+   ['book','The Hobbit',1937,'J.R.R. Tolkien'],['book','Jane Eyre',1847,'Charlotte Brontë'],['book','The Great Gatsby',1925,'F. Scott Fitzgerald'],
+   ['book','To Kill a Mockingbird',1960,'Harper Lee'],['book','A Thousand Splendid Suns',2007,'Khaled Hosseini'],['book','Tomorrow, and Tomorrow, and Tomorrow',2022,'Gabrielle Zevin'],
+   ['book','The Book Thief',2005,'Markus Zusak'],['book','The Notebook',1996,'Nicholas Sparks'],['book','Normal People',2018,'Sally Rooney'],
+   ["book","The Time Traveler's Wife",2003,'Audrey Niffenegger'],['book','The Seven Husbands of Evelyn Hugo',2017,'Taylor Jenkins Reid'],['book','The Little Prince',1943,'Antoine de Saint-Exupéry'],
+   ['book','Life of Pi',2001,'Yann Martel'],["book","The Hitchhiker's Guide to the Galaxy",1979,'Douglas Adams'],['book','The Midnight Library',2020,'Matt Haig'],
+   ['book','The Song of Achilles',2011,'Madeline Miller'],['book','The Secret History',1992,'Donna Tartt'],['book','A Court of Thorns and Roses',2015,'Sarah J. Maas']
+  ]
+ }
+};
 function obCategorySeeds(cat){
+ const curated=OB_CAT_SUGGESTIONS[cat.id];
+ if(curated)return [...curated.first,...curated.more];
  const seen=new Set(),out=[];
  for(const s of [...(OB_CAT_COVERS[cat.id]||[]).map(e=>e.seed||e),...ONBOARDING_STARTERS.flat().filter(seed=>obKindMatches(seed[0],cat.filter))]){
   const k=(s[0]+'|'+s[1]).toLowerCase();if(seen.has(k))continue;seen.add(k);out.push(s);if(out.length>=9)break;
@@ -13010,7 +13043,7 @@ function loadOnboardingStarters(force=false) {
  if(!force&&onboardingStarterView.key===key&&onboardingStarterView.user===user){renderOnboardingStarters();return;}
  const token=onboardingStarterView.token+1;
  const seeds=cat&&!state.choosing?obCategorySeeds(cat):ONBOARDING_STARTERS[index];
- onboardingStarterView={key,user,token,loading:true,rows:seeds.map(seed=>({seed,item:null,done:false}))};
+ onboardingStarterView={key,user,token,loading:true,firstCount:cat&&!state.choosing?(OB_CAT_SUGGESTIONS[cat.id]?.first.length||0):0,rows:seeds.map(seed=>({seed,item:null,done:false}))};
  renderOnboardingStarters();
  let next=0;const rows=onboardingStarterView.rows;
  async function worker(){while(next<rows.length){const row=rows[next++],cacheKey=JSON.stringify(row.seed);
@@ -13029,14 +13062,20 @@ function loadOnboardingStarters(force=false) {
 function renderOnboardingStarters() {
  const el=document.getElementById('ob-starters');if(!el)return;
  const state=onboardingVisualState();el.hidden=!!state.query.trim();if(el.hidden)return;
- const rows=onboardingStarterView.rows.map((r,i)=>({...r,index:i})).filter(r=>obKindMatches(r.seed[0],state.filter));
+ const allRows=onboardingStarterView.rows.map((r,i)=>({...r,index:i})).filter(r=>obKindMatches(r.seed[0],state.filter));
+ const firstCount=onboardingStarterView.firstCount||0, showAll=!firstCount||state.moreIdeas?.[onboardingStarterView.key];
+ const rows=showAll?allRows:allRows.slice(0,firstCount);
  const f=state.filter||'all', starterChips=`<div class="ob-type-filters" role="group" aria-label="Filter suggestions by type">${['all','artist','album','movie','tv','book','podcast'].map(k=>`<button type="button" data-ob-filter="${k}" aria-pressed="${k===f}" onclick="filterOnboardingSearch('${k}')">${OB_FILTER_LABELS[k]}</button>`).join('')}</div>`;
  const ready=profileFavoritesLoaded&&isOwnProfile&&viewedProfile?.id===currentUser?.id;
  el.innerHTML=`${f!=='all'&&!(obCategory(state)&&!state.choosing)?starterChips:''}<p class="ob-starter-heading">A few ideas to get you started.</p><div class="ob-results-grid ob-starter-grid">${rows.map(row=>{
  const p=row.item||{title:row.seed[1],kind:row.seed[0],label:({movie:'Movie',tv:'TV show',book:'Book',artist:'Artist',album:'Album',podcast:'Podcast'})[row.seed[0]]||row.seed[0],year:row.seed[2]||'',author:row.seed[3]||''};
- const selected=row.item&&state.pending.some(x=>onboardingSelectionKey(x)===onboardingSelectionKey(p));
+ const selected=row.item&&(state.pending.some(x=>onboardingSelectionKey(x)===onboardingSelectionKey(p))||obIsSaved(p));
  return `<button type="button" class="ob-result ${selected?'selected':''}" aria-pressed="${!!selected}" onclick="selectOnboardingStarter(${row.index})" ${!ready||state.saving||!row.done?'disabled':''}>${onboardingArtwork(p)}<strong>${esc(p.title)}</strong><small>${esc([p.label,p.author||p.artist,p.year].filter(Boolean).join(' · '))}</small>${row.item?`<span class="ob-selected-mark">${selected?'✓':'+'}</span>`:row.done?`<span class="ob-selected-mark" aria-hidden="true">${row.retrying?'…':'+'}</span>`:'<small>Loading…</small>'}</button>`;
  }).join('')}</div>${!rows.length?`<p>No ${f==='all'?'':esc((OB_FILTER_LABELS[f]||'').toLowerCase())+' '}suggestions for this question. Search above to find your own, or <button type="button" class="ob-type-note-link" onclick="filterOnboardingSearch('all')">show all suggestions</button>.</p>`:''}${!onboardingStarterView.loading&&rows.some(r=>!r.item)?'<button type="button" class="ob-button" onclick="loadOnboardingStarters(true)">Retry suggestions</button>':''}`;
+ if(!showAll&&allRows.length>rows.length)el.insertAdjacentHTML('beforeend',`<button type="button" class="ob-button ob-more-ideas" onclick="obShowMoreIdeas()">More ideas</button>`);
+}
+function obShowMoreIdeas(){
+ const st=onboardingVisualState();st.moreIdeas={...(st.moreIdeas||{}),[onboardingStarterView.key]:true};renderOnboardingStarters();
 }
 async function selectOnboardingStarter(index) {
  const state=onboardingVisualState(),row=onboardingStarterView.rows[index];
@@ -13055,6 +13094,7 @@ async function selectOnboardingStarter(index) {
   renderOnboardingStarters();state.filter=row.seed[0];suggestOnboardingSearch(row.seed[1]);return;
  }
  const item=row.item,key=onboardingSelectionKey(item),found=state.pending.findIndex(p=>onboardingSelectionKey(p)===key);
+ if(found<0&&obIsSaved(item)){await obRemoveSaved(item);return;}
  if(found>=0)state.pending.splice(found,1);else state.pending.push({...item});
  renderOnboardingSearchResults();
 }
@@ -13424,16 +13464,21 @@ let obCatArtStarted = false;
 const obCatDone = {};   // cat → how many covers it ended up with
 (function(){ try { const saved = JSON.parse(localStorage.getItem(OB_CAT_ART_KEY) || 'null');
   if (saved && Date.now() - saved.t < 14 * 864e5) Object.entries(saved.art || {}).forEach(([cat, urls]) => urls.forEach((u, n) => obCatArt.set(cat + '|' + OB_CAT_SLOT_ORDER[n], u))); } catch (_) {} })();
-function obCatTile(c, on, i){
+// How many favorites of a category are saved (for the "3 favorites added" note on its tile).
+function obCatCount(id){
+ const tab={music:'music',tv:'tv',movie:'movies',book:'books',podcast:'podcasts'}[id];
+ try{return profileTasteFavorites().find(g=>g.tab===tab)?.items.length||0;}catch(_){return 0;}
+}
+function obCatTile(c, count, i){
  const look=OB_CAT_LOOK[c.id]||{sub:''};
  const square=c.id==='music'||c.id==='podcast';
  const done=obCatDone[c.id];
  const covers=[0,1,2].map(n=>{const url=obCatArt.get(c.id+'|'+n);
   return `<i class="ob-cat-cover${!url&&done!==undefined?(done?' is-empty':' is-blank'):''}" data-cat="${c.id}" data-n="${n}">${url?`<img src="${esc(url)}" alt="" onerror="this.parentNode.classList.add('is-empty');this.remove()">`:''}</i>`;}).join('');
- return `<button type="button" class="ob-cat ob-cat-${c.id}${square?' is-square':''}${done!==undefined&&done<3?' covers-'+done:''}" style="--i:${i}" aria-pressed="${on}" onclick="obToggleCategory('${c.id}')">`
+ const note=count?`${count} favorite${count===1?'':'s'} added`:'';
+ return `<button type="button" class="ob-cat ob-cat-${c.id}${square?' is-square':''}${done!==undefined&&done<3?' covers-'+done:''}" style="--i:${i}" aria-label="${esc(c.label)}: ${esc(look.sub)}${note?', '+note:''}" onclick="obToggleCategory('${c.id}')">`
   +`<span class="ob-cat-fan" aria-hidden="true">${covers}</span>`
-  +`<span class="ob-cat-text"><strong>${c.label}</strong><small>${look.sub}</small></span>`
-  +`<span class="ob-cat-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>`;
+  +`<span class="ob-cat-text"><strong>${c.label}</strong><small>${look.sub}</small></span>${note?`<em class="ob-cat-count" aria-hidden="true">${note}</em>`:''}</button>`;
 }
 // Fetch covers once per visit: try each category's candidates in turn, keep the first three images that
 // really load, and drop them into the tiles without redrawing. Apple's catalog throttles bursts, so its
@@ -13536,7 +13581,7 @@ function renderOnboardingJourney() {
  if(el.dataset.signature===sig)return;el.dataset.signature=sig;
  let body='',footer='';
  if(choose){
-  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>${st.doneCats?.length?'Pick another, or see your favorites.':'Tap one to start. You can add the others after.'}</p></div><div class="ob-category-options" role="group" aria-label="Choose a category">${OB_CATEGORIES.map((c,i)=>obCatTile(c,!!st.doneCats?.includes(c.id),i)).join('')}</div>`;
+  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>${picks.length?'Pick another, or see your favorites.':'Tap one to start. You can add the others after.'}</p></div><div class="ob-category-options" role="group" aria-label="Choose a category">${OB_CATEGORIES.map((c,i)=>obCatTile(c,obCatCount(c.id),i)).join('')}</div>`;
   const nCat=st.categories?.length||0;setTimeout(obLoadCatArt,0);
   footer=picks.length?`<button class="ob-button ob-primary" onclick="obGoReview()">See my favorites →</button>${obLeaveLink(picks)}`:obLeaveLink(picks);
   obLogEvent('start');
@@ -13549,7 +13594,7 @@ function renderOnboardingJourney() {
   body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
   footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>${obLeaveLink(picks)}`;
  }
- el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!st.doneCats?.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
+ el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!picks.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
  if(!choose&&!review){if(st.mode==='deck')loadObDeck();else{loadOnboardingStarters();renderOnboardingSearchResults();}updateOnboardingFooter(st);}
 }
 
@@ -13861,7 +13906,7 @@ function renderOnboardingSearchResults() {
   const qNow=state.query.trim(), parsedNow=parseOnboardingQuery(qNow), f=state.filter||'all';
   const chips=!obCategory(state)&&qNow.length>=2?`<div class="ob-type-filters" role="group" aria-label="Filter by type">${['all',...['artist','album','movie','tv','book','podcast']].map(k=>`<button type="button" data-ob-filter="${k}" aria-pressed="${k===f}" onclick="filterOnboardingSearch('${k}')">${OB_FILTER_LABELS[k]}</button>`).join('')}</div>`
     +(state.autoFilter&&parsedNow.kind?`<p class="ob-type-note">Showing ${esc(parsedNow.kind==='tv'?'TV shows':parsedNow.kind==='screen'?'movies and TV':OB_FILTER_LABELS[parsedNow.kind].toLowerCase())} for “${esc(parsedNow.q)}” · <button type="button" class="ob-type-note-link" onclick="filterOnboardingSearch('all')">Search everything instead</button></p>`:''):'';
-  el.innerHTML=chips+(state.loading&&!state.results.length?'<p class="ob-search-status">Finding matches…</p>':state.results.length?`<div class="ob-results-grid">${state.results.map((item,i)=>!obKindMatches(item.kind,state.filter)?'':`<button type="button" class="ob-result ${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))?'selected':''}" aria-pressed="${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))}" data-key="${esc(onboardingSelectionKey(item))}" onclick="selectOnboardingResultByKey(this.dataset.key)" ${state.saving?'disabled':''}>${onboardingArtwork(item)}<strong>${esc(item.title)}</strong><small>${esc(item.label)}${item.year?' · '+esc(item.year):''}${item.artist&&item.kind==='album'?' · '+esc(item.artist):item.author?' · '+esc(item.author):''}</small>${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))?'<span class="ob-selected-mark" aria-hidden="true">✓</span>':'<span class="ob-select-circle" aria-hidden="true">+</span>'}</button>`).join('')}</div>`:state.query.trim().length===1?'<p class="ob-search-status">Type at least 2 letters to see suggestions.</p>':state.query.trim()?(state.searchFailed?'<p class="ob-search-status">Search isn’t responding right now.</p>':'<p class="ob-search-status">No matches yet. Try the full name, or add the creator’s name.</p>'):'');
+  el.innerHTML=chips+(state.loading&&!state.results.length?'<p class="ob-search-status">Finding matches…</p>':state.results.length?`<div class="ob-results-grid">${state.results.map((item,i)=>!obKindMatches(item.kind,state.filter)?'':`<button type="button" class="ob-result ${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))||obIsSaved(item)?'selected':''}" aria-pressed="${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))||obIsSaved(item)}" data-key="${esc(onboardingSelectionKey(item))}" onclick="selectOnboardingResultByKey(this.dataset.key)" ${state.saving?'disabled':''}>${onboardingArtwork(item)}<strong>${esc(item.title)}</strong><small>${esc(item.label)}${item.year?' · '+esc(item.year):''}${item.artist&&item.kind==='album'?' · '+esc(item.artist):item.author?' · '+esc(item.author):''}</small>${state.pending.some(p=>onboardingSelectionKey(p)===onboardingSelectionKey(item))?'<span class="ob-selected-mark" aria-hidden="true">✓</span>':'<span class="ob-select-circle" aria-hidden="true">+</span>'}</button>`).join('')}</div>`:state.query.trim().length===1?'<p class="ob-search-status">Type at least 2 letters to see suggestions.</p>':state.query.trim()?(state.searchFailed?'<p class="ob-search-status">Search isn’t responding right now.</p>':'<p class="ob-search-status">No matches yet. Try the full name, or add the creator’s name.</p>'):'');
   if(state.searchFailed&&!state.loading)el.innerHTML+='<button type="button" class="ob-button" onclick="runOnboardingSearch()">Retry search</button>';
 
   const feedback=document.getElementById('ob-feedback');if(feedback)feedback.textContent=state.error;
@@ -13919,6 +13964,7 @@ async function selectOnboardingResult(index) {
   const state=onboardingVisualState();let item=state.results[index];
   if(state.saving||!item)return;
   const key=onboardingSelectionKey(item),existing=state.pending.findIndex(p=>onboardingSelectionKey(p)===key);
+  if(existing<0&&obIsSaved(item)){await obRemoveSaved(item);return;}
   if(existing<0&&isTvForSeason(item)){const s=await withSeason(item);if(!s)return;item=s;}
   if(existing>=0)state.pending.splice(existing,1);else state.pending.push({...item});
   renderOnboardingSearchResults();
@@ -14370,6 +14416,32 @@ new MutationObserver(() => { cancelAnimationFrame(enhanceStreamLinks._raf); enha
   .observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('listen-chooser')?.style.display === 'flex') closeListenChooser(); });
 
+// Where onboarding saves an item: that type's main Favorites (all-time), never the year's list.
+function obSaveTarget(item){
+ const favTab=item.kind==='artist'?'music':item.kind==='album'?'albums':item.kind==='book'?'books':item.kind==='tv'?'tv':['song'].includes(item.kind)?'music':['podcast','episode'].includes(item.kind)?'podcasts':['comedian','special'].includes(item.kind)?'comedy':'movies';
+ const category=item.category||(['song','podcast','episode','comedian','special'].includes(item.kind)?(extraLists.find(l=>l.category===favTab&&!isQuestionListName(l.title))?.title||MAIN_LIST_DEFAULT[favTab]):pickerDefaultList(favTab));
+ return {favTab,category};
+}
+function obIsSaved(item){
+ if(!item||!profileFavoritesLoaded||!isOwnProfile)return false;
+ try{return onboardingAlreadySaved(item,obSaveTarget(item).category);}catch(_){return false;}
+}
+// Tapping something already in your favorites takes it out again.
+async function obRemoveSaved(item){
+ const st=onboardingVisualState();if(st.saving)return;
+ const {category}=obSaveTarget(item),norm=v=>String(v||'').trim().toLowerCase();
+ const ref={kind:item.kind,target:category,title:item.title,listTab:item.listTab};
+ if(item.kind==='author'){const a=favoriteAuthors.find(x=>bookArtKey(x.name)===bookArtKey(item.title));if(!a)return;ref.id=a.id;}
+ else if(['song','podcast','episode','comedian','special'].includes(item.kind)){
+  const list=extraLists.find(l=>l.category===extraCategory(item.kind)&&l.title===category);
+  const p=list?.items.find(x=>(x.id!=null&&String(x.id)===String(item.id))||norm(x.title)===norm(item.title));if(!p)return;ref.id=p.id;
+ }
+ st.saving=true;updateOnboardingFooter(st);
+ try{await removeAddedFavorite(ref);scheduleTasteConstellation?.();showToast(`Removed ${item.title}`);}
+ catch(e){showToast('Couldn’t remove that. Please try again.');}
+ finally{st.saving=false;}
+ obRedraw();if(st.mode!=='deck'){renderOnboardingStarters();renderOnboardingSearchResults();}
+}
 function onboardingAlreadySaved(item,category){
  if(item.kind==='author')return favoriteAuthors.some(a=>bookArtKey(a.name)===bookArtKey(item.title));
  const tab=item.listTab||{artist:'music',album:'albums',movie:'movies',tv:'tv',book:'books'}[item.kind];
@@ -14390,8 +14462,7 @@ async function saveOnboardingItem(item,userId) {
     if(item.kind==='author'){await insertFavoriteAuthor(item.title,userId);if(currentUser?.id===userId)scheduleTasteConstellation();return;}
     const state=onboardingVisualState();
     // Picks land in that type's Favorites (no list to name); an explicit destination still wins.
-    const favTab=item.kind==='artist'?'music':item.kind==='album'?'albums':item.kind==='book'?'books':item.kind==='tv'?'tv':['song'].includes(item.kind)?'music':['podcast','episode'].includes(item.kind)?'podcasts':['comedian','special'].includes(item.kind)?'comedy':'movies';
-    const category=item.category||(['song','podcast','episode','comedian','special'].includes(item.kind)?(extraLists.find(l=>l.category===favTab&&!isQuestionListName(l.title))?.title||MAIN_LIST_DEFAULT[favTab]):pickerDefaultList(favTab));
+    const {favTab,category}=obSaveTarget(item);
     if(onboardingAlreadySaved(item,category))return;
     if(['song','comedian','special','podcast','episode'].includes(item.kind)){await saveExtraPick(item,category);return;}
     let table,row,local;
