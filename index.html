@@ -2,6 +2,16 @@
 <html lang="en" class="app-starting">
 <head>
 <script>
+// Signup source: remember where this browser first arrived from (referring site + landing page),
+// before sign-in redirects (Google, magic links) replace the address bar and referrer.
+// Sent once when a brand-new account loads; see recordSignupSource().
+try{if(!localStorage.getItem('tl_first_touch')){var tlR=document.referrer||'',tlH='';
+ try{tlH=tlR?new URL(tlR).hostname:'';}catch(e){tlR='';}
+ if(tlH===location.hostname||/(^|\.)(supabase\.co|google\.com|apple\.com)$/.test(tlH))tlR='';
+ var tlU=new URL(location.href);['code','access_token','refresh_token','token','token_hash','type','error','error_code','error_description'].forEach(function(k){tlU.searchParams.delete(k);});
+ localStorage.setItem('tl_first_touch',JSON.stringify({ref:tlR.slice(0,300),landing:(tlU.pathname+tlU.search).slice(0,300),t:Date.now()}));}}catch(e){}
+</script>
+<script>
 // Capture before auth or profile routing can replace the address bar.
 // The iPhone Shortcut opens ?save=<whatever was shared>. Many apps share text with a link inside
 // ("Check out “Dune” on Netflix https://…") or text with no link at all, so keep both rather than
@@ -4817,6 +4827,27 @@ html body .ob-category-options .ob-cat .ob-cat-text strong{font-family:var(--ob-
 .ob-cat:nth-child(5) .ob-cat-check{top:50%;margin-top:-12px}
 @keyframes obCatIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.ob-category-options .ob-cat,.ob-cat-cover{animation:none;transition:none}}
+</style>
+<style id="ob-quiet-leave">.ob-text-link.ob-quiet-leave{font-size:13px;opacity:.55;font-weight:400}.ob-text-link.ob-quiet-leave:hover{opacity:.8}</style>
+<style id="pp-style">
+.pp-overlay{position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;padding:12px}
+@media (min-width:600px){.pp-overlay{align-items:center}}
+.pp-sheet{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:18px;width:100%;max-width:440px;max-height:88vh;display:flex;flex-direction:column;padding:20px 18px 14px}
+.pp-sheet h2{margin:0 0 6px;font-size:20px}
+.pp-sub{margin:0 0 12px;color:var(--muted);font-size:13.5px;line-height:1.45}
+.pp-list{overflow-y:auto;flex:1;min-height:0;margin:0 -6px;padding:0 6px;-webkit-overflow-scrolling:touch}
+.pp-row{display:flex;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid var(--border);cursor:pointer}
+.pp-row input{width:18px;height:18px;accent-color:var(--accent);flex-shrink:0}
+.pp-row img,.pp-ph{width:38px;height:38px;border-radius:8px;object-fit:cover;flex-shrink:0;background:var(--surface2)}
+.pp-ph{display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:600}
+.pp-txt{display:flex;flex-direction:column;min-width:0}
+.pp-txt strong{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-txt small{font-size:12px;color:var(--muted)}
+.pp-actions{display:flex;gap:8px;margin-top:14px}
+.pp-primary{flex:1;border:none;border-radius:999px;padding:12px 14px;font:inherit;font-weight:600;background:var(--accent);color:#fff;cursor:pointer}
+.pp-primary:disabled{opacity:.5;cursor:default}
+.pp-secondary{border:1px solid var(--border);border-radius:999px;padding:12px 16px;font:inherit;background:none;color:var(--text);cursor:pointer}
+.pp-dismiss{margin-top:10px;background:none;border:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;align-self:center}
 </style>
 </head>
 <body>
@@ -9734,6 +9765,7 @@ async function loadCurrentProfile() {
   currentProfile = data || null;
 }
 
+const defaultListCreates = new Map();
 async function loadTasteListFromSupabase(userId) {
   if (!sb || !userId) return false;
   canEditTasteList = isOwnProfile;
@@ -9752,10 +9784,16 @@ async function loadTasteListFromSupabase(userId) {
       // A visitor viewing someone else's still-empty profile just sees the empty state below.
       if (isOwnProfile && currentUser && currentUser.id === userId) {
         try {
-          const { data: newList, error: createError } = await sb.from('taste_lists')
-            .insert({ user_id: userId, title: 'My Taste List', subtitle: 'Click to explore my favorites' })
-            .select('id, title, subtitle')
-            .single();
+          // First load can call this two or three times at once; share one insert so a new
+          // account gets exactly one default list instead of one per call.
+          if (!defaultListCreates.has(userId)) {
+            defaultListCreates.set(userId, sb.from('taste_lists')
+              .insert({ user_id: userId, title: 'My Taste List', subtitle: 'Click to explore my favorites' })
+              .select('id, title, subtitle')
+              .single()
+              .then(res => { if (res.error || !res.data) defaultListCreates.delete(userId); return res; }));
+          }
+          const { data: newList, error: createError } = await defaultListCreates.get(userId);
           if (!createError && newList) {
             currentTasteListId = newList.id;
             clearTripPlaylistItems();
@@ -10406,6 +10444,7 @@ const NOTIF_COPY = {
   new_follower: (who) => `${who} started following you`,
   rec_suggested: (who, n) => `${who} recommended ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'something'} for your What’s Next<span class="notif-reply">Add it →</span>`,
   taste_ask: (who, n) => `${who} wants to see your favorite <strong>${esc(TASTE_ASK_LABEL[n.target_label] || 'picks')}</strong><span class="notif-reply">Add yours →</span>`,
+  picks_waiting: (who, n) => `Your <strong>${esc(n.target_label || '')} picks from signup</strong> didn’t save, so we kept them for you<span class="notif-reply">Add them →</span>`,
   taste_ask_done: (who, n) => `${who} added their favorite <strong>${esc(TASTE_ASK_LABEL[n.target_label] || 'picks')}</strong> for you<span class="notif-reply">See them →</span>`,
 };
 
@@ -10429,7 +10468,7 @@ function renderNotificationsDropdown(rows) {
       NOTIF_ROWS.set(n.id, n);
       const isComment = (n.type === 'comment' || (n.type === 'reaction' && n.target_type === 'comment')) && n.target_type && n.target_id;
       const goesToTarget = (n.target_type === 'activity_feed' && ['new_post','comment','comment_reply','reaction','tag'].includes(n.type)) || ['list_item','list_joined','list_added'].includes(n.type) || (n.type === 'comment_reply' && /^taste_list/.test(n.target_type || ''));
-      const action = n.type === 'rec_suggested' ? `onclick="openRecInbox()"` : n.type === 'taste_ask' ? `onclick="openTasteAsk('${esc(jsStr(n.target_label || ''))}')"` : n.type === 'taste_ask_done' && uname ? `onclick="closeNotificationsDropdown(); location.assign('?u=${encodeURIComponent(uname)}&tab=favorites')"` : isComment ? `onclick="openCommentTarget('${n.id}')"` : goesToTarget ? `onclick="openNotificationTarget('${n.id}')"` : (isRequest || !uname ? '' : `onclick="closeNotificationsDropdown(); goToProfile('${esc(uname)}')"`);
+      const action = n.type === 'picks_waiting' ? `onclick="closeNotificationsDropdown(); openPendingPicks()"` : n.type === 'rec_suggested' ? `onclick="openRecInbox()"` : n.type === 'taste_ask' ? `onclick="openTasteAsk('${esc(jsStr(n.target_label || ''))}')"` : n.type === 'taste_ask_done' && uname ? `onclick="closeNotificationsDropdown(); location.assign('?u=${encodeURIComponent(uname)}&tab=favorites')"` : isComment ? `onclick="openCommentTarget('${n.id}')"` : goesToTarget ? `onclick="openNotificationTarget('${n.id}')"` : (isRequest || !uname ? '' : `onclick="closeNotificationsDropdown(); goToProfile('${esc(uname)}')"`);
       return `<div style="padding:12px 16px;border-bottom:1px solid var(--border);${n.read ? '' : 'background:rgba(124,77,255,0.08);'}display:flex;flex-direction:column;gap:6px;${isRequest ? '' : 'cursor:pointer;'}" ${action}>
         <div style="font-size:13px;color:var(--text);line-height:1.4;">${text}</div>
         <div style="font-size:11px;color:var(--faint);">${formatActivityDate(n.created_at)}</div>
@@ -13162,9 +13201,9 @@ function renderObDeck() {
     <div class="ob-deck-actions">
       <button type="button" class="ob-deck-btn is-nope" onclick="obDeckAnswer('dislike')" ${!ready ? 'disabled' : ''} aria-label="${esc(r.title)}: not for me"><span class="ob-deck-ico" aria-hidden="true">👎</span><span class="ob-deck-lbl">Not for me</span></button>
       <button type="button" class="ob-deck-btn is-skip" onclick="obDeckAnswer(false)" ${!ready ? 'disabled' : ''} aria-label="Skip ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5v13l9-6.5z"/><path d="M18 5.5v13"/></svg></span><span class="ob-deck-lbl">Neutral / skip</span></button>
-      <button type="button" class="ob-deck-btn is-love" onclick="obDeckAnswer('like')" ${!ready ? 'disabled' : ''} aria-label="Like ${esc(r.title)}"><span class="ob-deck-ico" aria-hidden="true">♥</span><span class="ob-deck-lbl">Like</span></button>
+      <button type="button" class="ob-deck-btn is-love" onclick="obDeckAnswer(true)" ${!ready ? 'disabled' : ''} aria-label="Add ${esc(r.title)} to favorites"><span class="ob-deck-ico" aria-hidden="true">♥</span><span class="ob-deck-lbl">Add</span></button>
     </div>
-    <button type="button" class="ob-button ob-primary" onclick="obDeckAnswer(true)" ${!ready?'disabled':''}>Add to favorites</button><p class="ob-deck-left">${remaining} left · ← skip · → like · ↓ not for me</p>`;
+    <p class="ob-deck-left">${remaining} left · ← skip · → add · ↓ not for me</p>`;
   if (art === undefined) obDeckArt(r).then(() => { if (d.items[d.index] === r) renderObDeck(); });
   bindObDeckSwipe(document.getElementById('ob-deck-card'));
 }
@@ -13215,13 +13254,13 @@ function bindObDeckSwipe(card) {
   let x0 = null, dx = 0;
   card.addEventListener('pointerdown', e => { x0 = e.clientX; dx = 0; card.setPointerCapture?.(e.pointerId); card.style.transition = 'none'; });
   card.addEventListener('pointermove', e => { if (x0 === null) return; dx = e.clientX - x0; card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`; card.classList.toggle('lean-love', dx > 40); card.classList.toggle('lean-skip', dx < -40); });
-  const end = () => { if (x0 === null) return; x0 = null; card.style.transition = ''; card.style.transform = ''; card.classList.remove('lean-love', 'lean-skip'); if (Math.abs(dx) > 90) obDeckAnswer(dx > 0?'like':false); };
+  const end = () => { if (x0 === null) return; x0 = null; card.style.transition = ''; card.style.transform = ''; card.classList.remove('lean-love', 'lean-skip'); if (Math.abs(dx) > 90) obDeckAnswer(dx > 0); };
   card.addEventListener('pointerup', end); card.addEventListener('pointercancel', end);
 }
 document.addEventListener('keydown', e => {
   if (/input|textarea|select/i.test(e.target?.tagName || '')) return;
   if (!document.getElementById('ob-deck-card')) { if (e.key === 'ArrowRight' && document.querySelector('.ob-deck-break')) { e.preventDefault(); obDeckMore(); } return; }
-  if (e.key === 'ArrowRight') { e.preventDefault(); obDeckAnswer('like'); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); obDeckAnswer(true); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); obDeckAnswer(false); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); obDeckAnswer('dislike'); }
 });
@@ -13425,6 +13464,10 @@ async function obMoveCategory(action){
  if((st.categoryIndex||0)+1<st.categories.length){st.categoryIndex=(st.categoryIndex||0)+1;obActivateCategory();}
  else {saveOnboardingProgress('pending',1);obRedraw();}
 }
+// Until someone has added a favorite, leaving is a small, quiet link rather than a prominent button.
+function obLeaveLink(picks) {
+ return picks.length?`<button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`:`<button class="ob-text-link ob-quiet-leave" onclick="obMoveCategory('finish')">Skip for now</button>`;
+}
 function renderOnboardingJourney() {
  const el=document.getElementById('view-onboarding-container');
  if(!el||currentTopView!=='onboarding'||!shouldShowOnboarding())return;
@@ -13438,17 +13481,17 @@ function renderOnboardingJourney() {
  if(choose){
   body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>Start with any. You can add the others later.</p></div><div class="ob-category-options" role="group" aria-label="Choose categories">${OB_CATEGORIES.map((c,i)=>obCatTile(c,!!st.categories?.includes(c.id),i)).join('')}</div>`;
   const nCat=st.categories?.length||0;setTimeout(obLoadCatArt,0);
-  footer=`<button class="ob-button ob-primary" onclick="obStartCategories()" ${!nCat?'disabled':''}>Continue →</button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
+  footer=`<button class="ob-button ob-primary" onclick="obStartCategories()" ${!nCat?'disabled':''}>Continue →</button>${obLeaveLink(picks)}`;
  }else if(review){
   body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'A little more you.':'Make yourself at home.'}</h1><p>You can keep adding favorites whenever something comes to mind.</p></div><div class="ob-pick-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
   footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my profile →</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
  }else{
   const deck=st.mode==='deck';
-  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label} · ${(st.categoryIndex||0)+1} of ${st.categories.length}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'React to explore. Only “Add to favorites” saves a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
+  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label} · ${(st.categoryIndex||0)+1} of ${st.categories.length}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'Swipe right or tap ♥ to add a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
   body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
-  footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button><button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`;
+  footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>${obLeaveLink(picks)}`;
  }
- el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList"><button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button></header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
+ el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
  if(!choose&&!review){if(st.mode==='deck')loadObDeck();else renderOnboardingSearchResults();updateOnboardingFooter(st);}
 }
 
@@ -14474,6 +14517,8 @@ async function initAuth() {
   if (currentTopView === 'profile') renderProfileTab();
   finishAppStartup();
   loadFollowRequests();
+  try { recordSignupSource(); } catch (_) {}
+  setTimeout(() => { try { checkPendingPicks(); } catch (_) {} }, 1500);
   // The default feed does not need a profile's favorites or artwork. Load those only
   // for onboarding, an explicit profile URL, or when My Profile is selected later.
   if ((currentTopView === 'profile' || currentTopView === 'onboarding') && viewedProfile) {
@@ -14534,6 +14579,8 @@ async function initAuth() {
     if (currentTopView === 'profile') renderProfileTab();
     finishAppStartup();
     loadFollowRequests();
+    try { recordSignupSource(); } catch (_) {}
+  setTimeout(() => { try { checkPendingPicks(); } catch (_) {} }, 1500);
     if (viewedProfile && (currentTopView === 'profile' || currentTopView === 'onboarding')) {
       await loadViewedProfileData();
       renderProfileTab();
@@ -23684,6 +23731,98 @@ async function edFlagOn() {
 }
 // Analytics: one call per event, never blocks the page.
 function edAnonId() { try { let v = localStorage.getItem('tl_anon'); if (!v) { v = (crypto.randomUUID?.() || String(Math.random()).slice(2)); localStorage.setItem('tl_anon', v); } return v; } catch (_) { return null; } }
+function recordSignupSource() {
+  if (!sb || !currentUser) return;
+  const key = 'tl_src_sent:' + currentUser.id;
+  let ft = null;
+  try { if (localStorage.getItem(key)) return; ft = JSON.parse(localStorage.getItem('tl_first_touch') || 'null'); } catch (_) {}
+  const made = Date.parse(currentUser.created_at || '');
+  const done = () => { try { localStorage.setItem(key, '1'); } catch (_) {} };
+  if (made && Date.now() - made > 2 * 86400000) { done(); return; } // existing account: nothing to record
+  sb.rpc('record_signup_source', { p_referrer: ft?.ref || null, p_landing: ft?.landing || null, p_first_seen: ft?.t ? new Date(ft.t).toISOString() : null })
+    .then(({ error }) => { if (!error) done(); }, () => {});
+}
+
+// ── Picks waiting to be added ──
+// Picks someone made that didn't save (e.g. onboarding right-swipes before Dec 26), kept in
+// pending_picks until they confirm. Opens once per visit, and from its bell notification.
+let ppRows = [];
+async function loadPendingPicks() {
+  if (!sb || !currentUser) return [];
+  const { data, error } = await sb.from('pending_picks').select('*').eq('user_id', currentUser.id).order('sort_order');
+  return error ? [] : (data || []);
+}
+async function checkPendingPicks() {
+  if (!currentUser || currentTopView === 'onboarding' || document.getElementById('pp-overlay')) return;
+  const key = 'tl_pp_shown:' + currentUser.id;
+  try { if (sessionStorage.getItem(key)) return; } catch (_) {}
+  const rows = await loadPendingPicks();
+  if (!rows.length) return;
+  try { sessionStorage.setItem(key, '1'); } catch (_) {}
+  openPendingPicks(rows);
+}
+const PP_KIND = { artist: 'Artist', album: 'Album', movie: 'Movie', tv: 'TV show', book: 'Book', podcast: 'Podcast' };
+async function openPendingPicks(rows) {
+  rows = rows || await loadPendingPicks();
+  if (!rows.length) { showToast('Those picks are already on your profile.'); return; }
+  ppRows = rows;
+  document.getElementById('pp-overlay')?.remove();
+  const el = document.createElement('div');
+  el.id = 'pp-overlay'; el.className = 'pp-overlay';
+  el.innerHTML = `<div class="pp-sheet" role="dialog" aria-modal="true" aria-labelledby="pp-title">
+    <h2 id="pp-title">Your picks from signup</h2>
+    <p class="pp-sub">You swiped right on these when you joined, but a bug kept them from saving. Uncheck anything you don’t want, and add the rest to your favorites.</p>
+    <div class="pp-list">${rows.map((r, i) => `<label class="pp-row"><input type="checkbox" checked data-i="${i}" onchange="ppCount()">${r.art ? `<img src="${esc(r.art)}" alt="" loading="lazy">` : `<span class="pp-ph" aria-hidden="true">${esc((r.title || '?').trim().charAt(0))}</span>`}<span class="pp-txt"><strong>${esc(r.title)}</strong><small>${esc(PP_KIND[r.kind] || r.kind)}${r.creator ? ' · ' + esc(r.creator) : ''}</small></span></label>`).join('')}</div>
+    <div class="pp-actions"><button type="button" id="pp-add" class="pp-primary" onclick="addPendingPicks()"></button><button type="button" class="pp-secondary" onclick="closePendingPicks()">Not now</button></div>
+    <button type="button" class="pp-dismiss" onclick="dismissPendingPicks(this)">Don’t add these</button>
+  </div>`;
+  el.addEventListener('click', e => { if (e.target === el) closePendingPicks(); });
+  document.body.appendChild(el);
+  ppCount();
+  track('pending_picks_open', { n: rows.length });
+}
+function ppChecked() { return [...document.querySelectorAll('#pp-overlay .pp-row input')].filter(x => x.checked).map(x => ppRows[+x.dataset.i]); }
+function ppCount() {
+  const n = ppChecked().length, b = document.getElementById('pp-add');
+  if (b) { b.textContent = n ? `Add ${n} to favorites` : 'Choose at least one'; b.disabled = !n; }
+}
+function closePendingPicks() { document.getElementById('pp-overlay')?.remove(); }
+async function ppMarkRead() {
+  try { await sb.from('notifications').update({ read: true }).eq('user_id', currentUser.id).eq('type', 'picks_waiting'); } catch (_) {}
+}
+async function addPendingPicks() {
+  const chosen = ppChecked(), b = document.getElementById('pp-add');
+  if (!chosen.length || !currentUser) return;
+  const uid = currentUser.id;
+  if (b) { b.disabled = true; b.textContent = 'Adding…'; }
+  await goToMyProfileView();   // saving uses your own lists, so make sure they're the ones loaded
+  const done = new Set(ppRows.filter(r => !chosen.includes(r)).map(r => r.id));
+  let added = 0;
+  for (const r of chosen) {
+    try {
+      await saveOnboardingItem(obDeckItem({ kind: r.kind, title: r.title, creator: r.creator || '', year: r.year || '', art: r.art || '', tmdb_id: r.tmdb_id }), uid);
+      added++; done.add(r.id);
+    } catch (e) { console.error('Could not add pick', r.title, e); }
+  }
+  if (done.size) await sb.from('pending_picks').delete().in('id', [...done]);
+  const left = ppRows.length - done.size;
+  if (!left) await ppMarkRead();
+  track('pending_picks_added', { n: added, failed: chosen.length - added });
+  closePendingPicks();
+  switchTab('favorites', document.getElementById('tab-btn-favorites'));
+  await loadViewedProfileData(); renderProfileTab();
+  showToast(left ? `Added ${added}. ${left} couldn’t be added — try again from your notifications.` : `Added ${added} favorite${added === 1 ? '' : 's'}`);
+  try { loadNotifications(); } catch (_) {}
+}
+async function dismissPendingPicks(btn) {
+  if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Tap again to remove them'; return; }
+  await sb.from('pending_picks').delete().eq('user_id', currentUser.id);
+  await ppMarkRead();
+  track('pending_picks_dismissed', { n: ppRows.length });
+  closePendingPicks();
+  showToast('Okay, they’re gone.');
+  try { loadNotifications(); } catch (_) {}
+}
 function track(event, detail) { try { sb?.rpc('track_event', { p_event: event, p_detail: detail || null, p_anon: currentUser ? null : edAnonId() }).then(() => {}, () => {}); } catch (_) {} }
 async function edLoad(slug) {
   if (edState.data.has(slug)) return edState.data.get(slug);
@@ -23836,7 +23975,7 @@ function edOpenItemObj(it) {
   const kind = it.kind === 'concert' ? 'artist' : it.kind;
   openActivitySummary({ _inPost: true, label: it.title, title: it.title, sub: it.creator || '', art: it.art || '', art_url: it.art || '', icon: kind, tmdb_id: it.tmdbId || null, tmdbId: it.tmdbId || null,
     catalog_item: { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: it.creator } : it.creator ? { artist: it.creator } : {}) },
-    tab: ({ movie: 'movies', tv: 'tv', book: 'books', song: 'music', album: 'albums', artist: 'music' })[kind] || 'profile' });
+    tab: ({ movie: 'movies', tv: 'tv', book: 'books', song: 'music', album: 'albums', artist: 'music', podcast: 'podcasts' })[kind] || 'profile' });
 }
 // ── One-tap favorites ──
 // The heart adds straight to the list that fits the page: the year's Favorites on the year's editorial
@@ -24172,6 +24311,13 @@ async function edApplePump() {
 // "Crash Out (feat. X)", "Crash Out - Single" and "Crash Out" are the same song.
 const edTrackNorm = t => obNorm(String(t || '').replace(/\s*[\(\[](feat|ft|with)\.?\s[^\)\]]*[\)\]]/ig, '').replace(/\s+-\s+(single|ep)$/i, ''));
 async function edLookup(it, slug) {
+  if (it.kind === 'podcast') {   // the show's artwork from Apple Podcasts
+    const d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(it.title)}&media=podcast&entity=podcast&limit=10`);
+    const res = (d.results || []).filter(x => obNorm(x.collectionName) === obNorm(it.title) || obNorm(x.collectionName).startsWith(obNorm(it.title)));
+    const pick = res[0] || null;
+    if (!pick) return { status: 'needs_review', note: 'No Apple Podcasts show with this title' };
+    return { status: 'matched', apple: String(pick.collectionId || ''), art: (pick.artworkUrl600 || pick.artworkUrl100 || '').replace(/\d+x\d+bb/, '600x600bb') };
+  }
   if (it.kind === 'movie' || it.kind === 'tv') {
     const q = encodeURIComponent(it.title.replace(/:.*$/, ''));
     const [a, b] = await Promise.all([tmdbFetch(`/search/${it.kind === 'tv' ? 'tv' : 'movie'}?query=${q}`), it.kind === 'tv' ? null : tmdbFetch(`/search/movie?query=${q}&year=${YR_YEAR}`)]);
@@ -24300,8 +24446,8 @@ ${summary}</header>
 // Sections only render when they have real content. Built to take personalized rows later (not in this release).
 const DS = { flag: null, flagFor: undefined, filter: 'all', trending: null, items: new Map(), loading: false, more: {} };
 const DS_ROW = () => matchMedia('(max-width:700px)').matches ? 12 : 6;   // one row on desktop; a swipe row on phones
-const DS_FILTERS = [['all', 'All'], ['books', 'Books'], ['movies', 'Movies'], ['tv', 'TV'], ['music', 'Music']];
-const dsKindToFilter = k => ({ book: 'books', movie: 'movies', tv: 'tv', song: 'music', album: 'music', artist: 'music' })[k] || 'other';
+const DS_FILTERS = [['all', 'All'], ['books', 'Books'], ['movies', 'Movies'], ['tv', 'TV'], ['music', 'Music'], ['podcasts', 'Podcasts']];
+const dsKindToFilter = k => ({ book: 'books', movie: 'movies', tv: 'tv', song: 'music', album: 'music', artist: 'music', podcast: 'podcasts' })[k] || 'other';
 async function dsFlagOn() {
   const uid = currentUser?.id || null;
   if (DS.flagFor === uid && DS.flag !== null) return DS.flag;
@@ -24328,7 +24474,7 @@ async function loadDiscover() {
     edLoadYear().catch(() => []),
     DS.trending ? DS.trending : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => r.data || []).catch(() => []),
     currentUser && edState.mine === null ? edMyYearItems().catch(() => null) : Promise.resolve(edState.mine),
-    DS.alltime ? DS.alltime : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 40 }).then(r => r.data || []).catch(() => [])]);
+    DS.alltime ? DS.alltime : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 10 }).then(r => r.data || []).catch(() => [])]);
   DS.trending = trending; DS.alltime = alltime; edState.mine = mine ?? edState.mine;
   if (currentUser && !favAll) favAllIndex().then(() => { if (currentTopView === 'discover') renderDiscover(); }).catch(() => {});
   if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
@@ -24337,7 +24483,7 @@ async function loadDiscover() {
   for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (currentTopView === 'discover') renderDiscover(); });
 }
 async function dsFillTrendingArt() {
-  const need = [...(DS.trending || []).slice(0, 24), ...(DS.alltime || []).slice(0, 40)].filter(r => !r.art_url && !r._artTried);
+  const need = [...(DS.trending || []).slice(0, 24), ...(DS.alltime || []).slice(0, 10)].filter(r => !r.art_url && !r._artTried);
   need.forEach(r => { r._artTried = true; }); if (!need.length) return;
   await Promise.all(need.map(async r => {
     try {
@@ -24366,7 +24512,7 @@ function prefetchOtherTabs() {
       await Promise.all([
         edLoadYear().catch(() => []),
         DS.trending ? null : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => { if (!DS.trending) DS.trending = r.data || []; }, () => {}),
-        DS.alltime ? null : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 40 }).then(r => { if (!DS.alltime) DS.alltime = r.data || []; }, () => {}),
+        DS.alltime ? null : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 10 }).then(r => { if (!DS.alltime) DS.alltime = r.data || []; }, () => {}),
         currentUser && edState.mine === null ? edMyYearItems().then(m => { if (edState.mine === null) edState.mine = m; }, () => {}) : null,
         currentUser && !edState.savedLoaded ? sb.from('friend_recs').select('title').eq('user_id', currentUser.id).then(({ data }) => { if (!edState.savedLoaded) { edState.saved = new Set((data || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } }, () => {}) : null,
         currentUser ? favAllIndex().catch(() => {}) : null]);
@@ -24413,7 +24559,7 @@ function renderDiscover() {
     const who = c.col.short_name || c.col.curator;
     return `<button type="button" class="ds-feature" onclick="track('discover_collection_open',{slug:'${esc(jsStr(c.col.slug))}'});openEditorialPage('${esc(jsStr(c.col.slug))}')">
       <span class="ds-feature-text"><small>The ${YR_YEAR} Edit</small><b>You vs. ${esc(who)}</b><span>${c.col.pronoun === 'his' ? 'His' : c.col.pronoun === 'her' ? 'Her' : 'Their'} favorite books, movies and music of ${YR_YEAR}.</span><em>${cta}</em></span>
-      <span class="ds-feature-art" aria-hidden="true">${covers.map(i => `<img class="${['song', 'album'].includes(i.kind) ? 'is-sq' : ''}" src="${esc(i.art)}" alt="" loading="lazy" onerror="this.remove()">`).join('')}</span></button>`;
+      <span class="ds-feature-art" aria-hidden="true">${covers.map(i => `<img class="${['song', 'album', 'podcast'].includes(i.kind) ? 'is-sq' : ''}" src="${esc(i.art)}" alt="" loading="lazy" onerror="this.remove()">`).join('')}</span></button>`;
   }).join('');
   // 2. Best of the year: publication lists
   const best = cols.filter(c => c.col.section === 'best_of' && fits(c));
