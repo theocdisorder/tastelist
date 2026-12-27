@@ -13095,6 +13095,10 @@ function setObMode(mode) {
   renderOnboardingJourney();
   if (mode === 'search') setTimeout(() => document.getElementById('ob-search')?.focus(), 30);
 }
+// Broadly loved openers for the music deck, dealt first (two openers, then one TasteList favorite).
+const OB_DECK_OPENERS = { music: [['artist', 'Taylor Swift'], ['artist', 'Coldplay'], ['artist', 'Beyoncé'], ['artist', 'The Beatles'], ['artist', 'Bad Bunny'],
+  ['artist', 'Fleetwood Mac'], ['artist', 'Billie Eilish'], ['artist', 'Kendrick Lamar'], ['artist', 'Bruno Mars'], ['artist', 'Adele']] };
+const OB_DECK_LATER = new Set(['artist|pinkfloyd']);
 async function loadObDeck() {
   const state = onboardingVisualState();
   if (state.deck && (state.deck.loaded || state.deck.loading)) { renderObDeck(); return; }
@@ -13133,8 +13137,17 @@ async function loadObDeck() {
   }
   // The whole pool waits in d.pool; cards are dealt in rounds (30, then 20 at a time) with a
   // "keep going" break between rounds, so the stack never just ends while there's more to see.
+  // A broadly loved opener first; a few acquired tastes wait until a handful of cards in.
+  const openers = (!category || category.id === 'music' ? OB_DECK_OPENERS.music : (OB_DECK_OPENERS[category.id] || []))
+    .map(([kind, title, creator]) => mixed.find(r => obDeckKey(r) === obDeckKey({ kind, title })) || { kind, title, creator: creator || '', total_count: 0, friend_count: 0 });
+  const openKeys = new Set(openers.map(obDeckKey));
+  let rest = mixed.filter(r => !openKeys.has(obDeckKey(r)));
+  const later = rest.filter(r => OB_DECK_LATER.has(obDeckKey(r)));
+  rest = rest.filter(r => !OB_DECK_LATER.has(obDeckKey(r))); rest.splice(Math.min(8, rest.length), 0, ...later);
+  const dealt = [], ops = [...openers];
+  while (ops.length) { dealt.push(...ops.splice(0, 2)); if (rest.length) dealt.push(rest.shift()); }
   const nope = obDislikedKeys();   // never deal something you've said is not for you
-  state.deck.pool = mixed.filter(r => !nope.has(obDeckKey(r)));
+  state.deck.pool = [...dealt, ...rest].filter(r => !nope.has(obDeckKey(r)));
   state.deck.items = state.deck.pool.slice(0, OB_DECK_FIRST_ROUND);
   state.deck.round = 1;
   state.deck.loading = false; state.deck.loaded = true;
