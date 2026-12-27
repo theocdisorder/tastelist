@@ -4880,6 +4880,33 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 .ob-cat-count{position:absolute;top:12px;right:12px;z-index:5;font-style:normal;font-size:11.5px;font-weight:600;line-height:1;color:#e4d6fb;background:#2a2240e6;border:1px solid #cbb0f455;border-radius:999px;padding:5px 9px;letter-spacing:.01em}
 .ob-more-ideas{display:block;margin:14px auto 4px}
 </style>
+<style id="ob-cat-view">
+/* Category favorites screen: search first, a compact "Help me remember" card, tighter header and footer. */
+#view-onboarding-container .ob-cat-view .ob-content{padding-top:12px!important;}
+.ob-cat-view .ob-topline{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 4px;}
+.ob-cat-view .ob-topline .ob-quiet-leave{margin:0;padding:4px 0;}
+.ob-cat-view .ob-topline .ob-back{margin:0;padding:4px 0;text-align:left;align-self:flex-start;}
+.ob-cat-view .ob-heading{margin:0 0 12px!important;padding:0!important;text-align:left;}
+.ob-cat-view .ob-heading h1{margin:4px 0 6px!important;}
+.ob-cat-view .ob-heading p{margin:0;}
+.ob-cat-view .ob-search{margin-top:0;}
+.ob-remember{display:flex;align-items:center;gap:12px;width:100%;margin:12px 0 2px;padding:11px 14px;border-radius:14px;background:rgba(203,176,244,.09);border:1px solid rgba(203,176,244,.26);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .15s ease,border-color .15s ease;}
+.ob-remember:hover,.ob-remember:focus-visible{background:rgba(203,176,244,.15);border-color:rgba(203,176,244,.42);}
+.ob-remember-ico{flex:0 0 38px;height:38px;border-radius:10px;display:grid;place-items:center;background:rgba(203,176,244,.16);color:#cbb0f4;}
+.ob-remember-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.ob-remember-text strong{font-size:14.5px;font-weight:650;color:var(--text);line-height:1.25;}
+.ob-remember-text small{font-size:12.5px;color:var(--muted);line-height:1.35;}
+.ob-remember-chev{flex:0 0 auto;color:#cbb0f4;display:grid;place-items:center;}
+#view-onboarding-container .ob-cat-view #ob-starters .ob-starter-heading{margin-top:16px;}
+/* Compact footer: the count and the next step on one line; labels never wrap. */
+#view-onboarding-container .ob-cat-view .ob-footer{gap:12px!important;padding-top:8px!important;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;flex-wrap:nowrap;background:#0e0e10!important;backdrop-filter:none!important;}
+#view-onboarding-container .ob-cat-view .ob-footer #ob-footer-hint{display:none!important;}
+#view-onboarding-container .ob-cat-view .ob-footer #ob-add-button{white-space:nowrap;flex:0 0 auto;min-height:42px;padding:10px 16px;}
+#view-onboarding-container .ob-cat-view .ob-footer .ob-text-link{white-space:nowrap;flex:0 0 auto;}
+#view-onboarding-container .ob-cat-view .ob-footer .obf-status{min-width:0;flex:1 1 auto;}
+#view-onboarding-container .ob-cat-view .ob-footer #ob-selection-count{white-space:nowrap;}
+#view-onboarding-container .ob-cat-view .ob-footer:has(#ob-footer-feedback:not([hidden])){flex-wrap:wrap;}
+</style>
 </head>
 <body>
 <div id="list-route-loader" role="status" aria-live="polite"><span class="list-route-spinner" aria-hidden="true"></span><span>Opening list…</span></div>
@@ -13011,6 +13038,30 @@ async function resolveOnboardingStarter(seed) {
 // Curated suggestions for a category: `first` shows straight away, `more` behind "More ideas".
 // A series seed ({series}) is the whole series as one favorite; `cover` is the book whose cover represents it.
 const OB_CAT_SUGGESTIONS = {
+ music: {
+  first: [['artist','The Beatles'],['artist','Taylor Swift'],['artist','Beyoncé'],['artist','Coldplay'],['artist','Fleetwood Mac'],['artist','Michael Jackson']],
+  more: [['artist','Queen'],['artist','Adele'],['artist','Bob Marley'],['artist','Stevie Wonder'],['artist','Whitney Houston'],['artist','Elton John'],
+   ['artist','Prince'],['artist','Radiohead'],['artist','Nirvana'],['artist','ABBA'],['artist','Rihanna'],['artist','Bruno Mars'],
+   ['artist','Kendrick Lamar'],['artist','Billie Eilish'],['artist','Frank Ocean'],['artist','Bad Bunny'],['artist','Daft Punk'],['album','The Miseducation of Lauryn Hill',1998,'Lauryn Hill']]
+ },
+ tv: {
+  first: [['tv','Friends',1994],['tv','The Office',2005],['tv','Breaking Bad',2008],['tv','Game of Thrones',2011],['tv','Gilmore Girls',2000],['tv','The Sopranos',1999]],
+  more: [['tv','Seinfeld',1989],['tv','Parks and Recreation',2009],['tv','Succession',2018],['tv','Fleabag',2016],['tv','Stranger Things',2016],['tv','The Wire',2002],
+   ['tv',"Grey's Anatomy",2005],['tv','Modern Family',2009],["tv","Schitt's Creek",2015],['tv','Ted Lasso',2020],['tv','The Crown',2016],['tv','Sex and the City',1998],
+   ['tv','Mad Men',2007],['tv','Downton Abbey',2010],['tv','Avatar: The Last Airbender',2005],['tv','The Simpsons',1989],['tv','Brooklyn Nine-Nine',2013],['tv','The Bear',2022]]
+ },
+ movie: {
+  first: [['movie','The Shawshank Redemption',1994],['movie','The Godfather',1972],['movie','Titanic',1997],['movie','Pulp Fiction',1994],['movie','The Dark Knight',2008],['movie','Forrest Gump',1994]],
+  more: [['movie','Spirited Away',2001],['movie','Good Will Hunting',1997],['movie','Inception',2010],['movie','The Lion King',1994],['movie','Star Wars',1977],['movie','Back to the Future',1985],
+   ['movie','Jurassic Park',1993],['movie','La La Land',2016],['movie','Parasite',2019],['movie','When Harry Met Sally...',1989],['movie','The Princess Bride',1987],['movie','Casablanca',1942],
+   ['movie','Amélie',2001],['movie','The Lord of the Rings: The Fellowship of the Ring',2001],['movie','Interstellar',2014],['movie','Mean Girls',2004],['movie','Pride & Prejudice',2005],['movie','Toy Story',1995]]
+ },
+ podcast: {
+  first: [['podcast','This American Life'],['podcast','Serial'],['podcast','The Daily'],['podcast','Radiolab'],['podcast','SmartLess'],['podcast','Stuff You Should Know']],
+  more: [['podcast','Freakonomics Radio'],['podcast','Hidden Brain'],['podcast','99% Invisible'],['podcast','Armchair Expert with Dax Shepard'],['podcast',"Conan O'Brien Needs A Friend"],['podcast','How I Built This with Guy Raz'],
+   ['podcast','My Favorite Murder'],['podcast','Call Her Daddy'],['podcast','The Moth'],['podcast','Revisionist History'],['podcast','S-Town'],["podcast","You're Wrong About"],
+   ['podcast','Planet Money'],['podcast','Office Ladies'],['podcast','Crime Junkie'],['podcast','Song Exploder'],['podcast','Huberman Lab'],['podcast','The Joe Rogan Experience']]
+ },
  book: {
   first: [
    ['book','Harry Potter',null,'J.K. Rowling',{series:'harry-potter',books:7,cover:['book',"Harry Potter and the Sorcerer's Stone",1997,'J.K. Rowling']}],
@@ -13567,6 +13618,12 @@ async function obMoveCategory(action){
 function obProgress(step,n){
  return `<div class="ob-step" aria-label="Step ${step} of 3"><div class="ob-progress" aria-hidden="true">${[1,2,3].map(i=>`<span class="${i<=step?'filled':''}"></span>`).join('')}</div><span>Step ${step} of 3${n?` · ${n} favorite${n===1?'':'s'}`:''}</span></div>`;
 }
+// The entry to the swipe deck on a category's search screen.
+const OB_REMEMBER_COPY = { book: 'Swipe through beloved books to rediscover your favorites.', music: 'Swipe through beloved artists and albums to rediscover your favorites.',
+ tv: 'Swipe through beloved shows to rediscover your favorites.', movie: 'Swipe through beloved movies to rediscover your favorites.', podcast: 'Swipe through beloved podcasts to rediscover your favorites.' };
+function obRememberCardHtml(cat){
+ return `<button type="button" class="ob-remember" onclick="setObMode('deck')"><span class="ob-remember-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6" y="3.5" width="12" height="15" rx="2" transform="rotate(8 12 11)" opacity=".55"/><rect x="5" y="5" width="12" height="15" rx="2" transform="rotate(-6 11 12.5)"/></svg></span><span class="ob-remember-text"><strong>Help me remember</strong><small>${esc(OB_REMEMBER_COPY[cat.id]||'Swipe through beloved favorites to rediscover yours.')}</small></span><span class="ob-remember-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>`;
+}
 function obLeaveLink(picks) {
  return picks.length?'':`<button class="ob-text-link ob-quiet-leave" onclick="obMoveCategory('finish')">Skip for now</button>`;
 }
@@ -13590,11 +13647,12 @@ function renderOnboardingJourney() {
   footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my profile →</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
  }else{
   const deck=st.mode==='deck';
-  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label}${st.categories.length>1?` · ${(st.categoryIndex||0)+1} of ${st.categories.length}`:''}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'Swipe right or tap ♥ to add a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
-  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
-  footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>${obLeaveLink(picks)}`;
+  // Search first; "Help me remember" (the swipe deck) is a card below the search field.
+  body=`<div class="ob-topline">${deck?`<button class="ob-text-link ob-back" onclick="setObMode('search')">← Back to search</button>`:`<button class="ob-text-link ob-back" onclick="obMoveCategory('choose')">← Categories</button>`}${obLeaveLink(picks)}</div><div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'Swipe right or tap ♥ to add a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div>`;
+  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label>${obRememberCardHtml(cat)}<div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
+  footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>`;
  }
- el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!picks.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
+ el.innerHTML=`<section class="ob-frame${!choose&&!review?' ob-cat-view':''}" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!picks.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
  if(!choose&&!review){if(st.mode==='deck')loadObDeck();else{loadOnboardingStarters();renderOnboardingSearchResults();}updateOnboardingFooter(st);}
 }
 
