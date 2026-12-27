@@ -23877,7 +23877,7 @@ async function edLoad(slug) {
   const out = { col, items: (items || []).map(edFromRow) };
   edState.data.set(slug, out); return out;
 }
-function edFromRow(r) { return { id: r.id, kind: r.kind, title: r.title, creator: r.creator || '', year: r.year || null, tmdbId: r.tmdb_id || null, isbn: r.isbn || '', olKey: r.ol_key || '', appleId: r.apple_id || '', lookup: r.lookup_term || '', art: r.art_url || '', status: r.match_status, note: r.review_note || '' }; }
+function edFromRow(r) { return { id: r.id, kind: r.kind, title: r.title, creator: r.creator || '', year: r.year || null, tmdbId: r.tmdb_id || null, isbn: r.isbn || '', olKey: r.ol_key || '', appleId: r.apple_id || '', lookup: r.lookup_term || '', blurb: r.blurb || '', art: r.art_url || '', status: r.match_status, note: r.review_note || '' }; }
 // A list item → the same shape, with the kind it really is (a song is a song, an album an album).
 function edFromListItem(it) {
   const cat = it.cat || it.category;
@@ -24012,7 +24012,7 @@ function edOpenItemObj(it) {
     if (host && !host.querySelector('.ds-sources')) host.insertAdjacentHTML('beforeend', `<p class="ds-sources">On ${esc(it.sources)}’s year-end lists.</p>`); }, 350);
   const kind = it.kind === 'concert' ? 'artist' : it.kind;
   openActivitySummary({ _inPost: true, label: it.title, title: it.title, sub: it.creator || '', art: it.art || '', art_url: it.art || '', icon: kind, tmdb_id: it.tmdbId || null, tmdbId: it.tmdbId || null,
-    catalog_item: { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: it.creator } : it.creator ? { artist: it.creator } : {}), ...(kind === 'podcast' && it.appleId ? { catalogId: it.appleId } : {}) },
+    catalog_item: { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: it.creator } : it.creator ? { artist: it.creator } : {}), ...(kind === 'podcast' && it.appleId ? { catalogId: it.appleId } : {}), ...(it.blurb ? { description: it.blurb } : {}) },
     tab: ({ movie: 'movies', tv: 'tv', book: 'books', song: 'music', album: 'albums', artist: 'music', podcast: 'podcasts' })[kind] || 'profile' });
 }
 // ── One-tap favorites ──
