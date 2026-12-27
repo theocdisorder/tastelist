@@ -4945,6 +4945,13 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 @media(prefers-reduced-motion:reduce){.taste-pick-art{transition:none;}}
 </style>
 <style id="defining-picks-extra">
+.ti-date-row:empty{display:none;}
+.ti-date-row{margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);}
+.ti-date-row label{display:block;margin:0 0 6px;font-size:12.5px;font-weight:600;color:var(--text);}
+.ti-date-row label span{font-weight:400;color:var(--muted);}
+.ti-date-row>div{display:flex;gap:8px;}
+.ti-date-row input{flex:1;min-width:0;}
+.ti-date-row button{flex:0 0 auto;white-space:nowrap;}
 .ob-import-link{display:block;margin:10px 2px 0;padding:4px 0;border:0;background:none;font:inherit;font-size:13px;color:var(--muted);text-align:left;cursor:pointer;}
 .ob-import-link span{color:#cbb0f4;font-weight:600;}
 .ob-import-link:hover span,.ob-import-link:focus-visible span{text-decoration:underline;text-underline-offset:3px;}
@@ -7563,6 +7570,30 @@ async function tiInsert(row) {
   reloadCurrentTasteListItems().catch(() => {});
   return data?.id;
 }
+// Right after adding, an optional date for that item (a meeting, a trip day): same free text as the
+// item's edit form ("Jan 18, 2027" or "January 2027"), so a book club's next pick can be dated in one go.
+let tiDateFor = null;
+function tiOfferDate(id, title) {
+  tiDateFor = id ? { id, title } : null;
+  const status = document.getElementById('ti-search-status'); if (!status) return;
+  let row = document.getElementById('ti-date-row');
+  if (!row) { row = document.createElement('div'); row.id = 'ti-date-row'; row.className = 'ti-date-row'; status.insertAdjacentElement('afterend', row); }
+  row.innerHTML = tiDateFor ? `<label for="ti-date-input">Date for ${esc(favShort(title))} <span>optional</span></label>
+    <div><input id="ti-date-input" class="tl-input" type="text" placeholder="e.g. Jan 18, 2027" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();tiSaveDate()}"><button type="button" class="ed-secondary" onclick="tiSaveDate()">Save date</button></div>` : '';
+}
+async function tiSaveDate() {
+  const input = document.getElementById('ti-date-input'), d = tiDateFor; if (!input || !d) return;
+  const value = input.value.trim().slice(0, 60);
+  if (value && !parseLooseDate(value)) { tiStatus('Try a date like “Jan 18, 2027” or “January 2027”.', true); input.focus(); return; }
+  try {
+    if (!(await requireFreshSession())) throw Error(SESSION_EXPIRED_MESSAGE);
+    const { error } = await sb.from('taste_list_items').update({ event_date: value || null }).eq('id', d.id);
+    if (error) throw error;
+    tripPlaylistArtFetched = false; reloadCurrentTasteListItems().catch(() => {});
+    tiStatus(value ? `✓ ${d.title} dated ${value}.` : `Date cleared for ${d.title}.`);
+    tiOfferDate(null);
+  } catch (e) { tiStatus(e.message || 'Could not save the date. Please try again.', true); }
+}
 function tiStatus(text, error) { const el = document.getElementById('ti-search-status'); if (el) { el.textContent = text; el.classList.toggle('is-error', !!error); } }
 function tiEpisodeFor(i) {
   const r = tiSearch.results[i]; if (!r?.catalogId) return; epPicker.preset = null;
@@ -7587,6 +7618,7 @@ async function toggleTiResult(i, btn) {
       if (mark) mark.textContent = '…';
       const { error } = await sb.from('taste_list_items').delete().eq('id', tiSearch.added.get(i));
       if (error) throw error;
+      if (tiDateFor?.id === tiSearch.added.get(i)) tiOfferDate(null);
       tiSearch.added.delete(i); reloadCurrentTasteListItems().catch(() => {});
       tiStatus(`Removed ${r.title}.`);
     } else {
@@ -7598,6 +7630,7 @@ async function toggleTiResult(i, btn) {
       const id = await tiInsert({ category: cat, title: r.title, sub: author ? 'Author' : artist ? 'Artist' : r.sub || null, art_url: art || null, tmdb_id: r.tmdbId || null, link_url: /^https?:\/\//.test(r.url || '') ? r.url : null });
       tiSearch.added.set(i, id);
       tiStatus(`✓ Added ${r.title}. Tap it again to undo.`);
+      tiOfferDate(id, r.title);
     }
   } catch (e) { tiStatus(e.message || 'Could not save. Please try again.', true); }
   finally { tiSearch.busy = false; renderTiSearch(); }
@@ -7623,8 +7656,9 @@ async function tiQuickAdd(isLink) {
       row = p?.isImage ? { category: tiSearch.kind || 'articles', title: 'Image', art_url: q }
         : { category: tiSearch.kind || 'articles', title: (usableLinkTitle(p?.title) || new URL(q).hostname).slice(0, 200), art_url: p?.image || null, link_url: q };
     } else row = { category: tiSearch.kind || 'custom:Other', title: q.slice(0, 200) };
-    await tiInsert(row);
+    const newId = await tiInsert(row);
     tiStatus(`✓ Added ${row.title}.`);
+    tiOfferDate(newId, row.title);
   } catch (e) { tiStatus(e.message || 'Could not save. Please try again.', true); }
   finally { tiSearch.busy = false; }
 }
@@ -7703,7 +7737,7 @@ function openTasteItemForm(category, flatIdx) {
   const searchFirst = flatIdx === undefined;
   clearTimeout(tiSearch.timer); tiSearch.request++;
   Object.assign(tiSearch, { q: '', results: [], loading: false, partial: false, busy: false, added: new Map(), kind: searchFirst && TI_SEARCH_TYPES.includes(searchKind) ? searchKind : null });
-  tiStatus('');
+  tiStatus(''); tiOfferDate(null);
   document.getElementById('ti-search-input').value = '';
   renderTiSearch();
   tiSetStep(searchFirst ? 'search' : 'details');
@@ -19918,6 +19952,7 @@ function selectTripTimelineItem(catKey, key, idx) {
   tripTimelineReveal = catKey;
   renderTripPlaylist();
 }
+const tripPlaylistCarouselAnchor = {};
 function tripPlaylistCarouselHtml(catKey, dated, cat) {
   if (!dated.length) {
     return `<div style="font-size:12.5px;color:var(--faint);padding:12px 2px;">No dated items yet — add a date to a ${cat.singular} to see it on the calendar.</div>`;
@@ -19936,6 +19971,9 @@ function tripPlaylistCarouselHtml(catKey, dated, cat) {
     else { current = dated.length - 1; currentLabel = 'Latest pick'; }
   }
   const keys = dated.map(tripTimelineKey);
+  // A choice made earlier is kept only while the "now / up next" pick is the same one; once a new pick
+  // takes over (a date was added, a month passed), the timeline opens on it again.
+  if (tripPlaylistCarouselAnchor[catKey] !== keys[current]) { tripPlaylistCarouselAnchor[catKey] = keys[current]; delete tripPlaylistCarouselIndex[catKey]; }
   let selected = keys.indexOf(tripPlaylistCarouselIndex[catKey]);
   if (selected === -1) { selected = current; tripPlaylistCarouselIndex[catKey] = keys[current]; }
 
@@ -20627,15 +20665,24 @@ function persistTasteListOrder() {
 // already used successfully elsewhere in this app for book covers), then falls back to Google
 // Books' volume search if Open Library has no cover indexed — Open Library is crowdsourced and
 // often missing covers for less mainstream editions; Google Books has much broader coverage.
+// Reads the free-text dates people type ("Jan 18, 2027", "January 2027", "2027-01-18") the same way in
+// every browser; Safari can't read month-only text with new Date() on its own.
+function parseLooseDate(value) {
+  value = String(value || '').trim(); if (!value) return null;
+  const m = value.match(/^([A-Za-z]{3,})\.?\s+(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?(\d{4})$/);
+  if (m) {
+    const mi = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].slice(0, 3).toLowerCase());
+    if (mi >= 0) return new Date(+m[3], mi, m[2] ? +m[2] : 1);
+  }
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 function sharedItemDate(item) {
-  const value = String(item.eventDate || '').trim();
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return parseLooseDate(item.eventDate);
 }
 function sharedDateLabel(item) {
   const date = sharedItemDate(item);
-  return date ? date.toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'}) : '';
+  return date ? date.toLocaleDateString('en-US',{month:'short',year:'numeric',...(sharedDateIsUtc(item)?{timeZone:'UTC'}:{})}) : '';
 }
 function sharedBookAuthor(value) {
   return String(value || '').split(/\s+[·|]\s+/)[0].trim();
