@@ -4955,6 +4955,17 @@ html body #profile-picks .dynamic-taste-art[data-count="1"]{background:color-mix
 html body #profile-picks .dynamic-taste-art[data-count="1"] .dynamic-taste-cell{display:flex!important;align-items:center;justify-content:center;background:none;}
 html body #profile-picks .dynamic-taste-art[data-count="1"] .dynamic-taste-cell img{position:static!important;width:auto!important;height:auto!important;max-width:52%;max-height:72%;object-fit:contain!important;border-radius:6px;box-shadow:0 12px 28px rgba(0,0,0,.45);}
 html body #profile-picks .dynamic-taste-art[data-count="1"][data-tab="music"] .dynamic-taste-cell img,html body #profile-picks .dynamic-taste-art[data-count="1"][data-tab="podcasts"] .dynamic-taste-cell img{max-width:60%;max-height:60%;}
+.also-posted{display:inline-flex;align-items:center;gap:4px;margin:10px 0 0;padding:0;border:0;background:none;font:inherit;font-size:12.5px;color:var(--muted);cursor:pointer;text-align:left;}
+.also-posted span{color:#cbb0f4;}
+.also-posted:hover,.also-posted:focus-visible{color:var(--text);}
+.title-talk-link{width:100%;display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:12px;border:1px solid rgba(203,176,244,.28);background:rgba(203,176,244,.08);color:var(--text);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left;}
+.title-talk-link span{color:#cbb0f4;font-weight:500;}
+.title-talk-link:hover{background:rgba(203,176,244,.14);}
+.tc-extras{padding:2px 20px 6px;}
+.tc-ratings{margin:0 0 8px;}
+.tc-critics{margin:0 0 6px;font-size:12.5px;color:var(--muted);line-height:1.5;}
+.tc-critics button{padding:0;border:0;background:none;font:inherit;color:#cbb0f4;cursor:pointer;}
+.tc-critics button:hover{text-decoration:underline;text-underline-offset:3px;}
 </style>
 </head>
 <body>
@@ -9081,6 +9092,10 @@ async function openTitleConversation(id) {
   if (!active()) return;
   rows.forEach(r => summaryFeedRows.set(String(r.id), r));
   window.__titleConversationRows = rows;
+  const tmdbId = g.tmdbId || rows.map(r => r.tmdb_id || r.catalog_item?.attachment?.id).find(Boolean) || null;
+  if (!g.art) g.art = rows.map(titleArtOf).find(Boolean) || '';
+  let critics = [];
+  titleCriticLists(g.label, g.kind).then(c => { critics = c; if (c.length) window.__titleConversationRender?.(); });
   const item = (r, i) => {
     const name = firstNameOnly(r.profiles.display_name) || r.profiles.username;
     const isSpoiler = isSpoilerPost(r), note = String(r.note || '').trim();
@@ -9105,11 +9120,42 @@ async function openTitleConversation(id) {
     const fanHtml = fans.length ? `<section class="tc-section"><h3>In their taste</h3><div class="tc-fans">${fans.map(fanChip).join('')}</div></section>` : '';
     const postHtml = rows.length ? `<section class="tc-section"><h3>Posts</h3><div class="tc-list">${rows.map(item).join('')}</div></section>`
       : `<div class="hs-note" style="padding:16px 20px">No posts you can see about this yet.</div>`;
-    content.innerHTML = `<div class="post-view title-conv">${head(rows.length, fans.length)}${fanHtml}${postHtml}</div>`;
+    const ratings = ['movie', 'tv'].includes(g.kind) ? rtSlotHtml(g.kind, tmdbId, g.label) : g.kind === 'book' ? bookLinksHtml(g.label, rows.map(r => r.catalog_item?.attachment?.author).find(Boolean) || '') : '';
+    const criticHtml = critics.length ? `<p class="tc-critics">On critics’ lists: ${critics.map(c => `<button type="button" onclick="closeActivitySummary();openEditorialPage('${esc(jsStr(c.slug))}')">${esc(c.short_name || c.title)}</button>`).join(', ')}</p>` : '';
+    const extras = ratings || criticHtml ? `<div class="tc-extras">${ratings ? `<div class="tc-ratings">${ratings}</div>` : ''}${criticHtml}</div>` : '';
+    content.innerHTML = `<div class="post-view title-conv">${head(rows.length, fans.length)}${extras}${fanHtml}${postHtml}</div>`;
   };
   window.__titleConversationRender = render;
   render();
   window.__titleConversationBack = () => openTitleConversation(id);
+}
+// The same page from anywhere (a post, a title card): label + kind identify the title.
+let titleConvSeq = 0;
+function titleKindFromAny(k) { return ({ film: 'movie', movies: 'movie', special: 'tv', album: 'music', artist: 'music', song: 'music', songs: 'music', author: 'book', books: 'book', episode: 'podcast' })[k] || k || 'other'; }
+function openTitleConversationFor(label, kind, art = '', tmdbId = null) {
+  label = String(label || '').trim(); if (!label) return;
+  kind = titleKindFromAny(kind);
+  const id = 'x' + (++titleConvSeq);
+  titleSearchGroups.set(id, { key: titleNorm(label) + '|' + kind, label, kind, art: art || '', tmdbId: tmdbId || null, rows: [], favs: [] });
+  closeActivitySummary?.();
+  openTitleConversation(id);
+}
+// Which of the year's critics' lists a title is on (Discover's editorial lists).
+async function titleCriticLists(label, kind) {
+  try {
+    if (!(await edFlagOn())) return [];
+    const n = obNorm(label), cols = (await edLoadYear()).filter(d => d?.col && d.col.slug !== ED_COMMUNITY);
+    return cols.filter(d => d.items.some(it => obNorm(it.title) === n && titleKindFromAny(it.kind) === kind)).map(d => d.col);
+  } catch (_) { return []; }
+}
+// Posts about a title that this viewer can see (the same rule as the title page), for the "what people are saying" link.
+async function titleTalkCount(label, kind) {
+  if (!sb || !label) return 0;
+  try {
+    const exact = String(label).replace(/[\\%_]/g, m => '\\' + m), key = titleNorm(label) + '|' + titleKindFromAny(kind);
+    const { data } = await sb.from('activity_feed').select('id, label, type, catalog_item, user_id').ilike('label', exact).limit(100);
+    return (data || []).filter(r => titleKeyOf(r) === key).length;
+  } catch (_) { return 0; }
 }
 // A post in the search results opens on the poster's profile, scrolled to and highlighted.
 function openTitleConversationPost(i) {
@@ -26120,7 +26166,7 @@ function publicActivityCardHtml(row,profile=false) {
         <span style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${row._editableStatus ? esc(row.sub) : postSubHtml(row, row.sub)}</span>
       </div>
       `}
-      ${taggedLineHtml(row.tags, activityEditMode && row.user_id && row.user_id === currentUser?.id ? row.id : null)}${recCreditLineHtml(row)}${endorsementLineHtml(row.endorsement)}${note}${listenLinkHtml(row.catalog_item?.attachment)}
+      ${taggedLineHtml(row.tags, activityEditMode && row.user_id && row.user_id === currentUser?.id ? row.id : null)}${recCreditLineHtml(row)}${endorsementLineHtml(row.endorsement)}${note}${listenLinkHtml(row.catalog_item?.attachment)}${profile ? '' : alsoPostedHtml(row)}
       <div class="activity-actions post-foot" style="display:flex;align-items:center;gap:12px;margin-top:${profile ? 14 : 10}px;" onclick="event.stopPropagation()">
         ${reactionBadgeHtml('activity_feed', row.id)}
         <span style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer;" role="button" tabindex="0" aria-label="Comments" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="${profile?'toggleProfileCardComments':'toggleFeedComments'}('${row.id}')">
@@ -26134,6 +26180,20 @@ function publicActivityCardHtml(row,profile=false) {
   </div>`;
 }
 
+// Under a post: who else (in the loaded feed) posted about the same title. Opens the title page.
+function alsoPostedHtml(row) {
+  if (!row?.label || !row.id || ['currently_into', 'taste_list'].includes(row.catalog_item?.kind) || row.type === 'list') return '';
+  const key = titleKeyOf(row); if (/^\|/.test(key) || /\|other$/.test(key) && !row.catalog_item?.attachment) return '';
+  const others = new Map();
+  for (const r of (typeof feedRows !== 'undefined' ? feedRows : []) || []) {
+    if (!r || r.user_id === row.user_id || !r.profiles || ['currently_into', 'taste_list'].includes(r.catalog_item?.kind)) continue;
+    if (titleKeyOf(r) === key && !others.has(r.user_id)) others.set(r.user_id, firstNameOnly(r.profiles.display_name) || r.profiles.username);
+  }
+  if (!others.size) return '';
+  const names = [...others.values()], who = names.length === 1 ? names[0] : `${names[0]} and ${names.length - 1} other${names.length > 2 ? 's' : ''}`;
+  const art = titleArtOf(row), tmdb = row.tmdb_id || row.catalog_item?.attachment?.id || '';
+  return `<button type="button" class="also-posted" onclick="event.stopPropagation();openTitleConversationFor('${esc(jsStr(row.label))}','${esc(jsStr(titleKindOf(row)))}','${esc(jsStr(art))}','${esc(jsStr(String(tmdb)))}')">${esc(who)} also posted about ${esc(row.label)} <span aria-hidden="true">→</span></button>`;
+}
 // Which Feed cards currently have their comment thread expanded — tracked separately from the
 // cache so re-rendering the Feed (e.g. after posting a comment or reacting) doesn't snap every
 // open thread shut. Viewing comments needs no sign-in; only posting one does (see submitComment).
@@ -26209,6 +26269,7 @@ function activitySummaryHtml(item, summary, loading) {
       ${item._inPost ? '' : `<div style="padding:0 20px 20px;">
         <button onclick="switchTab('${item.tab}', document.getElementById('tab-btn-${item.tab}')); closeActivitySummary();" style="width:100%;background:${iconColor}18;border:1px solid ${iconColor}33;color:${iconColor};font-size:13px;font-weight:600;font-family:inherit;padding:10px;border-radius:10px;cursor:pointer;">Go to ${tabLabel}</button>
       </div>`}
+      ${!loading && item._talk ? `<div style="padding:0 20px 16px;"><button type="button" class="title-talk-link" onclick="openTitleConversationFor('${esc(jsStr(summaryIdentity(item).title || item.label))}','${esc(jsStr(summaryIdentity(item).kind))}','${esc(jsStr(item.art || ''))}','${esc(jsStr(String(summaryIdentity(item).id || '')))}')">What people are saying <span>· ${item._talk} ${item._talk === 1 ? 'post' : 'posts'} →</span></button></div>` : ''}
       ${item.id ? commentsSectionHtml('activity_feed', item.id) : ''}
     </div>`;
 }
@@ -26275,7 +26336,9 @@ async function openActivitySummary(globalIndex) {
     loadComments('activity_feed', item.id).then(() => {if(active())window.__refreshModalEngagement?.();});
   }
 
+  if (item._talk === undefined) titleTalkCount(summaryIdentity(item).title || item.label, summaryIdentity(item).kind).then(n => { item._talk = n; if (active() && item._summary !== undefined) content.innerHTML = activitySummaryHtml(item, item._summary || '', false); });
   const summary = await getActivitySummary(item);
+  item._summary = summary || '';
   // Guard against the modal having been closed (or a different item opened) while the fetch was in flight
   if (active()) content.innerHTML = activitySummaryHtml(item, summary, false);
 }
