@@ -12971,12 +12971,21 @@ async function resolveOnboardingStarter(seed) {
  if(kind==='artist'&&!onboardingArt(item))item.art=await summaryArtistPhoto(title);
  return item;
 }
+// Inside a category, suggestions come from that category (its tile covers first, then matching starters).
+function obCategorySeeds(cat){
+ const seen=new Set(),out=[];
+ for(const s of [...(OB_CAT_COVERS[cat.id]||[]).map(e=>e.seed||e),...ONBOARDING_STARTERS.flat().filter(seed=>obKindMatches(seed[0],cat.filter))]){
+  const k=(s[0]+'|'+s[1]).toLowerCase();if(seen.has(k))continue;seen.add(k);out.push(s);if(out.length>=9)break;
+ }
+ return out;
+}
 function loadOnboardingStarters(force=false) {
- const state=onboardingVisualState(),index=(state.questionIndex||0)%ONBOARDING_STARTERS.length;
- const key=String(index),user=currentUser?.id;
+ const state=onboardingVisualState(),cat=obCategory(state),index=(state.questionIndex||0)%ONBOARDING_STARTERS.length;
+ const key=cat&&!state.choosing?'cat:'+cat.id:String(index),user=currentUser?.id;
  if(!force&&onboardingStarterView.key===key&&onboardingStarterView.user===user){renderOnboardingStarters();return;}
  const token=onboardingStarterView.token+1;
- onboardingStarterView={key,user,token,loading:true,rows:ONBOARDING_STARTERS[index].map(seed=>({seed,item:null,done:false}))};
+ const seeds=cat&&!state.choosing?obCategorySeeds(cat):ONBOARDING_STARTERS[index];
+ onboardingStarterView={key,user,token,loading:true,rows:seeds.map(seed=>({seed,item:null,done:false}))};
  renderOnboardingStarters();
  let next=0;const rows=onboardingStarterView.rows;
  async function worker(){while(next<rows.length){const row=rows[next++],cacheKey=JSON.stringify(row.seed);
@@ -12998,7 +13007,7 @@ function renderOnboardingStarters() {
  const rows=onboardingStarterView.rows.map((r,i)=>({...r,index:i})).filter(r=>obKindMatches(r.seed[0],state.filter));
  const f=state.filter||'all', starterChips=`<div class="ob-type-filters" role="group" aria-label="Filter suggestions by type">${['all','artist','album','movie','tv','book','podcast'].map(k=>`<button type="button" data-ob-filter="${k}" aria-pressed="${k===f}" onclick="filterOnboardingSearch('${k}')">${OB_FILTER_LABELS[k]}</button>`).join('')}</div>`;
  const ready=profileFavoritesLoaded&&isOwnProfile&&viewedProfile?.id===currentUser?.id;
- el.innerHTML=`${f!=='all'?starterChips:''}<p class="ob-starter-heading">A few ideas to get you started.</p><div class="ob-results-grid ob-starter-grid">${rows.map(row=>{
+ el.innerHTML=`${f!=='all'&&!(obCategory(state)&&!state.choosing)?starterChips:''}<p class="ob-starter-heading">A few ideas to get you started.</p><div class="ob-results-grid ob-starter-grid">${rows.map(row=>{
  const p=row.item||{title:row.seed[1],kind:row.seed[0],label:({movie:'Movie',tv:'TV show',book:'Book',artist:'Artist',album:'Album',podcast:'Podcast'})[row.seed[0]]||row.seed[0],year:row.seed[2]||'',author:row.seed[3]||''};
  const selected=row.item&&state.pending.some(x=>onboardingSelectionKey(x)===onboardingSelectionKey(p));
  return `<button type="button" class="ob-result ${selected?'selected':''}" aria-pressed="${!!selected}" onclick="selectOnboardingStarter(${row.index})" ${!ready||state.saving||!row.done?'disabled':''}>${onboardingArtwork(p)}<strong>${esc(p.title)}</strong><small>${esc([p.label,p.author||p.artist,p.year].filter(Boolean).join(' · '))}</small>${row.item?`<span class="ob-selected-mark">${selected?'✓':'+'}</span>`:row.done?`<span class="ob-selected-mark" aria-hidden="true">${row.retrying?'…':'+'}</span>`:'<small>Loading…</small>'}</button>`;
@@ -13438,10 +13447,16 @@ function obLoadCatArt(){
 
 function obCategory(state=onboardingVisualState()){return OB_CATEGORIES.find(c=>c.id===state.categories?.[state.categoryIndex||0]);}
 function obRedraw(){const el=document.getElementById('view-onboarding-container');if(el)el.dataset.signature='';renderOnboardingJourney();}
+// One tap on a category starts it. After it, the category screen comes back with the ones
+// you've done checked, so you can do another or go to your favorites.
 function obToggleCategory(id){
  const st=onboardingVisualState();if(st.saving||!OB_CATEGORIES.some(c=>c.id===id))return;
- st.categories=st.categories||[];
- st.categories=st.categories.includes(id)?st.categories.filter(c=>c!==id):[...st.categories,id];obRedraw();
+ obLogEvent('category',id);
+ st.categories=[id];st.choosing=false;st.categoryIndex=0;obActivateCategory();
+}
+function obGoReview(){
+ const st=onboardingVisualState();if(st.saving)return;
+ st.choosing=false;saveOnboardingProgress('pending',1);obRedraw();
 }
 function obStartCategories(){
  const st=onboardingVisualState();if(!st.categories?.length)return;
@@ -13452,6 +13467,7 @@ function obActivateCategory(){
  clearTimeout(st.timer);st.request++;st.query='';st.results=[];st.loading=false;st.error='';st.added=null;
  st.filter=cat.filter;st.manualFilter=true;st.autoFilter=false;st.mode='search';
  st.decks=st.decks||{};st.deck=st.decks[cat.id]||null;
+ st.doneCats=[...new Set([...(st.doneCats||[]),cat.id])];
  saveOnboardingProgress('pending',0);obRedraw();
  document.getElementById('onboarding-title')?.focus();
 }
@@ -13465,8 +13481,11 @@ async function obMoveCategory(action){
  else {saveOnboardingProgress('pending',1);obRedraw();}
 }
 // Until someone has added a favorite, leaving is a small, quiet link rather than a prominent button.
+function obProgress(step,n){
+ return `<div class="ob-step" aria-label="Step ${step} of 3"><div class="ob-progress" aria-hidden="true">${[1,2,3].map(i=>`<span class="${i<=step?'filled':''}"></span>`).join('')}</div><span>Step ${step} of 3${n?` · ${n} favorite${n===1?'':'s'}`:''}</span></div>`;
+}
 function obLeaveLink(picks) {
- return picks.length?`<button class="ob-text-link" onclick="obMoveCategory('finish')">Finish for now</button>`:`<button class="ob-text-link ob-quiet-leave" onclick="obMoveCategory('finish')">Skip for now</button>`;
+ return picks.length?'':`<button class="ob-text-link ob-quiet-leave" onclick="obMoveCategory('finish')">Skip for now</button>`;
 }
 function renderOnboardingJourney() {
  const el=document.getElementById('view-onboarding-container');
@@ -13479,20 +13498,21 @@ function renderOnboardingJourney() {
  if(el.dataset.signature===sig)return;el.dataset.signature=sig;
  let body='',footer='';
  if(choose){
-  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>Start with any. You can add the others later.</p></div><div class="ob-category-options" role="group" aria-label="Choose categories">${OB_CATEGORIES.map((c,i)=>obCatTile(c,!!st.categories?.includes(c.id),i)).join('')}</div>`;
+  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">What do you love?</h1><p>${st.doneCats?.length?'Pick another, or see your favorites.':'Tap one to start. You can add the others after.'}</p></div><div class="ob-category-options" role="group" aria-label="Choose a category">${OB_CATEGORIES.map((c,i)=>obCatTile(c,!!st.doneCats?.includes(c.id),i)).join('')}</div>`;
   const nCat=st.categories?.length||0;setTimeout(obLoadCatArt,0);
-  footer=`<button class="ob-button ob-primary" onclick="obStartCategories()" ${!nCat?'disabled':''}>Continue →</button>${obLeaveLink(picks)}`;
+  footer=picks.length?`<button class="ob-button ob-primary" onclick="obGoReview()">See my favorites →</button>${obLeaveLink(picks)}`:obLeaveLink(picks);
+  obLogEvent('start');
  }else if(review){
-  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'A little more you.':'Make yourself at home.'}</h1><p>You can keep adding favorites whenever something comes to mind.</p></div><div class="ob-pick-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
+  body=`<div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${picks.length?'Your taste profile is taking shape.':'Make yourself at home.'}</h1><p>${picks.length?'Here’s the beginning of your cultural fingerprint. You can keep adding favorites whenever something comes to mind.':'You can add favorites whenever something comes to mind.'}</p></div><div class="ob-pick-grid">${picks.map(p=>`<div class="ob-pick-card">${onboardingArtwork(p)}<strong>${esc(p.title)}</strong></div>`).join('')}</div>`;
   footer=`<button class="ob-button ob-primary" onclick="obMoveCategory('finish')">See my profile →</button><button class="ob-text-link" onclick="obMoveCategory('choose')">Add more favorites</button>`;
  }else{
   const deck=st.mode==='deck';
-  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label} · ${(st.categoryIndex||0)+1} of ${st.categories.length}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'Swipe right or tap ♥ to add a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
-  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
+  body=`<button class="ob-text-link" onclick="obMoveCategory('choose')">← Categories</button><div class="ob-heading"><p>${cat.label}${st.categories.length>1?` · ${(st.categoryIndex||0)+1} of ${st.categories.length}`:''}</p><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'Swipe right or tap ♥ to add a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div><div class="ob-journey-modes" role="group" aria-label="Find favorites"><button class="ob-button" aria-pressed="${!deck}" onclick="setObMode('search')">Search favorites</button><button class="ob-button" aria-pressed="${deck}" onclick="setObMode('deck')">Help me remember</button></div>`;
+  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label><div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
   footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>${obLeaveLink(picks)}`;
  }
- el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
- if(!choose&&!review){if(st.mode==='deck')loadObDeck();else renderOnboardingSearchResults();updateOnboardingFooter(st);}
+ el.innerHTML=`<section class="ob-frame" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!st.doneCats?.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
+ if(!choose&&!review){if(st.mode==='deck')loadObDeck();else{loadOnboardingStarters();renderOnboardingSearchResults();}updateOnboardingFooter(st);}
 }
 
 // Type words at the end of a search act as a filter: "diplomat book", "dune movie", "the bear show".
@@ -19399,7 +19419,7 @@ const ACTIVITY_FEED_ITEMS = [
     art: 'https://covers.openlibrary.org/b/isbn/0060977493-L.jpg' },
   { label: 'Persuasion', sub: 'Jane Austen · Finished reading', color: '#22C55E', icon: 'book', tab: 'books', type: 'book',
     note: "Jane Austen's a very witty writer, and her wry observations of people are still relevant today.", timestamp: 'December 2024',
-    art: 'https://covers.openlibrary.org/b/isbn/9780141439686-L.jpg' },
+    art: '' },
 ];
 
 // ── CURRENT PLAYLIST ──
@@ -23839,7 +23859,7 @@ async function edLoad(slug) {
   const out = { col, items: (items || []).map(edFromRow) };
   edState.data.set(slug, out); return out;
 }
-function edFromRow(r) { return { id: r.id, kind: r.kind, title: r.title, creator: r.creator || '', year: r.year || null, tmdbId: r.tmdb_id || null, isbn: r.isbn || '', olKey: r.ol_key || '', appleId: r.apple_id || '', art: r.art_url || '', status: r.match_status, note: r.review_note || '' }; }
+function edFromRow(r) { return { id: r.id, kind: r.kind, title: r.title, creator: r.creator || '', year: r.year || null, tmdbId: r.tmdb_id || null, isbn: r.isbn || '', olKey: r.ol_key || '', appleId: r.apple_id || '', lookup: r.lookup_term || '', art: r.art_url || '', status: r.match_status, note: r.review_note || '' }; }
 // A list item → the same shape, with the kind it really is (a song is a song, an album an album).
 function edFromListItem(it) {
   const cat = it.cat || it.category;
@@ -23906,7 +23926,7 @@ async function openEditorialPage(slug = ED_HUB, { push = true } = {}) {
   if (!data) { el.innerHTML = `<div class="ed-wrap"><button type="button" class="ed-back" onclick="closeEditorialPage()">← Back</button><p class="ed-note">This collection isn’t available.</p></div>`; return; }
   edState.mine = null; edState.isAdmin = false;
   if (currentUser) { try { const { data: adm } = await sb.rpc('is_tastelist_admin'); edState.isAdmin = !!adm; } catch (_) {} }
-  if (currentUser) { try { edState.mine = await edMyYearItems(); } catch (_) {} try { const { data: recs } = await sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); } catch (_) {} }
+  if (currentUser) { try { edState.mine = await edMyYearItems(); } catch (_) {} try { const { data: recs } = await sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(edRecKey)); } catch (_) {} }
   track('edit_collection_view', { slug, signed_in: !!currentUser, has_list: !!edState.mine });
   if (edState.mine) track('edit_compare_view', { slug, items: edState.mine.items.length });
   renderEditorialPage();
@@ -23922,7 +23942,7 @@ function edTile(it, { save = false, mine = false } = {}) {
   const sq = ['song', 'album', 'artist', 'concert', 'podcast'].includes(it.kind);
   const label = [it.title, edKindLabel(it.kind), it.creator].filter(Boolean).join(', ');
   const key = esc(jsStr(mine ? 'm:' + (it._i ?? '') : it.id));
-  const saved = save && edState.saved.has(obNorm(it.title));
+  const saved = save && edSavedHas(it);
   const plus = save ? edActions(it) : '';
   return `<li class="ed-card"><button type="button" class="ed-cover${sq ? ' is-sq' : ''}" aria-label="${esc(label)}" onclick="edOpenItem('${key}')">${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="ed-cover-fallback">${esc(it.title.replace(/:.*$/, ''))}</span></button>${plus}
     <div class="ed-card-text"><b>${esc(it.title.replace(/:.*$/, ''))}</b><span>${esc(it._why || [edKindLabel(it.kind), it.creator].filter(Boolean).join(' · '))}</span></div></li>`;
@@ -24121,7 +24141,7 @@ function favActions(it, ctx, key) {
     const [hl, ht] = favHeartLabel(ctx, fi, false), [ml, mt] = favMarkLabel(fi, false);
     return `<div class="ed-acts"><button type="button" class="ed-act" aria-label="${ml}" title="${mt}" onclick="edStartSignup()">${ED_ICON.mark}</button><button type="button" class="ed-act" aria-label="${hl}" title="${ht}" onclick="edStartSignup()">${ED_ICON.heart}</button></div>`;
   }
-  const fav = ctx === 'year' ? edInMine(fi) : favInAll(fi), saved = edState.saved.has(obNorm(fi.title));
+  const fav = ctx === 'year' ? edInMine(fi) : favInAll(fi), saved = edSavedHas(fi);
   const [hl, ht] = favHeartLabel(ctx, fi, fav), [ml, mt] = favMarkLabel(fi, saved);
   return `<div class="ed-acts"><button type="button" class="ed-act${saved ? ' is-done' : ''}" data-mark="${esc(key)}" aria-pressed="${saved}" aria-label="${ml}" title="${mt}" onclick="favMark(this,'${k}')">${ED_ICON.mark}</button><button type="button" class="ed-act${fav ? ' is-done' : ''}" data-fav="${esc(key)}" data-ctx="${ctx}" aria-pressed="${fav}" aria-label="${hl}" title="${ht}" onclick="favHeart(this,'${k}','${ctx}')">${ED_ICON.heart}</button></div>`;
 }
@@ -24151,17 +24171,22 @@ async function favHeart(btn, key, ctx) {
     if (e?.message !== 'cancelled') showToast(e?.message === SESSION_EXPIRED_MESSAGE ? e.message : 'Couldn’t update your favorites. Please try again.');
   } finally { btn.disabled = false; favBusy.delete(lock); }
 }
+// What's Next matches by type and title, so a book and a podcast with the same name don't light each other up.
+const edRecTypeOf = k => typeof wnRecType === 'function' ? wnRecType(k) : (k === 'movie' ? 'film' : k);
+const edRecKey = r => (r.type || '') + '|' + obNorm(r.title);
+const edSavedKey = it => edRecTypeOf(it.kind) + '|' + obNorm(it.title);
+const edSavedHas = it => edState.saved.has(edSavedKey(it)) || edState.saved.has('|' + obNorm(it.title));   // older saves with no type
 async function favMark(btn, key) {
   const fi = favItems.get(key); if (!fi) return;
   if (!currentUser) return edStartSignup();
   if (btn.disabled) return; btn.disabled = true;
-  const n = obNorm(fi.title), uid = currentUser.id;
+  const n = edSavedKey(fi), uid = currentUser.id;
   try {
-    if (edState.saved.has(n)) {
-      const { data: rows, error } = await sb.from('friend_recs').select('id,title').eq('user_id', uid); if (error) throw error;
-      const ids = (rows || []).filter(r => obNorm(r.title) === n).map(r => r.id);
+    if (edSavedHas(fi)) {
+      const { data: rows, error } = await sb.from('friend_recs').select('id,title,type').eq('user_id', uid); if (error) throw error;
+      const ids = (rows || []).filter(r => edRecKey(r) === n || (!r.type && obNorm(r.title) === obNorm(fi.title))).map(r => r.id);
       if (ids.length) { const r = await sb.from('friend_recs').delete().in('id', ids); if (r.error) throw r.error; }
-      edState.saved.delete(n); showToast(`Removed ${favShort(fi.title)} from What’s Next`);
+      edState.saved.delete(n); edState.saved.delete('|' + obNorm(fi.title)); showToast(`Removed ${favShort(fi.title)} from What’s Next`);
       track('edit_unsaved_from_next', { slug: edState.slug, kind: fi.kind });
     } else {
       const type = wnRecType ? wnRecType(fi.kind) : (fi.kind === 'movie' ? 'film' : fi.kind);
@@ -24173,8 +24198,8 @@ async function favMark(btn, key) {
     }
     loadFriendRecsFromSupabase?.(uid)?.catch?.(() => {});
     document.querySelectorAll('.ed-act[data-mark]').forEach(b => {
-      const it = favItems.get(b.dataset.mark); if (!it || obNorm(it.title) !== n) return;
-      const on = edState.saved.has(n), [l, t] = favMarkLabel(it, on);
+      const it = favItems.get(b.dataset.mark); if (!it || edSavedKey(it) !== n) return;
+      const on = edSavedHas(it), [l, t] = favMarkLabel(it, on);
       b.classList.toggle('is-done', on); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', l.replace(/&amp;/g, '&')); b.title = t;
     });
   } catch (_) { showToast('Couldn’t update What’s Next. Please try again.'); }
@@ -24312,11 +24337,28 @@ async function edApplePump() {
 const edTrackNorm = t => obNorm(String(t || '').replace(/\s*[\(\[](feat|ft|with)\.?\s[^\)\]]*[\)\]]/ig, '').replace(/\s+-\s+(single|ep)$/i, ''));
 async function edLookup(it, slug) {
   if (it.kind === 'podcast') {   // the show's artwork from Apple Podcasts
-    const d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(it.title)}&media=podcast&entity=podcast&limit=10`);
-    const res = (d.results || []).filter(x => obNorm(x.collectionName) === obNorm(it.title) || obNorm(x.collectionName).startsWith(obNorm(it.title)));
-    const pick = res[0] || null;
-    if (!pick) return { status: 'needs_review', note: 'No Apple Podcasts show with this title' };
-    return { status: 'matched', apple: String(pick.collectionId || ''), art: (pick.artworkUrl600 || pick.artworkUrl100 || '').replace(/\d+x\d+bb/, '600x600bb') };
+    const art = x => (x?.artworkUrl600 || x?.artworkUrl100 || '').replace(/\d+x\d+bb/, '600x600bb');
+    // A known Apple id is exact.
+    if (it.appleId) {
+      const d = await edApple(slug, `https://itunes.apple.com/lookup?id=${encodeURIComponent(it.appleId)}&entity=podcast`);
+      const x = (d.results || []).find(r => r.collectionId); if (x) return { status: 'matched', apple: String(x.collectionId), art: art(x) };
+    }
+    // Otherwise search the show's name (a season's parent feed when one is set), and when a host or network is
+    // known, require it in the show's artist: generic titles ("The Idiot", "Raven") match many shows.
+    const name = it.lookup || it.title, creator = it.creator || '';
+    const words = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !['the', 'and', 'podcast', 'podcasts', 'productions', 'media', 'studios', 'news'].includes(w));
+    const byCreator = x => { const a = words(x.artistName); return words(creator).some(w => a.includes(w)); };
+    const named = x => obNorm(x.collectionName) === obNorm(name) || obNorm(x.collectionName).startsWith(obNorm(name));
+    let d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&media=podcast&entity=podcast&limit=25`);
+    let res = (d.results || []).filter(named);
+    let pick = creator ? res.find(byCreator) : res[0];
+    if (!pick && creator) {
+      d = await edApple(slug, `https://itunes.apple.com/search?term=${encodeURIComponent(name + ' ' + creator)}&media=podcast&entity=podcast&limit=25`);
+      res = [...res, ...(d.results || []).filter(named)];
+      pick = res.find(byCreator) || (new Set(res.map(x => x.collectionId)).size === 1 ? res[0] : null);   // one show by that name: it's the one
+    }
+    if (!pick) return { status: 'needs_review', note: creator ? `No Apple Podcasts show named “${name}” from ${creator}` : 'No Apple Podcasts show with this title' };
+    return { status: 'matched', apple: String(pick.collectionId || ''), art: art(pick) };
   }
   if (it.kind === 'movie' || it.kind === 'tv') {
     const q = encodeURIComponent(it.title.replace(/:.*$/, ''));
@@ -24408,7 +24450,7 @@ async function openEditHub({ push = true } = {}) {
   let cols = []; try { cols = await edLoadYear(); } catch (_) {}
   if (!cols.length) { el.innerHTML = `<div class="ed-wrap"><button type="button" class="ed-back" onclick="closeEditorialPage()">← Back</button><p class="ed-note">This isn’t available.</p></div>`; return; }
   if (currentUser && edState.mine === null) { try { edState.mine = await edMyYearItems(); } catch (_) {} }
-  if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
+  if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(edRecKey)); edState.savedLoaded = true; } catch (_) {} }
   track('edit_hub_view', { signed_in: !!currentUser, has_list: !!edState.mine });
   renderEditHub();
   for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (edState.slug === ED_HUB) renderEditHub(); });
@@ -24477,7 +24519,7 @@ async function loadDiscover() {
     DS.alltime ? DS.alltime : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 10 }).then(r => r.data || []).catch(() => [])]);
   DS.trending = trending; DS.alltime = alltime; edState.mine = mine ?? edState.mine;
   if (currentUser && !favAll) favAllIndex().then(() => { if (currentTopView === 'discover') renderDiscover(); }).catch(() => {});
-  if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } catch (_) {} }
+  if (currentUser && !edState.savedLoaded) { try { const { data: recs } = await sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id); edState.saved = new Set((recs || []).map(edRecKey)); edState.savedLoaded = true; } catch (_) {} }
   el.dataset.ready = '1'; renderDiscover();
   dsFillTrendingArt();
   for (const c of cols) edFillArt(c, { limit: 4 }).then(() => { if (currentTopView === 'discover') renderDiscover(); });
@@ -24488,6 +24530,7 @@ async function dsFillTrendingArt() {
   await Promise.all(need.map(async r => {
     try {
       if (r.tmdb_id && ['movie', 'tv'].includes(r.kind)) { const x = await tmdbFetch(`/${r.kind}/${r.tmdb_id}`); if (x.ok) { const j = await x.json(); if (j.poster_path) r.art_url = TMDB_IMG + j.poster_path; } }
+      else if (r.kind === 'book') { const a = await fetchBookCover(r.title, r.sub || ''); if (a) r.art_url = a; }   // same cover as on profiles
       else { const l = await edLookup({ kind: r.kind, title: r.title, creator: r.sub || '' }); if (l?.art) r.art_url = l.art; }
     } catch (_) {}
   }));
@@ -24514,7 +24557,7 @@ function prefetchOtherTabs() {
         DS.trending ? null : sb.rpc('discover_trending', { p_days: 30, p_min_people: 2, p_limit: 24 }).then(r => { if (!DS.trending) DS.trending = r.data || []; }, () => {}),
         DS.alltime ? null : sb.rpc('tastelist_alltime_top', { p_min_people: 2, p_limit: 10 }).then(r => { if (!DS.alltime) DS.alltime = r.data || []; }, () => {}),
         currentUser && edState.mine === null ? edMyYearItems().then(m => { if (edState.mine === null) edState.mine = m; }, () => {}) : null,
-        currentUser && !edState.savedLoaded ? sb.from('friend_recs').select('title').eq('user_id', currentUser.id).then(({ data }) => { if (!edState.savedLoaded) { edState.saved = new Set((data || []).map(r => obNorm(r.title))); edState.savedLoaded = true; } }, () => {}) : null,
+        currentUser && !edState.savedLoaded ? sb.from('friend_recs').select('title,type').eq('user_id', currentUser.id).then(({ data }) => { if (!edState.savedLoaded) { edState.saved = new Set((data || []).map(edRecKey)); edState.savedLoaded = true; } }, () => {}) : null,
         currentUser ? favAllIndex().catch(() => {}) : null]);
     } catch (_) {}
   };
@@ -28548,7 +28591,7 @@ const BOOKS_SHAPED = [
   { title: 'Atlas Shrugged',      author: 'Ayn Rand',      year: '1957', cover: 'https://covers.openlibrary.org/b/isbn/9780451191144-L.jpg' },
   { title: 'The Fountainhead',    author: 'Ayn Rand',      year: '1943', cover: '' },
   { title: 'Pride and Prejudice', author: 'Jane Austen',   year: '1813', cover: 'https://covers.openlibrary.org/b/isbn/9780141439518-L.jpg' },
-  { title: 'Persuasion',          author: 'Jane Austen',   year: '1817', cover: 'https://covers.openlibrary.org/b/isbn/9780141439686-L.jpg' },
+  { title: 'Persuasion',          author: 'Jane Austen',   year: '1817', cover: '' },
   { title: 'The Stranger',        author: 'Albert Camus',  year: '1942', cover: '' },
   { title: 'The Westing Game',    author: 'Ellen Raskin',  year: '1978', cover: 'https://covers.openlibrary.org/b/isbn/9780142401200-L.jpg' },
   { title: 'Wuthering Heights',   author: 'Emily Brontë', year: '1847', cover: 'https://covers.openlibrary.org/b/isbn/9780141439556-L.jpg' },
@@ -28563,7 +28606,7 @@ const BOOKS_REREAD = [
   { title: 'Harry Potter and the Half-Blood Prince',   author: 'J.K. Rowling', year: '2005', cover: '' },
   { title: 'Harry Potter and the Deathly Hallows',     author: 'J.K. Rowling', year: '2007', cover: '' },
   { title: 'Pride and Prejudice',                      author: 'Jane Austen',  year: '1813', cover: 'https://covers.openlibrary.org/b/isbn/9780141439518-L.jpg' },
-  { title: 'Persuasion',                               author: 'Jane Austen',  year: '1817', cover: 'https://covers.openlibrary.org/b/isbn/9780141439686-L.jpg' },
+  { title: 'Persuasion',                               author: 'Jane Austen',  year: '1817', cover: '' },
   { title: 'Mansfield Park',                           author: 'Jane Austen',  year: '1814', cover: '' },
   { title: 'The Westing Game',                         author: 'Ellen Raskin', year: '1978', cover: 'https://covers.openlibrary.org/b/isbn/9780142401200-L.jpg' },
 ];
@@ -28595,7 +28638,6 @@ function preferredBookCover(title, author) {
     atlasshrugged:['Ayn Rand','9780451191144'],
     thefountainhead:['Ayn Rand','9780451191151'],
     prideandprejudice:['Jane Austen','9780141439518'],
-    persuasion:['Jane Austen','9780141439686'],
     thestranger:['Albert Camus','9780679720201'],
     thewestinggame:['Ellen Raskin','9780142401200'],
     wutheringheights:['Emily Bronte','9780141439556'],
@@ -31068,7 +31110,7 @@ html body .ds-col-text b{font-family:'Newsreader',Georgia,serif!important}
   .ds-card .ds-save:not(.is-done){opacity:0;transition:opacity .15s}
   .ds-card:hover .ds-save,.ds-card:focus-within .ds-save{opacity:1}
 }
-.ds-sources{margin:12px 0 0;font-size:13px;color:#a6a3a1}
+.ds-sources{margin:0;padding:2px 20px 20px;font-size:13px;line-height:1.45;color:#a6a3a1}   /* appended to the card itself, so it brings its own padding to match the card's sections */
 @media (max-width:1100px){.ds-row{grid-template-columns:repeat(5,minmax(0,1fr))}.ds-row:not(.is-open) .ds-card:nth-child(n+6){display:none}}
 @media (max-width:700px){
   .ds-page{--ds-gut:20px}
