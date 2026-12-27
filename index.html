@@ -14280,9 +14280,27 @@ function enhanceStreamLinks(root = document) {
   });
   root.querySelectorAll('.listen-btn[data-post-music]:not([data-ml-prep])').forEach(prepareListenButton);
 }
+// A Listen button for a title card when we have no saved Apple Music / Spotify link: it finds one in the
+// viewer's music app when tapped (or asks which app, the first time).
+function musicListenRowHtml(kind, q) {
+  if (!String(q || '').trim()) return '';
+  const svc = getMusicService();
+  return `<div class="stream-links listen-wide" data-listen="1" style="padding:0 20px 14px;display:flex;gap:8px;"><button type="button" class="listen-btn" data-apple="" data-spotify="" data-q="${esc(q)}" data-kind="${esc(kind)}" onclick="listenOpen(this, event)">${LISTEN_ICON}<span>${svc ? esc(MUSIC_SERVICES[svc].name) : 'Listen'}</span></button>`
+    + `<button type="button" class="listen-switch" aria-label="Choose music service" title="Choose music service" onclick="openListenChooser(this.previousElementSibling, event)">▾</button></div>`;
+}
+// Podcasts: open the show in the viewer's podcast app (exact Apple page when we know its id), ▾ to switch.
+function podcastListenRowHtml(item) {
+  const c = item.catalog_item || {};
+  const d = podcastListenData({ kind: 'podcast', title: c.title || item.label || item.title || '', catalogId: c.catalogId || '', url: c.url || '' });
+  if (!d || !d.show) return '';
+  const svc = podcastTargetService(d), name = PODCAST_SERVICES[svc].name;
+  const attrs = Object.entries(d).map(([k, v]) => `data-${k.replace(/[A-Z]/g, ch => '-' + ch.toLowerCase())}="${esc(v)}"`).join(' ');
+  return `<div class="stream-links listen-wide" data-listen="1" style="padding:0 20px 14px;display:flex;gap:8px;"><button type="button" class="listen-btn pod-listen" ${attrs} title="Listen on ${esc(name)}" onclick="openPodcastListen(this, event)">${LISTEN_ICON}<span>${esc(name)}</span></button>`
+    + `<button type="button" class="listen-switch" aria-label="Choose podcast app" title="Choose podcast app" onclick="openPodcastChooser(this.previousElementSibling, event)">▾</button></div>`;
+}
 function relabelListenButtons() {
   const svc = getMusicService();
-  document.querySelectorAll('.listen-btn span').forEach(sp => { sp.textContent = sp.parentElement.dataset.postMusic ? postMusicLabel(sp.parentElement.dataset) : svc ? MUSIC_SERVICES[svc].name : 'Listen'; });
+  document.querySelectorAll('.listen-btn:not(.pod-listen) span').forEach(sp => { sp.textContent = sp.parentElement.dataset.postMusic ? postMusicLabel(sp.parentElement.dataset) : svc ? MUSIC_SERVICES[svc].name : 'Listen'; });
   document.querySelectorAll('.listen-btn[data-post-music]').forEach(b => { const t = postMusicTitle(b.dataset); b.title = t; b.setAttribute('aria-label', t); });
 }
 let listenChooserFor = null;
@@ -22632,7 +22650,7 @@ function listenLinkHtml(a){
  return `<span class="post-listen-wrap" onclick="event.stopPropagation()"><button type="button" class="post-listen" ${attrs} title="Listen on ${esc(PODCAST_SERVICES[svc].name)}" aria-label="Listen on ${esc(PODCAST_SERVICES[svc].name)}" onclick="openPodcastListen(this,event)">Listen ↗</button><button type="button" class="post-listen-switch" aria-label="Choose podcast app" title="Choose podcast app" onclick="openPodcastChooser(this.previousElementSibling,event)">▾</button></span>`;
 }
 function relabelPodcastButtons() {
-  document.querySelectorAll('.post-listen[data-show]').forEach(b => { const t = 'Listen on ' + PODCAST_SERVICES[podcastTargetService(b.dataset)].name; b.title = t; b.setAttribute('aria-label', t); });
+  document.querySelectorAll('.post-listen[data-show], .pod-listen[data-show]').forEach(b => { const n = PODCAST_SERVICES[podcastTargetService(b.dataset)].name, t = 'Listen on ' + n; b.title = t; b.setAttribute('aria-label', t); const sp = b.classList.contains('pod-listen') && b.querySelector('span'); if (sp) sp.textContent = n; });
 }
 // A link for that app: the poster's own link when it's already that app; an exact Apple Podcasts
 // page when we know the Apple IDs; otherwise a search in that app for the episode (or show).
@@ -23994,7 +24012,7 @@ function edOpenItemObj(it) {
     if (host && !host.querySelector('.ds-sources')) host.insertAdjacentHTML('beforeend', `<p class="ds-sources">On ${esc(it.sources)}’s year-end lists.</p>`); }, 350);
   const kind = it.kind === 'concert' ? 'artist' : it.kind;
   openActivitySummary({ _inPost: true, label: it.title, title: it.title, sub: it.creator || '', art: it.art || '', art_url: it.art || '', icon: kind, tmdb_id: it.tmdbId || null, tmdbId: it.tmdbId || null,
-    catalog_item: { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: it.creator } : it.creator ? { artist: it.creator } : {}) },
+    catalog_item: { kind, title: it.title, art: it.art || '', ...(it.tmdbId ? { id: it.tmdbId } : {}), ...(kind === 'book' ? { author: it.creator } : it.creator ? { artist: it.creator } : {}), ...(kind === 'podcast' && it.appleId ? { catalogId: it.appleId } : {}) },
     tab: ({ movie: 'movies', tv: 'tv', book: 'books', song: 'music', album: 'albums', artist: 'music', podcast: 'podcasts' })[kind] || 'profile' });
 }
 // ── One-tap favorites ──
@@ -25961,6 +25979,8 @@ function activitySummaryHtml(item, summary, loading) {
         ${item.appleMusicUrl ? `<a class="stream-link apple" href="${item.appleMusicUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎵 Apple Music</a>` : ''}
         ${item.spotifyUrl ? `<a class="stream-link spotify" href="${item.spotifyUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎧 Spotify</a>` : ''}
       </div>` : ''}
+      ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && !item.appleMusicUrl && !item.spotifyUrl ? musicListenRowHtml(summaryIdentity(item).kind, summaryIdentity(item).kind === 'artist' ? (item.label || item.title || '') : (item.artQuery || [item.label, item.sub].filter(Boolean).join(' '))) : ''}
+      ${['podcast','episode'].includes(summaryIdentity(item).kind) && !loading ? podcastListenRowHtml(item) : ''}
       ${item._inPost ? '' : `<div style="padding:0 20px 20px;">
         <button onclick="switchTab('${item.tab}', document.getElementById('tab-btn-${item.tab}')); closeActivitySummary();" style="width:100%;background:${iconColor}18;border:1px solid ${iconColor}33;color:${iconColor};font-size:13px;font-weight:600;font-family:inherit;padding:10px;border-radius:10px;cursor:pointer;">Go to ${tabLabel}</button>
       </div>`}
