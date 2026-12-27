@@ -4925,6 +4925,37 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 #view-onboarding-container .ob-review-view .ob-footer .ob-primary{flex:1 1 auto;white-space:nowrap;min-height:46px;}
 #view-onboarding-container .ob-review-view .ob-footer .ob-text-link{flex:0 0 auto;white-space:nowrap;}
 </style>
+<style id="defining-picks-grid">
+/* Small collections: a shelf of covers, all one height so the tops line up; squares are simply wider. */
+#profile-picks .taste-picks-grid{--shelf-h:128px;display:flex;flex-wrap:wrap;gap:18px 12px;align-items:flex-start;margin:6px 0 0;}
+@media(min-width:701px){#profile-picks .taste-picks-grid{--shelf-h:170px;gap:22px 16px;}}
+.taste-pick{display:block;flex:0 0 auto;width:calc(var(--shelf-h)*2/3);padding:0;margin:0;border:0;background:none;font:inherit;color:var(--text);text-align:left;cursor:pointer;}
+.taste-pick.is-sq{width:var(--shelf-h);}
+.taste-pick-art{position:relative;display:block;width:100%;height:var(--shelf-h);border-radius:8px;overflow:hidden;background:var(--surface2);border:1px solid var(--border);box-shadow:0 10px 24px rgba(0,0,0,.3);transition:transform .18s ease,box-shadow .18s ease;}
+.taste-pick-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;}
+.taste-pick-art img[hidden]{display:none;}
+.taste-pick-art>span{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;color:#cbb0f4;}
+.taste-pick-art>span[hidden]{display:none;}
+.taste-pick:hover .taste-pick-art{transform:translateY(-3px);box-shadow:0 16px 30px rgba(0,0,0,.4);}
+.taste-pick:focus-visible{outline:2px solid #cbb0f4;outline-offset:4px;border-radius:8px;}
+.taste-pick strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:8px 0 0;font-size:12.5px;font-weight:500;line-height:1.3;}
+.taste-picks-add{margin:16px 0 2px;}
+.taste-add-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:999px;border:1px solid rgba(203,176,244,.4);background:transparent;color:#cbb0f4;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
+.taste-add-btn:hover{background:rgba(203,176,244,.1);border-color:rgba(203,176,244,.6);}
+@media(prefers-reduced-motion:reduce){.taste-pick-art{transition:none;}}
+</style>
+<style id="defining-picks-extra">
+.ob-import-link{display:block;margin:10px 2px 0;padding:4px 0;border:0;background:none;font:inherit;font-size:13px;color:var(--muted);text-align:left;cursor:pointer;}
+.ob-import-link span{color:#cbb0f4;font-weight:600;}
+.ob-import-link:hover span,.ob-import-link:focus-visible span{text-decoration:underline;text-underline-offset:3px;}
+.profile-welcome-note{margin:10px 0 0!important;font-size:12.5px!important;color:var(--muted)!important;}
+.dynamic-taste-art[data-tab="podcasts"]{aspect-ratio:1/1;}
+/* A category with one pick: one normal-sized cover, centred on the card's tint, not stretched to fill it. */
+html body #profile-picks .dynamic-taste-art[data-count="1"]{background:color-mix(in srgb,var(--taste-color) 10%,#141417)!important;}
+html body #profile-picks .dynamic-taste-art[data-count="1"] .dynamic-taste-cell{display:flex!important;align-items:center;justify-content:center;background:none;}
+html body #profile-picks .dynamic-taste-art[data-count="1"] .dynamic-taste-cell img{position:static!important;width:auto!important;height:auto!important;max-width:52%;max-height:72%;object-fit:contain!important;border-radius:6px;box-shadow:0 12px 28px rgba(0,0,0,.45);}
+html body #profile-picks .dynamic-taste-art[data-count="1"][data-tab="music"] .dynamic-taste-cell img,html body #profile-picks .dynamic-taste-art[data-count="1"][data-tab="podcasts"] .dynamic-taste-cell img{max-width:60%;max-height:60%;}
+</style>
 </head>
 <body>
 <div id="list-route-loader" role="status" aria-live="polite"><span class="list-route-spinner" aria-hidden="true"></span><span>Opening list…</span></div>
@@ -13642,6 +13673,11 @@ const OB_REMEMBER_COPY = { book: 'Swipe through beloved books to rediscover your
 function obRememberCardHtml(cat){
  return `<button type="button" class="ob-remember" onclick="setObMode('deck')"><span class="ob-remember-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6" y="3.5" width="12" height="15" rx="2" transform="rotate(8 12 11)" opacity=".55"/><rect x="5" y="5" width="12" height="15" rx="2" transform="rotate(-6 11 12.5)"/></svg></span><span class="ob-remember-text"><strong>Help me remember</strong><small>${esc(OB_REMEMBER_COPY[cat.id]||'Swipe through beloved favorites to rediscover yours.')}</small></span><span class="ob-remember-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button>`;
 }
+// Movies and Books: one quiet line offering the existing Letterboxd / Goodreads import.
+function obImportLinkHtml(cat){
+ const src=cat.id==='movie'?['letterboxd','Letterboxd','your films']:cat.id==='book'?['goodreads','Goodreads','your books']:null;
+ return src?`<button type="button" class="ob-import-link" onclick="openTasteImport('${src[0]}','onboarding')">On ${src[1]}? <span>Import ${src[2]} →</span></button>`:'';
+}
 function obLeaveLink(picks) {
  return picks.length?'':`<button class="ob-text-link ob-quiet-leave" onclick="obMoveCategory('finish')">Skip for now</button>`;
 }
@@ -13668,7 +13704,7 @@ function renderOnboardingJourney() {
   const deck=st.mode==='deck';
   // Search first; "Help me remember" (the swipe deck) is a card below the search field.
   body=`<div class="ob-topline">${deck?`<button class="ob-text-link ob-back" onclick="setObMode('search')">← Back to search</button>`:`<button class="ob-text-link ob-back" onclick="obMoveCategory('choose')">← Categories</button>`}${obLeaveLink(picks)}</div><div class="ob-heading"><h1 id="onboarding-title" tabindex="-1">${deck?'Anything here feel like you?':`Which ${cat.id==='music'?'artists or albums':cat.id==='tv'?'shows or comedians':cat.label.toLowerCase()} do you love?`}</h1><p>${deck?'Swipe right or tap ♥ to add a favorite.':'Add the favorites that come to mind. There’s no minimum.'}</p></div>`;
-  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label>${obRememberCardHtml(cat)}<div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
+  body+=deck?'<div id="ob-deck" class="ob-deck" aria-live="polite"></div>':`<label class="ob-search"><span aria-hidden="true">⌕</span><input id="ob-search" type="search" aria-label="${cat.hint}" placeholder="${cat.hint}" value="${esc(st.query)}" oninput="onOnboardingSearch(this.value)" ${!ready?'disabled':''}><button type="button" aria-label="Clear search" onclick="clearOnboardingSearch()">×</button></label>${obRememberCardHtml(cat)}${obImportLinkHtml(cat)}<div id="ob-starters"></div><div id="ob-results" aria-live="polite"></div><div id="ob-feedback" role="status"></div>`;
   footer=`<div class="obf-status"><span id="ob-selection-tray" class="ob-selection-tray"></span><span class="obf-text"><strong id="ob-selection-count"></strong><small id="ob-footer-hint"></small></span></div><button id="ob-add-button" class="ob-button ob-primary" onclick="obFooterPrimary()"></button>`;
  }
  el.innerHTML=`<section class="ob-frame${!choose&&!review?' ob-cat-view':''}${review?' ob-review-view':''}" aria-labelledby="onboarding-title"><header class="ob-top"><img class="ob-wordmark" src="${TL_LOGO_SRC}" alt="TasteList">${obProgress(review?3:choose&&!picks.length?1:2,picks.length)}${picks.length?`<button class="ob-exit" onclick="obMoveCategory('finish')">Finish for now</button>`:''}</header><main class="ob-content">${body}</main><footer class="ob-footer ob-category-footer"><p id="ob-footer-feedback" role="alert" hidden></p>${footer}</footer></section>`;
@@ -14244,6 +14280,8 @@ async function applyTasteImport() {
       state.pending.push(item); added++;
     });
     closeTasteImport();
+    // Save right away, like every other pick in onboarding, so the counts update.
+    if (added) { try { await saveOnboardingSelection(); } catch (_) {} renderOnboardingJourney(); }
     renderOnboardingSearchResults();
     showToast(`${added} pick${added === 1 ? '' : 's'} from ${TASTE_IMPORT_SOURCES[tasteImport.source].name} added to your selection.`);
     return;
@@ -17070,7 +17108,8 @@ function renderFavoritesFilterBar() {
   if (bar) {
     const chips = present.length > 1 ? [{ key: 'all', label: 'All' }, ...present] : [];
     // While the profile has under five favorites, the dotted "Add another favorite" card is the only add button in All.
-    const showCta = owner && present.length > 0 && !(filter === 'all' && !profileTasteReadiness().ready);
+    // In All, "+ Add favorites" sits under Your Defining Picks, so a lone round + would only repeat it.
+    const showCta = owner && present.length > 0 && !(filter === 'all' && !chips.length);
     bar.hidden = !chips.length && !showCta;
     const chipsHtml = chips.length ? `<div class="fav-chips">${chips.map(t => `<button type="button" class="fav-chip" id="fav-chip-${t.key}" aria-pressed="${t.key === filter}" onclick="switchFavoritesFilter('${t.key}')">${t.label}</button>`).join('')}</div>` : '';
     const plus = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
@@ -27537,8 +27576,9 @@ function initialTasteProfileHtml() {
  // Presentation-only examples: never passed to a picker or written to favorites.
  return `<section class="profile-welcome-editorial" aria-labelledby="profile-welcome-title">
   <div class="profile-welcome-copy"><h3 id="profile-welcome-title">What do you love?</h3>
-  <p>Pick five things that define your taste. A book you couldn't put down. An album you always return to. A film you'll never forget.</p>
-  <button type="button" class="ed-primary" onclick="resumeOnboarding()">Choose your first favorite</button></div>
+  <p>The stories, sounds and characters that stay with you. Start with a few favorites and make this space yours.</p>
+  <button type="button" class="ed-primary" onclick="resumeOnboarding()">Add your first favorite</button>
+  <p class="profile-welcome-note">No minimum. One favorite is enough to start.</p></div>
   <figure class="profile-example-collage" aria-label="Example artwork, not your favorites">
    <div class="profile-example-art">
     ${PROFILE_EXAMPLES.map(x => { const src = profileExampleArt[x.key] || ''; return `<div class="profile-example-cover is-${x.shape}" data-example="${x.key}"><span>${esc(x.title)}</span><img ${src ? `src="${esc(src)}"` : 'hidden'} alt="${esc(x.title)} — example ${x.kind}" onload="this.hidden=false" onerror="this.hidden=true"></div>`; }).join('')}
@@ -27561,6 +27601,20 @@ function tasteRevealHtml(groups,owner,ready=false){
  }).join('');
  return `<section class="taste-reveal${ready?' is-ready':''}" aria-label="${ready?'Favorites':'Favorites so far'}">${owner&&!ready?'<p class="taste-reveal-lede">Your taste profile is taking shape.</p>':''}<p class="ob-done-count">${n} ${n===1?'favorite':'favorites'}${owner&&!ready?' added':''}</p><div class="ob-done-gallery" data-count="${Math.min(picks.length,4)}">${cards}</div>${owner&&!ready?'<button type="button" class="ob-done-add" onclick="openProfileMediaPicker()"><span aria-hidden="true">+</span> Add another favorite</button>':''}</section>`;
 }
+// Your Defining Picks: each favorite as its own artwork with its title, the same at 1 favorite or 50.
+// Categories take turns (in their saved order) so a big collection shows a mix; the full lists follow below.
+const DEFINING_PICKS_MAX = 12;
+const DEFINING_SHELF_UNDER = 6;   // a small collection reads best as covers; a fuller one as category cards
+const DEFINING_SQUARE_KINDS = ['artist','album','song','podcast','episode','author','comedian'];
+function definingPicksGridHtml(groups, owner){
+ const queues=groups.map(g=>g.items.map(p=>({p,g}))), picks=[];
+ while(picks.length<DEFINING_PICKS_MAX&&queues.some(q=>q.length))for(const q of queues){if(q.length&&picks.length<DEFINING_PICKS_MAX)picks.push(q.shift());}
+ const cards=picks.map(({p,g})=>{
+  const art=tastePickArt(g.tab,p)||p.art||'', sq=['music','podcasts'].includes(g.tab)||DEFINING_SQUARE_KINDS.includes(p._tasteKind);
+  return `<button type="button" class="taste-pick${sq?' is-sq':''}" onclick="goToFavorites('${g.tab}')" aria-label="${esc(p.title)}, ${esc(g.label)}"><span class="taste-pick-art${sq?' is-sq':''}">${art?`<img src="${esc(art)}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">`:''}<span ${art?'hidden':''}>${esc(String(p.title).trim().charAt(0))}</span></span><strong>${esc(p.title)}</strong></button>`;
+ }).join('');
+ return `<div class="taste-picks-grid">${cards}</div>${owner?`<div class="taste-picks-add"><button type="button" class="taste-add-btn" onclick="openProfileMediaPicker()"><span aria-hidden="true">+</span> Add favorites</button></div>`:''}`;
+}
 function renderDynamicProfilePicks(){
  try{renderTasteFriendPanel();}catch(_){}
  syncInitialTasteProfile();
@@ -27573,22 +27627,20 @@ function renderDynamicProfilePicks(){
  const readiness=profileTasteReadiness(groups);el.dataset.profileReady=String(readiness.ready);
  const share=document.getElementById('profile-share-cta');if(share)share.hidden=!(owner&&populated.length);   // any favorites make a share card
  const resume=document.getElementById('profile-onboarding-resume');if(resume)resume.hidden=!(owner&&readiness.ready);
- const progress=owner?(readiness.ready?'':`<div class="taste-emerging-wrap"><button type="button" class="taste-emerging-card" onclick="openProfileMediaPicker()"><span class="taste-emerging-title">Your taste is taking shape.</span><span class="taste-emerging-cta">+ Add another favorite</span></button></div>`):'';
+ const progress='';   // one favorite is a complete profile: no "taking shape" card
  const header=document.getElementById('defining-picks-header');
  if(header){header.hidden=false;const name=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'Their';header.innerHTML=`${esc(owner?'Your':possessiveName(name))} Defining Picks${populated.length?`<span class="ed-sub">${owner?'Your all-time favorites':`${esc(possessiveName(name))} all-time favorites`}</span>`:''}`;}
  const current=()=>el._tasteRenderToken===token&&viewedProfile?.id===profileId;
  const render=()=>{
   if(!current())return;
   if(isInitialTasteProfile()){el.innerHTML=initialTasteProfileHtml();return;}
-  // Under five picks, or everything in one category: one centred gallery instead of a lone box.
-  if(populated.length&&(!readiness.ready||populated.length===1)){el.innerHTML=tasteRevealHtml(populated,owner,readiness.ready);return;}
-  el.innerHTML=(populated.length?`<div class="dynamic-taste-grid" data-count="${populated.length}">${populated.map(g=>{
+  el.innerHTML=(populated.length&&readiness.total<DEFINING_SHELF_UNDER?definingPicksGridHtml(populated,owner):populated.length?`<div class="dynamic-taste-grid" data-count="${populated.length}">${populated.map(g=>{
    const picks=g.items.slice(0,4),first=picks[0];
    return `<button type="button" class="dynamic-taste-card" style="--taste-color:${g.color}" onclick="goToFavorites('${g.tab}')" aria-label="Explore ${g.label}: ${g.items.length} favorites"><div class="dynamic-taste-card-heading"><span>${badgeIcon(g.icon,14)}</span>${esc(g.label)}</div><div class="dynamic-taste-art" data-count="${picks.length}" data-tab="${g.tab}">${picks.map(p=>{
     const art=tastePickArt(g.tab,p)||p.art||'';
     return `<div class="dynamic-taste-cell">${art?`<img src="${esc(art)}" alt="${esc(p.title)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false">`:''}<span ${art?'hidden':''}>${esc(p.title)}</span></div>`;
    }).join('')}</div><div class="dynamic-taste-caption"><strong>${esc(first.title)}</strong><span>${esc(first.artist||first.author||({artist:'Favorite artist',album:'Favorite album',song:'Favorite song',movie:'Top favorite film',tv:'Top TV pick',book:'Top book pick',author:'Favorite author'}[first._tasteKind]))}</span></div></button>`;
-  }).join('')}</div>`:`<div class="dynamic-taste-empty">${owner?'<h3>Start with five things you love</h3><p>A few favorite songs, albums, artists, movies, shows or books make this profile yours.</p><button type="button" class="ed-primary" onclick="resumeOnboarding()">Add your first favorite</button>':'<p>No favorites shared yet.</p>'}</div>`)+
+  }).join('')}</div>${owner?`<div class="taste-picks-add"><button type="button" class="taste-add-btn" onclick="openProfileMediaPicker()"><span aria-hidden="true">+</span> Add favorites</button></div>`:''}`:`<div class="dynamic-taste-empty">${owner?'<h3>What do you love?</h3><p>The stories, sounds and characters that stay with you. Start with a few favorites and make this space yours.</p><button type="button" class="ed-primary" onclick="resumeOnboarding()">Add your first favorite</button><p class="profile-welcome-note">No minimum. One favorite is enough to start.</p>':'<p>No favorites shared yet.</p>'}</div>`)+
   (populated.length?progress:'')+
   (owner&&readiness.ready&&populated.length&&empty.length?`<section class="dynamic-taste-explore" aria-label="Explore more of your taste"><h3>Explore more of your taste</h3><div>${empty.map(g=>`<button type="button" onclick="addProfileTasteFavorite('${g.tab}')">+ Add ${g.label}</button>`).join('')}</div></section>`:'');
  };
