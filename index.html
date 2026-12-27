@@ -4849,6 +4849,31 @@ html body .ob-category-options .ob-cat .ob-cat-text strong{font-family:var(--ob-
 .pp-secondary{border:1px solid var(--border);border-radius:999px;padding:12px 16px;font:inherit;background:none;color:var(--text);cursor:pointer}
 .pp-dismiss{margin-top:10px;background:none;border:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;align-self:center}
 </style>
+<style id="profile-welcome-refine">
+/* Welcome card: smaller artwork, tighter rhythm, a clearer call to action. Copy and behaviour unchanged. */
+.profile-welcome-editorial{margin:12px auto 24px;padding:12px 0;gap:clamp(20px,4vw,48px);}
+html body .profile-welcome-editorial h3{margin:0 0 12px;}
+.profile-welcome-copy p{line-height:1.65;margin:0 0 20px;}
+.profile-welcome-copy .ed-primary{min-height:48px;padding:13px 26px;font-size:15.5px;font-weight:600;border-radius:12px;box-shadow:0 10px 26px rgba(124,77,255,.32);}
+.profile-example-art{min-height:0;padding:14px 8px 10px;max-width:380px;margin:0 auto;}
+.profile-example-cover{flex:0 1 31%;}
+.profile-example-cover.is-poster{aspect-ratio:2/3;}
+.profile-example-cover.is-square{aspect-ratio:1;}
+.profile-example-cover img{object-fit:cover;}
+.profile-example-cover img[hidden]{display:none;}
+.profile-example-collage figcaption{margin-top:10px;}
+.profile-example-colors{margin-top:6px;}
+@media(max-width:600px){
+ .profile-welcome-editorial{gap:10px;margin:0 auto 12px;padding:2px 0 4px;}
+ .profile-example-collage{width:100%;}
+ .profile-example-art{padding:12px 8px 6px;max-width:250px;margin:0 auto;}
+ .profile-example-collage figcaption{margin-top:4px;}
+ .profile-example-colors{margin-top:4px;}
+ html body .profile-welcome-editorial h3{font-size:31px;margin:0 0 8px;}
+ .profile-welcome-copy p{font-size:15px;line-height:1.55;margin:0 auto 14px;}
+ .profile-welcome-copy .ed-primary{display:block;width:100%;max-width:420px;margin:0 auto;min-height:50px;font-size:16px;}
+}
+</style>
 </head>
 <body>
 <div id="list-route-loader" role="status" aria-live="polite"><span class="list-route-spinner" aria-hidden="true"></span><span>Opening list…</span></div>
@@ -27339,7 +27364,28 @@ function syncInitialTasteProfile() {
  section.classList.toggle('profile-first-visit',initial);
  return changed;
 }
+// The welcome card's example artwork (presentation only). Covers come from the catalogs the app already
+// uses and are remembered on this device; the title shows until an image loads.
+const PROFILE_EXAMPLES = [
+ { key: 'gwh', kind: 'film', title: 'Good Will Hunting', shape: 'poster', find: async () => { const d = await fetchMovieDetail(489); return d?.poster ? TMDB_IMG + d.poster : ''; } },
+ { key: 'hp1', kind: 'book', title: "Harry Potter and the Sorcerer's Stone", shape: 'poster', find: () => fetchBookCover("Harry Potter and the Sorcerer's Stone", 'J.K. Rowling') },
+ { key: 'abbey', kind: 'album', title: 'Abbey Road', shape: 'square', find: () => lookupAlbumCover('Abbey Road', 'The Beatles') }
+];
+const profileExampleArt = (() => { try { return JSON.parse(localStorage.getItem('tl_profile_example_art_v1') || '{}'); } catch (_) { return {}; } })();
+let profileExampleArtStarted = false;
+function loadProfileExampleArt() {
+ if (profileExampleArtStarted || PROFILE_EXAMPLES.every(x => profileExampleArt[x.key])) return;
+ profileExampleArtStarted = true;
+ PROFILE_EXAMPLES.filter(x => !profileExampleArt[x.key]).forEach(async x => {
+  let url = ''; try { url = String(await x.find() || ''); } catch (_) {}
+  if (!/^https:\/\//.test(url)) return;
+  profileExampleArt[x.key] = url;
+  try { localStorage.setItem('tl_profile_example_art_v1', JSON.stringify(profileExampleArt)); } catch (_) {}
+  document.querySelectorAll(`.profile-example-cover[data-example="${x.key}"] img`).forEach(img => { img.src = url; });
+ });
+}
 function initialTasteProfileHtml() {
+ setTimeout(loadProfileExampleArt, 0);
  // Presentation-only examples: never passed to a picker or written to favorites.
  return `<section class="profile-welcome-editorial" aria-labelledby="profile-welcome-title">
   <div class="profile-welcome-copy"><h3 id="profile-welcome-title">What do you love?</h3>
@@ -27347,9 +27393,7 @@ function initialTasteProfileHtml() {
   <button type="button" class="ed-primary" onclick="resumeOnboarding()">Choose your first favorite</button></div>
   <figure class="profile-example-collage" aria-label="Example artwork, not your favorites">
    <div class="profile-example-art">
-    <div class="profile-example-cover"><span>OK Computer</span><img src="https://i.scdn.co/image/ab67616d0000b273c8b444df094279e70d0ed856" alt="OK Computer — example album" onerror="this.hidden=true"></div>
-    <div class="profile-example-cover"><span>Martyr!</span><img src="https://covers.openlibrary.org/b/isbn/9780593537619-L.jpg" alt="Martyr! — example book" onerror="this.hidden=true"></div>
-    <div class="profile-example-cover"><span>Super Trouper</span><img src="https://i.scdn.co/image/ab67616d0000b2734864124e98f306c2d18ec280" alt="Super Trouper — example album" onerror="this.hidden=true"></div>
+    ${PROFILE_EXAMPLES.map(x => { const src = profileExampleArt[x.key] || ''; return `<div class="profile-example-cover is-${x.shape}" data-example="${x.key}"><span>${esc(x.title)}</span><img ${src ? `src="${esc(src)}"` : 'hidden'} alt="${esc(x.title)} — example ${x.kind}" onload="this.hidden=false" onerror="this.hidden=true"></div>`; }).join('')}
    </div>
    <figcaption>A little inspiration · Example artwork, not your picks</figcaption>
    <div class="profile-example-colors" aria-hidden="true"><i style="--dot:#a78bfa"></i><i style="--dot:#ff705c"></i><i style="--dot:#3b9fff"></i><i style="--dot:#22c55e"></i></div>
