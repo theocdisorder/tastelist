@@ -4945,6 +4945,17 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 @media(prefers-reduced-motion:reduce){.taste-pick-art{transition:none;}}
 </style>
 <style id="defining-picks-extra">
+.title-conv .tc-thread{border-bottom:1px solid var(--border);}
+.title-conv .tc-thread .tc-post{border-bottom:0;cursor:default;}
+.title-conv .tc-thread .tc-post:hover{background:transparent;}
+.title-conv .tc-thread .tc-post-main{flex:1;}
+.title-conv .tc-open{margin-left:auto;padding:0;border:0;background:none;font:inherit;font-size:12px;font-weight:600;color:#cbb0f4;cursor:pointer;white-space:nowrap;}
+.title-conv .tc-spoiler{padding:0;border:0;background:none;font:inherit;font-size:14px;color:var(--muted);font-style:italic;cursor:pointer;text-align:left;}
+.title-conv .tc-comments{padding:0 20px 10px 66px;}
+.title-conv .tc-comments:empty{display:none;}
+.title-conv .tc-reply{margin:0 0 6px;padding:0;border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:#cbb0f4;cursor:pointer;}
+@media (max-width:640px){.title-conv .tc-comments{padding-left:20px;}}
+
 .sugg-row{margin:0 0 18px;}
 .sugg-back{align-self:flex-start;margin:0 0 6px;padding:4px 0;border:0;background:none;font:inherit;font-size:13.5px;font-weight:600;color:#cbb0f4;cursor:pointer;}
 .sugg-row-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;}
@@ -9174,18 +9185,22 @@ async function openTitleConversation(id) {
   if (!g.art) g.art = rows.map(titleArtOf).find(Boolean) || '';
   let critics = [];
   titleCriticLists(g.label, g.kind).then(c => { critics = c; if (c.length) window.__titleConversationRender?.(); });
+  // Each post with its whole note and its whole comment thread (with a reply box), so the conversation
+  // about a title can be read and joined in one place. Spoiler posts stay folded until opened.
   const item = (r, i) => {
     const name = firstNameOnly(r.profiles.display_name) || r.profiles.username;
     const isSpoiler = isSpoilerPost(r), note = String(r.note || '').trim();
-    const body = !note ? `<span class="tc-empty">${esc(r.sub || 'No note')}</span>`
-      : isSpoiler ? `<span class="tc-empty">Spoilers · tap to read</span>`
-      : spoilerHtml(note.length > 280 ? note.slice(0, 280).replace(/\s+\S*$/, '') + '…' : note, 'p:' + r.id);   // a preview inside a tappable row: no links (a button can't hold buttons)
+    const body = isSpoiler ? `<button type="button" class="tc-spoiler" onclick="openTitleConversationPost(${i})">Spoilers · tap to read</button>`
+      : note ? spoilerHtml(note, 'p:' + r.id) : `<span class="tc-empty">${esc(r.sub || 'No note')}</span>`;
     const part = tvPartLabel(r.catalog_item?.attachment);
-    return `<button type="button" class="tc-post" onclick="openTitleConversationPost(${i})">
-      ${profileAvatarHtml({ ...r.profiles, id: r.user_id }, 34)}
-      <span class="tc-post-main"><span class="tc-post-meta"><strong>${esc(name)}</strong><span>${esc(shortActivityDate(postedDateOf(r)))}</span>${part ? `<span>${esc(part)}</span>` : ''}${privateBadgeHtml(r)}</span>
-      <span class="tc-post-body">${body}</span></span>
-    </button>`;
+    return `<article class="tc-thread" data-post-id="${esc(String(r.id))}">
+      <div class="tc-post">
+        ${profileAvatarHtml({ ...r.profiles, id: r.user_id }, 34)}
+        <div class="tc-post-main"><span class="tc-post-meta"><strong>${esc(name)}</strong><span>${esc(shortActivityDate(postedDateOf(r)))}</span>${part ? `<span>${esc(part)}</span>` : ''}${privateBadgeHtml(r)}<button type="button" class="tc-open" onclick="openTitleConversationPost(${i})">Open post</button></span>
+        <div class="tc-post-body">${body}</div></div>
+      </div>
+      ${isSpoiler ? '' : `<div class="tc-comments" id="tc-cm-${esc(String(r.id))}"></div>`}
+    </article>`;
   };
   const fanChip = f => {
     const name = firstNameOnly(f.display_name) || f.username;
@@ -9201,11 +9216,29 @@ async function openTitleConversation(id) {
     const ratings = ['movie', 'tv'].includes(g.kind) ? rtSlotHtml(g.kind, tmdbId, g.label) : g.kind === 'book' ? bookLinksHtml(g.label, rows.map(r => r.catalog_item?.attachment?.author).find(Boolean) || '') : '';
     const criticHtml = critics.length ? `<p class="tc-critics">On critics’ lists: ${critics.map(c => `<button type="button" onclick="closeActivitySummary();openEditorialPage('${esc(jsStr(c.slug))}')">${esc(c.short_name || c.title)}</button>`).join(', ')}</p>` : '';
     const extras = ratings || criticHtml ? `<div class="tc-extras">${ratings ? `<div class="tc-ratings">${ratings}</div>` : ''}${criticHtml}</div>` : '';
+    // Someone is typing a comment: don't redraw under them; the late extras can wait.
+    const typing = [...content.querySelectorAll('.tc-comments textarea, .tc-comments input[type="text"]')].some(x => x === document.activeElement || x.value);
+    if (typing) return;
     content.innerHTML = `<div class="post-view title-conv">${head(rows.length, fans.length)}${extras}${fanHtml}${postHtml}</div>`;
+    // Threads with comments open in full; a post nobody has answered yet just offers a quiet "Comment".
+    rows.forEach(r => {
+      const el = document.getElementById('tc-cm-' + r.id); if (!el) return;
+      const name = firstNameOnly(r.profiles.display_name) || r.profiles.username;
+      const quiet = () => { el.innerHTML = `<button type="button" class="tc-reply" onclick="tcOpenThread('${esc(jsStr(String(r.id)))}')">Comment on ${esc(possessiveName(name))} post</button>`; };
+      const cached = COMMENT_CACHE[engagementKey('activity_feed', r.id)]?.items;
+      if (cached?.length) { showCommentsPanel(el, 'activity_feed', r.id, active); return; }
+      quiet();
+      loadComments('activity_feed', r.id).then(items => { if (active() && items?.length && el.isConnected && el.querySelector('.tc-reply')) showCommentsPanel(el, 'activity_feed', r.id, active); });
+    });
   };
   window.__titleConversationRender = render;
   render();
   window.__titleConversationBack = () => openTitleConversation(id);
+}
+function tcOpenThread(id) {
+  const el = document.getElementById('tc-cm-' + id); if (!el) return;
+  showCommentsPanel(el, 'activity_feed', id, () => el.isConnected);
+  setTimeout(() => el.querySelector('textarea, input[type="text"]')?.focus(), 60);
 }
 // The same page from anywhere (a post, a title card): label + kind identify the title.
 let titleConvSeq = 0;
@@ -9970,6 +10003,10 @@ function returnToSignedOutHome() {
   returningToSignedOutHome = true;
   // A fresh page clears the old feed, profile banner, and in-flight account UI.
   try {
+    // Signed out: drop the saved copies of this person's profile and feed from the device.
+    Object.keys(localStorage).filter(k => /^tl_(feed|profile)_snap:/.test(k)).forEach(k => localStorage.removeItem(k));
+  } catch (_) {}
+  try {
     sessionStorage.removeItem('tl_join_intent');
     sessionStorage.removeItem('tl_onboarding_return_list');
   } catch (_) {}
@@ -9990,10 +10027,32 @@ async function signOut() {
   }
 }
 
-async function loadCurrentProfile() {
+// Your own profile row. The copy saved on this device is used at once so the app can open without
+// waiting on the network; the fresh copy replaces it a moment later (and redraws the name/photo).
+function profileSnapKey(id) { return 'tl_profile_snap:' + id; }
+async function fetchCurrentProfile(id) {
+  const { data } = await sb.from('profile_directory').select('*').eq('id', id).single();
+  try { if (data) localStorage.setItem(profileSnapKey(id), JSON.stringify({ t: Date.now(), p: data })); } catch (_) {}
+  return data || null;
+}
+async function loadCurrentProfile({ fast = false } = {}) {
   if (!sb || !currentUser) { currentProfile = null; return; }
-  const { data } = await sb.from('profile_directory').select('*').eq('id', currentUser.id).single();
-  currentProfile = data || null;
+  const id = currentUser.id;
+  let snap = null;
+  if (fast) { try { snap = JSON.parse(localStorage.getItem(profileSnapKey(id)) || 'null'); } catch (_) {} }
+  if (snap?.p?.id === id && Date.now() - (snap.t || 0) < 14 * 864e5) {
+    currentProfile = snap.p;
+    fetchCurrentProfile(id).then(fresh => {
+      if (!fresh || currentUser?.id !== id) return;
+      const changed = JSON.stringify(fresh) !== JSON.stringify(currentProfile);
+      currentProfile = fresh;
+      if (!changed) return;
+      if (isOwnProfile && viewedProfile?.id === id) Object.assign(viewedProfile, { username: fresh.username, display_name: fresh.display_name, avatar_url: fresh.avatar_url, bio: fresh.bio, taste_sentence: fresh.taste_sentence, is_public: fresh.is_public, section_labels: fresh.section_labels });
+      try { renderAuthWidget(); updateProfileHeaderAndBanner(); renderFeedComposer?.(); } catch (_) {}
+    }).catch(() => {});
+    return;
+  }
+  currentProfile = await fetchCurrentProfile(id);
 }
 
 const defaultListCreates = new Map();
@@ -14913,7 +14972,7 @@ async function initAuth() {
   try {
     const { data: { session } } = await sb.auth.getSession();
     currentUser = session?.user || null;
-    await loadCurrentProfile();
+    await loadCurrentProfile({ fast: true });
     try { maybeOfferPasskey(); } catch (_) {}
     try { ensureForYou(); } catch (_) {}   // start building suggestions now, so they're ready when What's Next opens
   } catch (e) {
@@ -14924,8 +14983,7 @@ async function initAuth() {
     console.error('Auth check failed, treating as signed out:', e);
   }
   await resolveViewedProfile();
-  await resolveOnboardingProgress();
-  await checkFollowStatus();
+  await Promise.all([resolveOnboardingProgress(), checkFollowStatus()]);
   renderAuthWidget();
   updateProfileHeaderAndBanner();
   // Choose the route while the app is still hidden, before exposing any profile markup.
@@ -21605,7 +21663,7 @@ function reactionBadgeHtml(targetType, targetId) {
   return `<span style="position:relative;display:inline-flex;align-items:center;gap:5px;">
     ${state.mine
       ? `${pickerBtn(mineFirst, true)}${countBtn}<span>${state.total}</span></button>`
-      : `${state.total ? `${ordered.filter(e => e !== '❤️').slice(0, 2).length ? `<span class="reaction-others" aria-hidden="true">${ordered.filter(e => e !== '❤️').slice(0, 2).join('')}</span>` : ''}${pickerBtn(SL_ICON_HEART, false)}${countBtn}<span>${state.total}</span></button>` : pickerBtn(SL_ICON_HEART, false)}`}
+      : `${state.total ? `${pickerBtn(SL_ICON_HEART, false)}${countBtn}<span class="reaction-others" aria-hidden="true">${ordered.slice(0, 2).join('')}</span><span>${state.total}</span></button>` : pickerBtn(SL_ICON_HEART, false)}`}
     <div id="${pickerId}" style="display:none;position:absolute;bottom:100%;left:0;margin-bottom:6px;background:var(--surface3);border:1px solid var(--border2);border-radius:20px;padding:5px 6px;box-shadow:0 6px 20px rgba(0,0,0,0.4);align-items:center;gap:1px;z-index:20;white-space:nowrap;">
       ${REACTION_EMOJIS.map(e => `<button onclick="event.stopPropagation(); pickReaction('${targetType}','${targetId}','${e}')" style="background:${state.mine === e ? 'var(--surface2)' : 'none'};border:none;font-size:17px;line-height:1;padding:5px 6px;cursor:pointer;border-radius:8px;">${e}</button>`).join('')}
     </div>
@@ -25874,6 +25932,27 @@ async function loadMoreFeed() {
 // Each fresh load gets a number; an older load that finishes late is ignored, so coming back to the Feed
 // mid-load can't leave it empty or stuck (it used to skip the new load while the old one was "busy").
 let feedLoadSeq = 0;
+// The last feed this person saw, saved on the device and shown at once on the next visit while the fresh
+// one loads (posts only, first page, up to 3 days old). The fresh feed replaces it as soon as it arrives.
+function feedSnapKey() { return currentUser ? 'tl_feed_snap:' + currentUser.id : ''; }
+function saveFeedSnapshot(rows) {
+  const key = feedSnapKey(); if (!key) return;
+  try {
+    const keep = (rows || []).slice(0, 15).map(r => ({ ...r, art_url: r.art_url || titleArtOf(r) || r.art_url }));
+    const json = JSON.stringify({ t: Date.now(), rows: keep });
+    if (json.length < 400000) localStorage.setItem(key, json);
+  } catch (_) {}
+}
+function showFeedSnapshot(el) {
+  const key = feedSnapKey(); if (!key) return false;
+  let snap = null; try { snap = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) {}
+  if (!snap?.rows?.length || Date.now() - (snap.t || 0) > 3 * 864e5) return false;
+  try {
+    renderPublicFeed(snap.rows, 'following', false, true);
+    el.dataset.snapshot = '1';
+    return true;
+  } catch (_) { return false; }
+}
 async function fetchFeedPage(isFirstPage) {
   const el = document.getElementById('public-feed-items');
   if (!el || (!isFirstPage && publicFeedLoading)) return;
@@ -25881,7 +25960,7 @@ async function fetchFeedPage(isFirstPage) {
   const seq = isFirstPage ? ++feedLoadSeq : feedLoadSeq, stale = () => seq !== feedLoadSeq;
   publicFeedLoading = true;
   // Coming back to the Feed: keep showing what was there while the fresh copy loads (it swaps in when ready).
-  if (isFirstPage && !el.dataset.loaded) el.innerHTML = '<div style="padding:40px 0;text-align:center;color:var(--muted);font-size:13px;">Loading feed…</div>';
+  if (isFirstPage && !el.dataset.loaded && !showFeedSnapshot(el)) el.innerHTML = '<div style="padding:40px 0;text-align:center;color:var(--muted);font-size:13px;">Loading feed…</div>';
   try {
     if (feedAudienceIds === null) { const aud = await resolveFeedAudience(); if (stale()) return; feedAudienceIds = aud; }
     const followedIds=[...new Set([...feedAudienceIds,currentUser?.id].filter(Boolean))];
@@ -25904,7 +25983,8 @@ async function fetchFeedPage(isFirstPage) {
     await loadFeedStatuses(followedIds, null, pageRows.length ? pageRows[pageRows.length - 1].created_at : null, isFirstPage, !feedHasMore);
     if (stale()) return;
     renderPublicFeed(feedRows, feedMode, feedHasMore);
-    el.dataset.loaded = '1';
+    el.dataset.loaded = '1'; delete el.dataset.snapshot;
+    if (isFirstPage) saveFeedSnapshot(pageRows);
     resolvePublicFeedArt(pageRows);
     if (isFirstPage) prefetchOtherTabs();
     initFeedEngagement(pageRows);
@@ -26479,7 +26559,7 @@ function toggleFeedComments(targetId) {
   showCommentsPanel(el, 'activity_feed', targetId, () => openFeedCommentPanels.has(targetId));
 }
 
-function renderPublicFeed(rows, mode, hasMore) {
+function renderPublicFeed(rows, mode, hasMore, snapshot = false) {
   const el = document.getElementById('public-feed-items');
   if (!el) return;
   if(mode!=='following')return;
@@ -26495,6 +26575,7 @@ function renderPublicFeed(rows, mode, hasMore) {
   const items = rows.map(row => ({ t: new Date(row.created_at || 0).getTime(), html: () => publicActivityCardHtml(row) }))
     .concat(feedStatusGroups.map(g => ({ t: g.t, html: () => feedStatusHtml(g) })))
     .sort((a, b) => b.t - a.t);
+  if (snapshot) { el.innerHTML = items.map(x => x.html()).join('') + '<div style="text-align:center;color:var(--faint);font-size:12px;padding:8px 0;">Checking for new posts…</div>'; return; }
   el.innerHTML = suggRowSlot() + items.map(x => x.html()).join('') + footer + `<button class="onboarding-button" style="align-self:center" onclick="showPeopleToFollow()">Find more people</button>`;
   fillSuggRow();
 }
