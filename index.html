@@ -4945,6 +4945,8 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 @media(prefers-reduced-motion:reduce){.taste-pick-art{transition:none;}}
 </style>
 <style id="defining-picks-extra">
+.ci-heading-field[hidden]{display:none!important;}
+.ci-onlist{font-style:normal;color:#cbb0f4;}
 .title-conv .tc-thread{border-bottom:1px solid var(--border);}
 .title-conv .tc-thread .tc-post{border-bottom:0;cursor:default;}
 .title-conv .tc-thread .tc-post:hover{background:transparent;}
@@ -14098,6 +14100,8 @@ function onboardingMatchRank(item,q){
  if(title.startsWith(query)||bare.startsWith(query)||looseTitleMatch(item.title,q))return 1;
  if(title.split(' ').some((_,i,words)=>words.slice(i).join(' ').startsWith(query)))return 2;
  if(title.includes(query))return 3;
+ // Every word typed is in the title plus the creator ("martyr kaveh" → Martyr! by Kaveh Akbar).
+ {const have=new Set(looseTitleTokens(`${item.title||''} ${item.artist||item.author||''}`)),want=looseTitleTokens(q);if(want.length>1&&want.every(w=>have.has(w)))return 2;}
  if(norm(item.artist||item.author).startsWith(query))return 4;
  return 5;
 }
@@ -14133,7 +14137,14 @@ async function onboardingAutocompleteProvider(kind,q){
       return (data.results||[]).map(r=>({kind,id:r.artistId,title:r.artistName,genre:r.primaryGenreName,artist:r.artistName,label:'Artist',...(kind==='album'?{id:r.collectionId,title:r.collectionName,label:'Album',year:r.releaseDate?.slice(0,4),art:r.artworkUrl100?.replace('100x100bb','400x400bb')}:{})}));
     },()=>deezerAlbums(q));
     if(kind==='book') {
-      data=await onboardingSearchJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=16&fields=key,title,author_name,cover_i,first_publish_year`);
+      // Open Library reads ! + - : ? * ( ) " etc. as search commands ("martyr!" meant NOT), so send plain words.
+      const olq=String(q).replace(/[!+\-&|(){}\[\]^"~*?:\\/]+/g,' ').replace(/\s+/g,' ').trim()||q;
+      const olUrl=t=>`https://openlibrary.org/search.json?q=${encodeURIComponent(t)}&limit=16&fields=key,title,author_name,cover_i,first_publish_year`;
+      data=await onboardingSearchJSON(olUrl(olq));
+      // Open Library needs every word to match, so a half-typed last word ("martyr kaveh ak") finds nothing:
+      // try again without it.
+      const words=olq.split(' ');
+      if(!(data.docs||[]).length&&words.length>1)data=await onboardingSearchJSON(olUrl(words.slice(0,-1).join(' ')));
       return withBookSeries(q, dedupeCatalog((data.docs||[]).map(r=>({kind,id:r.key,title:r.title,author:r.author_name?.[0]||'',label:'Book',year:String(r.first_publish_year||''),art:preferredBookCover(r.title,r.author_name?.[0]||'')||(r.cover_i?`https://covers.openlibrary.org/b/id/${r.cover_i}-L.jpg?default=false`:'')}))).slice(0,10));
     }
     const response=await tmdbFetch(`/search/${kind}?query=${encodeURIComponent(q)}&page=1`);
@@ -23889,7 +23900,7 @@ async function ciOpenFromUrl(id) {
 function ciFreshItems(d) {
   if (!d?.items?.length) return [];
   const was = new Set(String(d.original || '').split(',').filter(Boolean));
-  return d.items.filter(it => !was.has(ciKey(it)));
+  return d.items.filter(it => !was.has(ciKey(it)) || d.repost?.has(ciKey(it)));
 }
 function ciRefreshCommentBtn() {
   const row = document.getElementById('ci-engage-row'); if (!row || !ciState.postId) return;
@@ -23934,7 +23945,7 @@ function renderCurrentlyInto() {
   const items = ciState.items;
   panel.hidden = !ciState.loaded || (!own && !items.length);
   const ctl = document.getElementById('happening-now-controls');
-  if (ctl) setHtmlIfChanged(ctl, own ? `<button type="button" class="ed-primary" onclick="openCiComposer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add item</button>` : '');
+  if (ctl) setHtmlIfChanged(ctl, own ? `<button type="button" class="ed-primary" onclick="openCiComposer({ add: true })"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add item</button>` : '');
   if (panel.hidden) { setHtmlIfChanged(el, ''); return; }
   const owner = { id: pid, name: viewedProfile?.display_name || viewedProfile?.username || '' };
   if (!items.length) {
@@ -24060,14 +24071,18 @@ async function openCiComposer(opts = {}) {
     if (currentUser?.id !== uid) return;
     items = (data || []).map(ciFixRow).map(r => ({ ...(r.item || {}), status: r.status, _rowId: r.id }));
   }
+  // "Add item" opens just what you're adding: your other titles stay on the list (and in the draft, so
+  // nothing is removed) but aren't shown, so a note clearly goes with the new title, not the whole list.
+  const addOnly = !!opts.add && !opts.post;
   ciDraft = { uid, items, original: items.map(ciKey).join(','), text, links: opts.post ? noteLinksOf(opts.post) : [], heading: opts.post?.catalog_item?.heading || '', private: priv, showMore: priv, saving: false, editPostId: opts.post?.id || null,
-    adding: !items.length, q: '', results: [], searching: false, seq: 0, error: '' };
+    addOnly, adding: addOnly || !items.length, q: '', results: [], searching: false, seq: 0, error: '' };
   ciEnsureModal().hidden = false; document.body.classList.add('fc-open');
   renderCiComposer();
   setTimeout(() => { if (ciDraft) document.getElementById(ciDraft.adding ? 'ci-query' : 'ci-text')?.focus(); }, 0);
 }
 const CI_DEFAULT_HEADING = 'What I’m into right now';
 function ciChanged() { return !!ciDraft && (ciDraft.items.map(ciKey).join(',') !== ciDraft.original || !!ciDraft.text.trim() || !!ciDraft.headingTouched); }
+function ciAddOnlyEmpty() { return !!ciDraft?.addOnly && !ciFreshItems(ciDraft).length; }
 function closeCiComposer() {
   if (!ciDraft || ciDraft.saving) return;
   if (ciChanged() && !confirm('Discard your changes?')) return;
@@ -24076,44 +24091,69 @@ function closeCiComposer() {
 function renderCiComposer() {
   const panel = document.getElementById('ci-panel'); if (!panel || !ciDraft) return;
   const d = ciDraft, dis = d.saving ? 'disabled' : '', editing = !!d.editPostId;
-  const rows = d.items.map((it, i) => `<div class="ci-row">${ciArtHtml(it)}<div class="ci-row-text">${ciLabelHtml(it.status)}<strong>${esc(it.title)}</strong>${ciMeta(it) ? `<small>${esc([it.label, ciMeta(it)].filter(Boolean).join(' · '))}</small>` : ''}</div><button type="button" class="ci-row-x" onclick="ciRemove(${i})" aria-label="Remove ${esc(it.title)}" ${dis}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join('');
+  const shown = d.addOnly ? new Set(ciFreshItems(d).map(ciKey)) : null;
+  const rows = d.items.map((it, i) => shown && !shown.has(ciKey(it)) ? '' : `<div class="ci-row">${ciArtHtml(it)}<div class="ci-row-text">${ciLabelHtml(it.status)}<strong>${esc(it.title)}</strong>${ciMeta(it) ? `<small>${esc([it.label, ciMeta(it)].filter(Boolean).join(' · '))}</small>` : ''}</div><button type="button" class="ci-row-x" onclick="ciRemove(${i})" aria-label="Remove ${esc(it.title)}" ${dis}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join('');
   const search = d.adding ? `<div class="ci-search-wrap"><label class="update-sr" for="ci-query">Search for a title</label>
      <div class="fc-search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="ci-query" placeholder="Search books, movies, shows, music, podcasts…" autocomplete="off" value="${esc(d.q)}" oninput="ciSearch(this.value)" onkeydown="if(event.key==='ArrowDown'){const r=document.querySelector('#ci-results .fc-result');if(r){event.preventDefault();r.focus();}}else if(event.key==='Escape'&&ciDraft.items.length){event.stopPropagation();ciDraft.adding=false;renderCiComposer();}" ${dis}></div>
      <div id="ci-results" aria-live="polite">${ciResultsHtml()}</div></div>`
     : `<button type="button" class="ci-add-another" onclick="ciDraft.adding=true;renderCiComposer();setTimeout(()=>document.getElementById('ci-query')?.focus(),0)" ${dis}>+ Add another title</button>`;
-  const canShare = d.items.length > 0 && !d.saving && d.text.length <= 3000;
-  panel.innerHTML = `<header class="fc-head"><div class="fc-head-text"><h2 id="ci-title">${editing ? 'Edit update' : 'What are you into right now?'}</h2><p>${editing ? 'Changes here only affect this post, not your profile.' : 'Share what you’re reading, watching or listening to.'}</p></div><button type="button" class="fc-close" aria-label="Close" onclick="closeCiComposer()">×</button></header>
+  const fresh = ciFreshItems(d);
+  const canShare = (d.addOnly ? fresh.length : d.items.length) > 0 && !d.saving && d.text.length <= 3000;
+  const title = editing ? 'Edit update' : d.addOnly ? 'Add to Currently into' : 'Edit Currently into';
+  const sub = editing ? 'Changes here only affect this post, not your profile.' : d.addOnly ? 'What are you reading, watching or listening to?' : 'Reorder or remove what you’re into right now.';
+  const notePh = d.addOnly && fresh.length === 1 ? `Add a thought about ${favShort(fresh[0].title)} (optional)` : d.addOnly && fresh.length > 1 ? 'Add a thought about these (optional)' : 'Add a thought (optional)';
+  panel.innerHTML = `<header class="fc-head"><div class="fc-head-text"><h2 id="ci-title">${esc(title)}</h2><p>${esc(sub)}</p></div><button type="button" class="fc-close" aria-label="Close" onclick="closeCiComposer()">×</button></header>
    <div class="fc-body">
-    <div class="ci-heading-field"><label for="ci-heading">Post title <span>(you can change it)</span></label><input id="ci-heading" maxlength="80" value="${esc(d.heading || CI_DEFAULT_HEADING)}" placeholder="${esc(CI_DEFAULT_HEADING)}" oninput="ciDraft.heading=this.value;ciDraft.headingTouched=true" ${dis}></div>
+    <div class="ci-heading-field"${d.addOnly && !d.showMore ? ' hidden' : ''}><label for="ci-heading">Post title <span>(you can change it)</span></label><input id="ci-heading" maxlength="80" value="${esc(d.heading || CI_DEFAULT_HEADING)}" placeholder="${esc(CI_DEFAULT_HEADING)}" oninput="ciDraft.heading=this.value;ciDraft.headingTouched=true" ${dis}></div>
     ${rows ? `<div class="ci-rows">${rows}</div>` : ''}
     ${search}
     <label class="update-sr" for="ci-text">Add a thought</label>
-    <textarea id="ci-text" class="fc-text ci-text" rows="2" maxlength="3000" placeholder="Add a thought (optional)" oninput="ciDraft.text=this.value;this.style.height='auto';this.style.height=Math.min(this.scrollHeight+2,240)+'px';ciSyncButtons()" ${dis}>${esc(d.text)}</textarea>
+    <textarea id="ci-text" class="fc-text ci-text" rows="2" maxlength="3000" placeholder="${esc(notePh)}" oninput="ciDraft.text=this.value;this.style.height='auto';this.style.height=Math.min(this.scrollHeight+2,240)+'px';ciSyncButtons()" ${dis}>${esc(d.text)}</textarea>
     ${d.showMore ? `<label class="ci-private"><input type="checkbox" ${d.private ? 'checked' : ''} onchange="ciDraft.private=this.checked;ciSyncButtons()" ${dis}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Only me <span>Share the post just for yourself. Your profile list isn’t affected.</span></label>` : ''}
     <p class="fc-status ci-error" role="alert">${esc(d.error)}</p>
    </div>
    <footer class="fc-foot ci-foot">
-    ${(() => { if (editing || d.private) return ''; const fresh = ciFreshItems(d);
-      return fresh.length ? `<p class="ci-share-note">Friends will see ${fresh.length === 1 ? `<strong>${esc(fresh[0].title)}</strong>` : `your ${fresh.length} new titles`} as a quick update in their Feed. Share with a note to make it a post.</p>` : ''; })()}
-    ${d.showMore ? '' : `<button type="button" class="fc-more-toggle" onclick="ciDraft.showMore=true;renderCiComposer()">More options</button>`}
-    <div class="ci-actions">${editing ? `<button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Saving…' : 'Save changes'}</button>`
-      : `<button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>${ciFreshItems(d).length && !d.private ? 'Just add it' : 'Save without posting'}</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${canShare ? '' : 'disabled'}>${d.saving ? 'Sharing…' : d.private ? 'Save for me' : 'Share with a note'}</button>`}</div>
+    <div id="ci-foot-main">${ciFootHtml(d)}</div>
    </footer>`;
   const t = document.getElementById('ci-text'); if (t && d.text) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 240) + 'px'; }
   if (t && !d.saving) noteLinkerBind('ci-text', { get: () => d.links || [], set: v => { d.links = v; }, own: '' });
 }
+// Adding always puts the title on your Currently into and in friends' feeds; a note, when typed, is
+// posted with it.
+function ciFootHtml(d) {
+  const editing = !!d.editPostId, fresh = ciFreshItems(d), hasText = !!d.text.trim();
+  const ok = !d.saving && d.text.length <= 3000, more = d.showMore ? '' : `<button type="button" class="fc-more-toggle" onclick="ciDraft.showMore=true;renderCiComposer()">More options</button>`;
+  if (editing) return `${more}<div class="ci-actions"><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${d.items.length && ok ? '' : 'disabled'}>${d.saving ? 'Saving…' : 'Save changes'}</button></div>`;
+  if (d.private) return `<p class="ci-share-note">Only you will see this.</p>${more}<div class="ci-actions"><button type="button" class="ci-skip" id="ci-skip" onclick="ciSubmit(false)" ${d.saving ? 'disabled' : ''}>Save without a post</button><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${d.items.length && ok ? '' : 'disabled'}>${d.saving ? 'Saving…' : 'Save for me'}</button></div>`;
+  if (!fresh.length) return `${more}<div class="ci-actions"><button type="button" class="fc-submit" id="ci-save" onclick="ciSubmit(false)" ${d.saving || d.addOnly ? 'disabled' : ''}>${d.saving ? 'Saving…' : d.addOnly ? 'Add to Currently into' : 'Save changes'}</button></div>`;
+  // Titles already on your list, picked again, are shared as a post (with or without a note): a quick
+  // update only covers titles that are new to the list, so this is how they reach friends' feeds.
+  const reposts = fresh.filter(it => d.repost?.has(ciKey(it))), adds = fresh.filter(it => !d.repost?.has(ciKey(it)));
+  if (reposts.length) {
+    const names = list => list.length === 1 ? `<strong>${esc(list[0].title)}</strong>` : list.length === 2 ? `<strong>${esc(list[0].title)}</strong> and <strong>${esc(list[1].title)}</strong>` : `${list.length} titles`;
+    const line = adds.length
+      ? `Adds ${names(adds)} to your Currently into and posts ${names(fresh)}${hasText ? ' with your note' : ''} to friends’ feeds.`
+      : `Posts ${names(fresh)}${hasText ? ' with your note' : ''} to friends’ feeds.`;
+    return `<p class="ci-share-note">${line}</p>${more}<div class="ci-actions"><button type="button" class="fc-submit" id="ci-share" onclick="ciSubmit(true)" ${ok ? '' : 'disabled'}>${d.saving ? 'Posting…' : adds.length ? 'Add and post' : 'Post'}</button></div>`;
+  }
+  const what = fresh.length === 1 ? `<strong>${esc(fresh[0].title)}</strong>` : `your ${fresh.length} new titles`;
+  const line = hasText ? `Adds ${what} to your Currently into and posts your note to friends’ feeds.` : `Adds ${what} to your Currently into. Friends will see it in their feed.`;
+  // One button: a note, if written, goes with it (deleting the text is how you drop it).
+  return `<p class="ci-share-note">${line}</p>${more}<div class="ci-actions"><button type="button" class="fc-submit" id="ci-save" onclick="ciSubmit(${hasText})" ${ok ? '' : 'disabled'}>${d.saving ? 'Adding…' : 'Add to Currently into'}</button></div>`;
+}
 function ciLinksField(d, text) { const t = String(text || ''), l = (d.links || []).filter(x => t.includes(x.text)); return l.length ? { links: l } : {}; }
 function ciSyncButtons() {
-  const d = ciDraft, b = document.getElementById('ci-share'); if (!d || !b) return;
-  b.disabled = !(d.items.length > 0 && !d.saving && d.text.length <= 3000);
-  if (!d.editPostId && !d.saving) b.textContent = d.private ? 'Save for me' : 'Share update';
+  const d = ciDraft; if (!d) return;
+  // Typing the first letter of a note (or clearing it) changes which buttons make sense.
+  const foot = document.getElementById('ci-foot-main'), html = ciFootHtml(d);
+  if (foot && foot.__html !== html) { foot.innerHTML = html; foot.__html = html; }
 }
 function ciResultsHtml() {
   const d = ciDraft; if (!d) return '';
   if (d.q.trim().length < 2) return '';
   if (d.searching && !d.results.length) return '<p class="fc-results-note">Searching…</p>';
   if (!d.results.length) return `<p class="fc-results-note">${d.searchFailed ? 'Search isn’t responding right now. Try again in a moment.' : 'No matches. Try another spelling or the creator’s name.'}</p>`;
-  return `<div class="fc-results" role="listbox" aria-label="Matching titles">${d.results.map((p, i) => `<button type="button" role="option" class="fc-result" onclick="ciPick(${i})">${feedThumbHtml(p)}<span class="fc-result-text"><strong>${esc(p.title)}</strong><small>${esc([CI_STATUS[ciStatusFor(p.kind)]?.label, feedKindLabel(p), p.artist || p.author, p.year].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>`;
+  return `<div class="fc-results" role="listbox" aria-label="Matching titles">${d.results.map((p, i) => `<button type="button" role="option" class="fc-result" onclick="ciPick(${i})">${feedThumbHtml(p)}<span class="fc-result-text"><strong>${esc(p.title)}</strong><small>${p._onList ? '<em class="ci-onlist">On your Currently into</em> · ' : ''}${esc([p._onList ? '' : CI_STATUS[ciStatusFor(p.kind)]?.label, feedKindLabel(p), p.artist || p.author, p.year].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>`;
 }
 function ciSearch(q) {
   const d = ciDraft; if (!d) return;
@@ -24127,9 +24167,12 @@ function ciSearch(q) {
     const query = parsed.kind ? parsed.q : q.trim();
     const res = await Promise.allSettled(kinds.map(k => onboardingAutocompleteProvider(k, query)));
     if (!ciDraft || seq !== ciDraft.seq) return;
-    const taken = new Set(ciDraft.items.map(ciKey)), seen = new Set();
+    // Adding: titles already on your list still show (marked), so you can post about one again.
+    const onList = new Set(String(ciDraft.original || '').split(',').filter(Boolean)), picked = new Set(ciFreshItems(ciDraft).map(ciKey)), seen = new Set();
+    const taken = ciDraft.addOnly ? picked : new Set(ciDraft.items.map(ciKey));
     ciDraft.results = res.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(p => p?.title && ciStatusFor(p.kind))
       .filter(p => { const k = ciKey(p); if (taken.has(k) || seen.has(k)) return false; seen.add(k); return true; })
+      .map(p => ciDraft.addOnly && onList.has(ciKey(p)) ? { ...p, _onList: true } : p)
       .sort(catalogCompare(query)).slice(0, 8);
     ciDraft.searchFailed = !ciDraft.results.length && res.every(r => r.status === 'rejected');
     ciDraft.searching = false;
@@ -24142,11 +24185,13 @@ async function ciPick(i) {
   if (d.seasonHint && isTvForSeason(p)) { try { const x = (await tvSeasons(String(p.id))).find(z => z.number === d.seasonHint.season); if (x) p = applySeasonAttach(p, x); } catch (_) {} }
   p = await withSeason(p, 'attach'); if (!p || ciDraft !== d) return;
   const it = { ...ciItemFrom(p), status: ciStatusFor(p.kind) };
-  if (!d.items.some(x => ciKey(x) === ciKey(it))) d.items.unshift(it);   // newest first: far left in the post
+  const already = d.items.some(x => ciKey(x) === ciKey(it));
+  if (already && d.addOnly) { (d.repost = d.repost || new Set()).add(ciKey(it)); }   // already on your list: this post is about it
+  else if (!already) d.items.unshift(it);   // newest first: far left in the post
   d.q = ''; d.results = []; d.adding = false; d.error = '';
   renderCiComposer();
 }
-function ciRemove(i) { if (!ciDraft || ciDraft.saving) return; ciDraft.items.splice(i, 1); if (!ciDraft.items.length) ciDraft.adding = true; renderCiComposer(); }
+function ciRemove(i) { if (!ciDraft || ciDraft.saving) return; const k = ciKey(ciDraft.items[i] || {}); if (ciDraft.repost?.has(k)) { ciDraft.repost.delete(k); if (!ciFreshItems(ciDraft).length) ciDraft.adding = true; renderCiComposer(); return; } ciDraft.items.splice(i, 1); if (!ciDraft.items.length || (ciDraft.addOnly && !ciFreshItems(ciDraft).length)) ciDraft.adding = true; renderCiComposer(); }
 // Save the live list to match the composer; with `share`, also post one snapshot of it.
 async function ciSubmit(share) {
   const d = ciDraft; if (!d || d.saving || !currentUser || currentUser.id !== d.uid) return;
@@ -24194,15 +24239,25 @@ async function ciSubmit(share) {
       }
       if (share) {
         // The post is about what's new: only the titles just added (the whole list only if nothing was added).
-        const was = new Set(String(d.original || '').split(',').filter(Boolean)), fresh = snapshot.filter(it => !was.has(ciKey(it))), shared = fresh.length ? fresh : snapshot;
+        const was = new Set(String(d.original || '').split(',').filter(Boolean)), fresh = snapshot.filter(it => !was.has(ciKey(it)) || d.repost?.has(ciKey(it))), shared = fresh.length ? fresh : snapshot;
         const post = { user_id: uid, label: 'Currently into', type: 'other', sub: ciPostSub(shared), note: text || null, art_url: shared[0]?.art || null,
           catalog_item: { kind: 'currently_into', items: shared, ...headingField, ...ciLinksField(d, text) }, tags: [], activity_date: localDateISO(), is_private: !!d.private };
         const ins = await sb.from('activity_feed').insert(post); if (ins.error) throw ins.error;
       }
     }
     if (currentUser?.id !== uid) return;
-    const msg = d.editPostId ? 'Update saved' : share ? (d.private ? 'Saved — only you can see the post' : 'Update shared') : 'Currently into saved';
+    let msg = d.editPostId ? 'Update saved' : share ? (d.private ? 'Saved — only you can see the post' : 'Update shared') : 'Currently into saved';
     ciDraft = null; document.getElementById('ci-modal').hidden = true; document.body.classList.remove('fc-open');
+    // Starting something takes it off What's Next (done in the database); show that on screen too.
+    // (The What's Next list in memory is whoever's profile is open, so only check it on your own.)
+    if (viewedProfile?.id === uid) {
+      const wasNext = new Set((FRIEND_RECOMMENDATIONS || []).map(r => r.id));
+      try {
+        await loadFriendRecsFromSupabase(uid);
+        const gone = [...wasNext].filter(id => !(FRIEND_RECOMMENDATIONS || []).some(r => r.id === id)).length;
+        if (gone) { renderFriendRecs(); msg += gone === 1 ? ' · Took it off your What’s Next' : ` · Took ${gone} off your What’s Next`; }
+      } catch (_) {}
+    }
     showToast(msg);
     await ciRefreshViews(uid);
     if (share || d.editPostId) {
@@ -25242,8 +25297,12 @@ async function renderEditFeedCard() {
   const cache = edArtCache();
   const covers = data.items.map(i => i.art || cache[i.id]).filter(Boolean);
   const pick = [...new Set(covers)].slice(0, 4);
-  if (!card) { card = document.createElement('article'); card.id = 'edit-feed-card'; card.className = 'edit-feed-card'; host.parentElement.insertBefore(card, host); }
   const toDiscover = await dsFlagOn();
+  // Look again after the waits above: this can run twice at once (the saved feed, then the fresh one),
+  // and both runs must end up with the same single card.
+  document.querySelectorAll('#edit-feed-card ~ #edit-feed-card, .edit-feed-card:not(#edit-feed-card)').forEach(x => x.remove());
+  card = document.getElementById('edit-feed-card');
+  if (!card) { card = document.createElement('article'); card.id = 'edit-feed-card'; card.className = 'edit-feed-card'; host.parentElement.insertBefore(card, host); }
   card.className = 'edit-feed-card efc-compact';
   card.innerHTML = `${pick.length ? `<span class="efc-covers" aria-hidden="true">${pick.slice(0, 3).map(u => `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">`).join('')}</span>` : ''}
     <div class="efc-text"><p class="efc-eyebrow">The ${YR_YEAR} Edit</p><h2>You vs. Obama and the critics.</h2></div>
@@ -25672,7 +25731,7 @@ function renderFeedComposer(){
  const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'Thoughts on something you just finished?';
  host.innerHTML=`<section class="fc-entry-wrap fc-unified" aria-label="Write a TasteList update">
    <button type="button" class="fc-entry${draft?' has-draft':''}" onclick="openFeedComposer()" aria-haspopup="dialog">${profileAvatarHtml(currentProfile,40)}<span class="fc-entry-text">${entryText}</span>${draft?'<span class="fc-entry-cta" aria-hidden="true">Continue</span>':''}</button>
-   <div class="fc-actions-row" role="group" aria-label="Post options"><button type="button" onclick="openFeedComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Share an update</button><button type="button" onclick="openCiComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Currently into</button></div>
+   <div class="fc-actions-row" role="group" aria-label="Post options"><button type="button" onclick="openFeedComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Share an update</button><button type="button" onclick="openCiComposer({ add: true })"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Currently into</button></div>
    ${draft&&!feedPostDraft.id?(feedDiscardConfirm?`<div class="fc-discard" role="group" aria-label="Discard draft"><span>Discard your draft?</span><button type="button" onclick="discardFeedDraft(true)">Discard</button><button type="button" onclick="feedDiscardConfirm=false;renderFeedComposer()">Keep it</button></div>`:`<button type="button" class="fc-discard-link" onclick="feedDiscardConfirm=true;renderFeedComposer()">Discard draft</button>`):''}
  </section>`;
  setTimeout(() => loadPeopleSuggestions(), 0);
