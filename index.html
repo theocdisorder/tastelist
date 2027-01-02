@@ -23770,6 +23770,10 @@ function ciStatusFor(kind) {
 }
 // The status always fits the kind (a book is "Reading", never "Watching"), even if an older row says otherwise.
 function ciFixRow(r) { if (!r) return r; const want = ciStatusFor(r.kind || r.item?.kind); return want && r.status !== want ? { ...r, status: want, item: r.item ? { ...r.item, status: want } : r.item } : r; }
+// The same title from another catalog (Apple vs Deezer, two editions of a book) has another id, so
+// "is it already on my list?" also compares kind + title + creator (+ season).
+function ciSameKey(it) { return [it.kind, String(it.title || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s*[\(\[].*?[\)\]]/g, '').replace(/[^a-z0-9]+/g, ''), String(it.artist || it.author || '').toLowerCase().replace(/[^a-z0-9]+/g, '')].join('|') + (it.season?.number ? '|s' + it.season.number : ''); }
+function ciFindSame(items, it) { const k = ciKey(it), s = ciSameKey(it); return (items || []).find(x => ciKey(x) === k || ciSameKey(x) === s) || null; }
 function ciKey(it) { return [it.kind, String(it.catalogId || it.id || ''), String(it.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '')].join('|') + (it.season?.number ? '|s' + it.season.number : ''); }
 // Same fields Feed attachments carry, so artwork, metadata and saving work everywhere.
 function ciItemFrom(p) {
@@ -24172,8 +24176,8 @@ function ciSearch(q) {
     const onList = new Set(String(ciDraft.original || '').split(',').filter(Boolean)), picked = new Set(ciFreshItems(ciDraft).map(ciKey)), seen = new Set();
     const taken = ciDraft.addOnly ? picked : new Set(ciDraft.items.map(ciKey));
     ciDraft.results = res.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(p => p?.title && ciStatusFor(p.kind))
-      .filter(p => { const k = ciKey(p); if (taken.has(k) || seen.has(k)) return false; seen.add(k); return true; })
-      .map(p => ciDraft.addOnly && onList.has(ciKey(p)) ? { ...p, _onList: true } : p)
+      .filter(p => { const k = ciKey(p), same = ciFindSame(ciDraft.items, p); if (taken.has(k) || (same && taken.has(ciKey(same))) || seen.has(k)) return false; seen.add(k); return true; })
+      .map(p => { if (!ciDraft.addOnly) return p; const same = ciFindSame(ciDraft.items, p); return same && onList.has(ciKey(same)) ? { ...p, _onList: true } : p; })
       .sort(catalogCompare(query)).slice(0, 8);
     ciDraft.searchFailed = !ciDraft.results.length && res.every(r => r.status === 'rejected');
     ciDraft.searching = false;
@@ -24186,8 +24190,8 @@ async function ciPick(i) {
   if (d.seasonHint && isTvForSeason(p)) { try { const x = (await tvSeasons(String(p.id))).find(z => z.number === d.seasonHint.season); if (x) p = applySeasonAttach(p, x); } catch (_) {} }
   p = await withSeason(p, 'attach'); if (!p || ciDraft !== d) return;
   const it = { ...ciItemFrom(p), status: ciStatusFor(p.kind) };
-  const already = d.items.some(x => ciKey(x) === ciKey(it));
-  if (already && d.addOnly) { (d.repost = d.repost || new Set()).add(ciKey(it)); }   // already on your list: this post is about it
+  const same = ciFindSame(d.items, it), already = !!same;
+  if (already && d.addOnly) { (d.repost = d.repost || new Set()).add(ciKey(same)); }   // already on your list (from any catalog): this post is about it
   else if (!already) d.items.unshift(it);   // newest first: far left in the post
   d.q = ''; d.results = []; d.adding = false; d.error = '';
   renderCiComposer();
