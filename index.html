@@ -4945,6 +4945,17 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 @media(prefers-reduced-motion:reduce){.taste-pick-art{transition:none;}}
 </style>
 <style id="defining-picks-extra">
+.profile-founder{margin:4px 0 0;}
+#profile-founder-chip{flex-shrink:0;}
+#profile-card-name{white-space:nowrap;}
+.founder-chip{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:rgba(203,176,244,.14);border:1px solid rgba(203,176,244,.35);color:#cbb0f4;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;}
+.notif-founder{display:block;white-space:normal;line-height:1.45;}
+.founder-note-btn{padding:0;border:0;background:none;font:inherit;font-size:13px;color:#cbb0f4;cursor:pointer;text-align:left;}
+.founder-note-btn:hover{text-decoration:underline;text-underline-offset:3px;}
+.fn-body{width:100%;box-sizing:border-box;margin:4px 0 0;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font:inherit;font-size:14.5px;line-height:1.45;resize:vertical;min-height:120px;}
+.fn-body:focus{outline:2px solid rgba(203,176,244,.55);outline-offset:1px;}
+.fn-status{min-height:1.2em;margin:6px 0 0;font-size:12.5px;color:#ff8a8a;}
+.fn-read{margin:4px 0 6px;padding:14px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:14.5px;line-height:1.5;white-space:normal;max-height:50vh;overflow:auto;}
 .ti-date-row:empty{display:none;}
 .ti-date-row{margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);}
 .ti-date-row label{display:block;margin:0 0 6px;font-size:12.5px;font-weight:600;color:var(--text);}
@@ -10632,6 +10643,8 @@ const NOTIF_COPY = {
   rec_suggested: (who, n) => `${who} recommended ${n.target_label ? `<strong>${esc(n.target_label)}</strong>` : 'something'} for your What’s Next<span class="notif-reply">Add it →</span>`,
   taste_ask: (who, n) => `${who} wants to see your favorite <strong>${esc(TASTE_ASK_LABEL[n.target_label] || 'picks')}</strong><span class="notif-reply">Add yours →</span>`,
   picks_waiting: (who, n) => `Your <strong>${esc(n.target_label || '')} picks from signup</strong> didn’t save, so we kept them for you<span class="notif-reply">Add them →</span>`,
+  founder_welcome: () => `<span class="notif-founder"><strong>Hi, I’m Sreya. I made TasteList.</strong> You’re following me so your feed isn’t empty on day one. Unfollow anytime. I’d love to hear what you think, what’s confusing, and what you wish it did.</span><span class="notif-reply">Send me a note →</span>`,
+  founder_note: (who, n) => `${who} sent you a note:<span class="notif-comment">“${esc(n.comment_preview || '')}”</span><span class="notif-reply">Read it →</span>`,
   taste_ask_done: (who, n) => `${who} added their favorite <strong>${esc(TASTE_ASK_LABEL[n.target_label] || 'picks')}</strong> for you<span class="notif-reply">See them →</span>`,
 };
 
@@ -10655,7 +10668,7 @@ function renderNotificationsDropdown(rows) {
       NOTIF_ROWS.set(n.id, n);
       const isComment = (n.type === 'comment' || (n.type === 'reaction' && n.target_type === 'comment')) && n.target_type && n.target_id;
       const goesToTarget = (n.target_type === 'activity_feed' && ['new_post','comment','comment_reply','reaction','tag'].includes(n.type)) || ['list_item','list_joined','list_added'].includes(n.type) || (n.type === 'comment_reply' && /^taste_list/.test(n.target_type || ''));
-      const action = n.type === 'picks_waiting' ? `onclick="closeNotificationsDropdown(); openPendingPicks()"` : n.type === 'rec_suggested' ? `onclick="openRecInbox()"` : n.type === 'taste_ask' ? `onclick="openTasteAsk('${esc(jsStr(n.target_label || ''))}')"` : n.type === 'taste_ask_done' && uname ? `onclick="closeNotificationsDropdown(); location.assign('?u=${encodeURIComponent(uname)}&tab=favorites')"` : isComment ? `onclick="openCommentTarget('${n.id}')"` : goesToTarget ? `onclick="openNotificationTarget('${n.id}')"` : (isRequest || !uname ? '' : `onclick="closeNotificationsDropdown(); goToProfile('${esc(uname)}')"`);
+      const action = n.type === 'founder_welcome' ? `onclick="closeNotificationsDropdown(); openFounderNote()"` : n.type === 'founder_note' ? `onclick="closeNotificationsDropdown(); openFounderNoteRead('${esc(jsStr(n.target_id || ''))}')"` : n.type === 'picks_waiting' ? `onclick="closeNotificationsDropdown(); openPendingPicks()"` : n.type === 'rec_suggested' ? `onclick="openRecInbox()"` : n.type === 'taste_ask' ? `onclick="openTasteAsk('${esc(jsStr(n.target_label || ''))}')"` : n.type === 'taste_ask_done' && uname ? `onclick="closeNotificationsDropdown(); location.assign('?u=${encodeURIComponent(uname)}&tab=favorites')"` : isComment ? `onclick="openCommentTarget('${n.id}')"` : goesToTarget ? `onclick="openNotificationTarget('${n.id}')"` : (isRequest || !uname ? '' : `onclick="closeNotificationsDropdown(); goToProfile('${esc(uname)}')"`);
       return `<div style="padding:12px 16px;border-bottom:1px solid var(--border);${n.read ? '' : 'background:rgba(124,77,255,0.08);'}display:flex;flex-direction:column;gap:6px;${isRequest ? '' : 'cursor:pointer;'}" ${action}>
         <div style="font-size:13px;color:var(--text);line-height:1.4;">${text}</div>
         <div style="font-size:11px;color:var(--faint);">${formatActivityDate(n.created_at)}</div>
@@ -10867,6 +10880,7 @@ function updateProfileHeaderAndBanner() {
   if (nameEl && viewedProfile) {
     nameEl.textContent = firstNameOnly(viewedProfile.display_name) || viewedProfile.username || 'Sreya';
   }
+  syncFounderBadge();
   const editBtn = document.getElementById('edit-name-btn');
   if (editBtn) editBtn.style.display = isOwnProfile ? 'inline-flex' : 'none';
   const avatarBtn = document.getElementById('profile-avatar-btn');
@@ -14860,7 +14874,7 @@ async function initAuth() {
   finishAppStartup();
   loadFollowRequests();
   try { recordSignupSource(); } catch (_) {}
-  setTimeout(() => { try { checkPendingPicks(); } catch (_) {} }, 1500);
+  setTimeout(() => { try { checkPendingPicks(); } catch (_) {} try { founderWelcomeOnce(); } catch (_) {} }, 1500);
   // The default feed does not need a profile's favorites or artwork. Load those only
   // for onboarding, an explicit profile URL, or when My Profile is selected later.
   if ((currentTopView === 'profile' || currentTopView === 'onboarding') && viewedProfile) {
@@ -14922,7 +14936,7 @@ async function initAuth() {
     finishAppStartup();
     loadFollowRequests();
     try { recordSignupSource(); } catch (_) {}
-  setTimeout(() => { try { checkPendingPicks(); } catch (_) {} }, 1500);
+  setTimeout(() => { try { checkPendingPicks(); } catch (_) {} try { founderWelcomeOnce(); } catch (_) {} }, 1500);
     if (viewedProfile && (currentTopView === 'profile' || currentTopView === 'onboarding')) {
       await loadViewedProfileData();
       renderProfileTab();
@@ -22356,6 +22370,14 @@ function activityCardHtml(item, globalIndex) {
 // share the same underlying data, to avoid duplicate controls scattered across the site.
 // Visitors don't see empty sections; if both are empty they get one quiet line. The owner keeps
 // compact prompts to add something. Subtitles speak about the profile's owner.
+// Profile sections are redrawn often (each What's Next cover that arrives, each post list refresh).
+// Replacing identical markup throws away images already on screen and reloads them, which flickers,
+// so a section's markup is only swapped when it actually changed.
+function setHtmlIfChanged(el, html) {
+  if (!el) return false;
+  if (el.__tlHtml === html && el.childNodes.length) return false;
+  el.innerHTML = html; el.__tlHtml = html; return true;
+}
 function syncHappeningSections(){
  renderCurrentlyInto();
  { const n=document.getElementById('happening-now-sub'),nm=firstNameOnly(viewedProfile?.display_name)||viewedProfile?.username||'They';
@@ -23784,15 +23806,15 @@ function renderCurrentlyInto() {
   const items = ciState.items;
   panel.hidden = !ciState.loaded || (!own && !items.length);
   const ctl = document.getElementById('happening-now-controls');
-  if (ctl) ctl.innerHTML = own ? `<button type="button" class="ed-primary" onclick="openCiComposer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add item</button>` : '';
-  if (panel.hidden) { el.innerHTML = ''; return; }
+  if (ctl) setHtmlIfChanged(ctl, own ? `<button type="button" class="ed-primary" onclick="openCiComposer()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add item</button>` : '');
+  if (panel.hidden) { setHtmlIfChanged(el, ''); return; }
   const owner = { id: pid, name: viewedProfile?.display_name || viewedProfile?.username || '' };
   if (!items.length) {
-    el.innerHTML = `<p class="ci-empty">Share what you’re reading, watching or listening to right now.</p>`;
+    setHtmlIfChanged(el, `<p class="ci-empty">Share what you’re reading, watching or listening to right now.</p>`);
     return;
   }
   // Artwork-first row, same tile sizes as What's Next; swipe/scroll sideways when it overflows.
-  el.innerHTML = `<div class="ci-gallery-row" role="list">${items.map(r => {
+  const html = `<div class="ci-gallery-row" role="list">${items.map(r => {
     const it = r.item || {}, st = CI_STATUS[r.status], verb = st?.verb || 'done';
     const meta = [tvPartLabel(it), it.artist || it.author].filter(Boolean).join(' · ');
     const nC = ciItemCommentCount(r.id);
@@ -23802,8 +23824,8 @@ function renderCurrentlyInto() {
       </span>
       ${ciLabelHtml(r.status, true)}<strong title="${esc(it.title || '')}">${esc(it.title || '')}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}
     </div>`;
-  }).join('')}</div>`;
-  el.insertAdjacentHTML('beforeend', ciEngageHtml());
+  }).join('')}</div>` + ciEngageHtml();
+  if (!setHtmlIfChanged(el, html)) return;   // unchanged: keep what's on screen (and any open comments)
   if (ciCommentsOpen && ciState.postId) toggleCiComments(el.querySelector('.ci-comment-btn'));
 }
 async function ciSetState(id, state) {
@@ -24118,6 +24140,90 @@ async function checkPendingPicks() {
   openPendingPicks(rows);
 }
 const PP_KIND = { artist: 'Artist', album: 'Album', movie: 'Movie', tv: 'TV show', book: 'Book', podcast: 'Podcast' };
+// ── Founder: a quiet "Founder" label on Sreya's profile, a welcome in new people's bell, and a way to send
+// her a note. Behind the founder_welcome flag until reviewed.
+const FOUNDER_ID = 'facffb20-c838-4013-8560-93fa8612d242';
+let founderFlag = { uid: undefined, on: false };
+async function founderFlagOn() {
+  const uid = currentUser?.id || null;
+  if (founderFlag.uid === uid) return founderFlag.on;
+  founderFlag.uid = uid;
+  try { const { data } = await sb.rpc('feature_enabled', { p_key: 'founder_welcome' }); founderFlag.on = !!data; } catch (_) { founderFlag.on = false; }
+  return founderFlag.on;
+}
+async function syncFounderBadge() {
+  const nameEl = document.getElementById('profile-card-name'); if (!nameEl) return;
+  const show = viewedProfile?.id === FOUNDER_ID && !!sb && await founderFlagOn() && viewedProfile?.id === FOUNDER_ID;
+  let chip = document.getElementById('profile-founder-chip'), line = document.getElementById('profile-founder');
+  if (!show) { chip?.remove(); line?.remove(); return; }
+  // The label sits beside the name; the note link gets its own line under the name row.
+  if (!chip) { chip = document.createElement('span'); chip.id = 'profile-founder-chip'; chip.className = 'founder-chip'; chip.textContent = 'Founder'; nameEl.insertAdjacentElement('afterend', chip); }
+  const mine = currentUser?.id === FOUNDER_ID;
+  if (mine) { line?.remove(); return; }
+  if (!line) { line = document.createElement('div'); line.id = 'profile-founder'; line.className = 'profile-founder'; nameEl.parentElement.insertAdjacentElement('afterend', line); }
+  line.innerHTML = `<button type="button" class="founder-note-btn" onclick="openFounderNote()">Questions or ideas? Send me a note</button>`;
+}
+// New accounts get the welcome once (the database checks the flag, the account's age, and that it's the first time).
+function founderWelcomeOnce() {
+  if (!sb || !currentUser || currentUser.id === FOUNDER_ID) return;
+  const key = 'tl_founder_welcome:' + currentUser.id;
+  try { if (localStorage.getItem(key)) return; } catch (_) {}
+  sb.rpc('founder_welcome_me').then(({ data, error }) => {
+    if (error) return;
+    try { localStorage.setItem(key, '1'); } catch (_) {}
+    if (data) refreshNotificationBadge?.();
+  }).catch(() => {});
+}
+function closeFounderNote() { document.getElementById('fn-overlay')?.remove(); }
+function openFounderNote() {
+  if (!currentUser) { showToast('Sign in to send a note.'); return; }
+  closeFounderNote();
+  const el = document.createElement('div');
+  el.id = 'fn-overlay'; el.className = 'pp-overlay';
+  el.innerHTML = `<div class="pp-sheet fn-sheet" role="dialog" aria-modal="true" aria-labelledby="fn-title">
+    <h2 id="fn-title">Send Sreya a note</h2>
+    <p class="pp-sub">I made TasteList and read every note. Questions, bugs, ideas, or what you love: all welcome.</p>
+    <label for="fn-body" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);">Your note</label>
+    <textarea id="fn-body" class="fn-body" maxlength="2000" rows="5" placeholder="What’s on your mind?" oninput="fnCount()"></textarea>
+    <p class="fn-status" id="fn-status" role="status" aria-live="polite"></p>
+    <div class="pp-actions"><button type="button" id="fn-send" class="pp-primary" onclick="sendFounderNote()" disabled>Send note</button><button type="button" class="pp-secondary" onclick="closeFounderNote()">Cancel</button></div>
+  </div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeFounderNote(); });
+  document.body.appendChild(el);
+  setTimeout(() => document.getElementById('fn-body')?.focus(), 50);
+  track?.('founder_note_open', {});
+}
+function fnCount() { const b = document.getElementById('fn-send'), v = document.getElementById('fn-body')?.value.trim() || ''; if (b) b.disabled = !v; }
+async function sendFounderNote() {
+  const ta = document.getElementById('fn-body'), btn = document.getElementById('fn-send'), st = document.getElementById('fn-status');
+  const body = ta?.value.trim(); if (!body) return;
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    if (!(await requireFreshSession())) throw Error(SESSION_EXPIRED_MESSAGE);
+    const { error } = await sb.rpc('send_founder_note', { p_body: body });
+    if (error) throw error;
+    document.querySelector('#fn-overlay .fn-sheet').innerHTML = `<h2>Thank you</h2><p class="pp-sub">Your note is on its way to Sreya. She’ll follow up if you asked something.</p><div class="pp-actions"><button type="button" class="pp-primary" onclick="closeFounderNote()">Done</button></div>`;
+    track?.('founder_note_sent', { len: body.length });
+  } catch (e) { st.textContent = e.message || 'Could not send. Please try again.'; btn.disabled = false; btn.textContent = 'Send note'; }
+}
+// Sreya reading a note from her bell: the whole note, who sent it, and a link to their profile.
+async function openFounderNoteRead(id) {
+  if (!id) return;
+  const { data } = await sb.from('founder_notes').select('body, created_at, user_id, profiles:user_id(username, display_name)').eq('id', id).maybeSingle();
+  if (!data) { showToast('That note is no longer available.'); return; }
+  closeFounderNote();
+  const name = data.profiles?.display_name || data.profiles?.username || 'Someone', uname = data.profiles?.username || '';
+  const el = document.createElement('div');
+  el.id = 'fn-overlay'; el.className = 'pp-overlay';
+  el.innerHTML = `<div class="pp-sheet fn-sheet" role="dialog" aria-modal="true" aria-labelledby="fn-title">
+    <h2 id="fn-title">Note from ${esc(name)}</h2>
+    <p class="pp-sub">${esc(formatActivityDate(data.created_at))}</p>
+    <div class="fn-read">${esc(data.body).replace(/\n/g, '<br>')}</div>
+    <div class="pp-actions">${uname ? `<button type="button" class="pp-primary" onclick="closeFounderNote();goToProfile('${esc(jsStr(uname))}')">See ${esc(firstNameOnly(name) || name)}’s profile</button>` : ''}<button type="button" class="pp-secondary" onclick="closeFounderNote()">Close</button></div>
+  </div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeFounderNote(); });
+  document.body.appendChild(el);
+}
 async function openPendingPicks(rows) {
   rows = rows || await loadPendingPicks();
   if (!rows.length) { showToast('Those picks are already on your profile.'); return; }
@@ -27205,13 +27311,13 @@ function renderFriendRecs() {
   const addBtnHtml = isOwnProfile ? `
     <button class="list-create-cta" onclick="openPasteRecommendations()" style="padding:9px 18px;font-size:12.5px;margin-bottom:14px;"><span class="list-create-plus" style="width:18px;height:18px;font-size:13px;">+</span>Add recommendation</button>` : '';
   if (!FRIEND_RECOMMENDATIONS.length) {
-    const hc = document.getElementById('recs-head-controls');if(hc)hc.innerHTML=isOwnProfile ? whatsNextHeaderActions() : visitorCtl;
+    const hc = document.getElementById('recs-head-controls');if(hc)setHtmlIfChanged(hc,isOwnProfile ? whatsNextHeaderActions() : visitorCtl);
     syncNextUtility();
-    el.innerHTML=inbox+(fyThumbs?`<div class="recs-row" aria-label="Suggested for you">${fyThumbs}</div>${fyLegendHtml()}`:'')+(inbox||fyThumbs?'':compactProfileEmpty('next'));
+    setHtmlIfChanged(el,inbox+(fyThumbs?`<div class="recs-row" aria-label="Suggested for you">${fyThumbs}</div>${fyLegendHtml()}`:'')+(inbox||fyThumbs?'':compactProfileEmpty('next')));
     return;
   }
   const headCtl = document.getElementById('recs-head-controls');
-  if (headCtl) headCtl.innerHTML = isOwnProfile ? whatsNextHeaderActions() : visitorCtl;
+  if (headCtl) setHtmlIfChanged(headCtl, isOwnProfile ? whatsNextHeaderActions() : visitorCtl);
   syncNextUtility();
   // Collapsed view: one continuous row of covers, types taking turns (a movie, a show, a book, …) so
   // the row reads as a mix. Categories only appear in "See all".
@@ -27234,11 +27340,11 @@ function renderFriendRecs() {
       </button></span>`;
   }).join('');
   const strip = `<div class="recs-row">${fyThumbs}${thumbs}</div>`;
-  el.innerHTML = inbox + `
+  setHtmlIfChanged(el, inbox + `
     <div class="recs-toolbar">
       <button type="button" class="ed-link" onclick="openRecsExpanded()">See all ${FRIEND_RECOMMENDATIONS.length}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
-    ${strip}${fyThumbs ? fyLegendHtml() : ''}`;
+    ${strip}${fyThumbs ? fyLegendHtml() : ''}`);
   if (document.getElementById('recs-expanded')?.classList.contains('open')) renderRecsExpanded();
 }
 
