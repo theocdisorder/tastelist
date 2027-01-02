@@ -4945,6 +4945,31 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 @media(prefers-reduced-motion:reduce){.taste-pick-art{transition:none;}}
 </style>
 <style id="defining-picks-extra">
+.sugg-row{margin:0 0 18px;}
+.sugg-back{align-self:flex-start;margin:0 0 6px;padding:4px 0;border:0;background:none;font:inherit;font-size:13.5px;font-weight:600;color:#cbb0f4;cursor:pointer;}
+.sugg-row-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;}
+.sugg-row-head h3{margin:0;font-family:var(--serif,Georgia,serif);font-size:20px;font-weight:500;color:var(--text);}
+.sugg-row-head span{display:flex;align-items:center;gap:6px;}
+.sugg-more{padding:4px 6px;border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:#cbb0f4;cursor:pointer;}
+.sugg-x{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:none;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;}
+.sugg-scroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 8px;scrollbar-width:none;}
+.sugg-scroll::-webkit-scrollbar{display:none;}
+.sugg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:14px;}
+.sugg-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px;border:1px solid var(--border);border-radius:16px;background:var(--surface);}
+.sugg-card.is-compact{flex:0 0 212px;scroll-snap-align:start;}
+.sugg-link{display:flex;flex-direction:column;gap:12px;color:var(--text);text-decoration:none;min-width:0;}
+.sugg-head{display:flex;align-items:center;gap:10px;min-width:0;}
+.sugg-head>span:last-child{display:flex;flex-direction:column;min-width:0;}
+.sugg-head strong{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sugg-head small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sugg-avatar{flex:0 0 38px;width:38px;height:38px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:rgba(203,176,244,.16);color:#cbb0f4;font-size:13px;font-weight:700;}
+.sugg-arts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.sugg-card.is-compact .sugg-arts{grid-template-columns:repeat(3,1fr);}
+.sugg-arts img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--surface2);display:block;}
+.sugg-follow{align-self:stretch;padding:8px 12px;border-radius:999px;border:1px solid rgba(203,176,244,.45);background:rgba(203,176,244,.1);color:#cbb0f4;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
+.sugg-follow:hover{background:rgba(203,176,244,.18);}
+.sugg-follow.is-done,.sugg-follow:disabled{background:transparent;border-color:var(--border);color:var(--muted);cursor:default;}
+
 .profile-founder{margin:4px 0 0;}
 #profile-founder-chip{flex-shrink:0;}
 #profile-card-name{white-space:nowrap;}
@@ -4956,6 +4981,8 @@ html body .profile-welcome-editorial h3{margin:0 0 12px;}
 .fn-body:focus{outline:2px solid rgba(203,176,244,.55);outline-offset:1px;}
 .fn-status{min-height:1.2em;margin:6px 0 0;font-size:12.5px;color:#ff8a8a;}
 .fn-read{margin:4px 0 6px;padding:14px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:14.5px;line-height:1.5;white-space:normal;max-height:50vh;overflow:auto;}
+/* The feed prompt may take two lines on a phone rather than being cut off. */
+@media (max-width: 640px){ .fc-entry-text{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;} }
 .ti-date-row:empty{display:none;}
 .ti-date-row{margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);}
 .ti-date-row label{display:block;margin:0 0 6px;font-size:12.5px;font-weight:600;color:var(--text);}
@@ -8944,22 +8971,27 @@ async function runPeopleSearch(q) {
   // to separate conditions and parens to group them) or act as LIKE wildcards.
   const safeQ = q.replace(/[,()%_\\*]/g, ' ').trim();
   if (!safeQ) { resultsEl.innerHTML = `<div class="hs-note">Keep typing to search.</div>`; return; }
+  // Titles are looked up by their longest word, then matched loosely ("dune 3" finds "Dune: Part Three").
+  const key = looseSearchKey(safeQ), loose = !!key && key !== safeQ.toLowerCase();
+  const titleQ = loose ? key : safeQ;
   const [peopleRes, postsRes, favsRes] = await Promise.allSettled([
     sb.from('profiles').select('id, username, display_name, avatar_url, is_public')
       .or(`username.ilike.%${safeQ}%,display_name.ilike.%${safeQ}%`).limit(6),
     sb.from('activity_feed')
       .select('id, label, type, art_url, catalog_item, user_id, created_at, profiles!activity_feed_user_id_fkey(username, display_name, avatar_url)')
-      .ilike('label', `%${safeQ}%`).order('created_at', { ascending: false }).limit(80),
-    sb.rpc('search_taste_favorites', { q: safeQ })
+      .ilike('label', `%${titleQ}%`).order('created_at', { ascending: false }).limit(loose ? 200 : 80),
+    sb.rpc('search_taste_favorites', { q: titleQ })
   ]);
   if (seq !== peopleSearchSeq) return;
   const people = peopleRes.status === 'fulfilled' && !peopleRes.value.error ? (peopleRes.value.data || []) : null;
-  const posts = postsRes.status === 'fulfilled' && !postsRes.value.error ? (postsRes.value.data || []) : null;
+  let posts = postsRes.status === 'fulfilled' && !postsRes.value.error ? (postsRes.value.data || []) : null;
+  if (posts && loose) posts = posts.filter(r => looseTitleMatch(r.label, q) || String(r.label || '').toLowerCase().includes(q.toLowerCase()));
   if (!people && !posts) { resultsEl.innerHTML = `<div class="hs-note">Search failed. Try again.</div>`; return; }
-  const favs = favsRes.status === 'fulfilled' && !favsRes.value.error ? (favsRes.value.data || []) : [];
+  let favs = favsRes.status === 'fulfilled' && !favsRes.value.error ? (favsRes.value.data || []) : [];
+  if (loose) favs = favs.filter(f => looseTitleMatch(f.title, q) || String(f.title || '').toLowerCase().includes(q.toLowerCase()));
   const titles = groupTitleRows(posts || [], favs);
   // Exact and starts-with matches first, then the most talked-about.
-  const ql = q.toLowerCase(), rank = g => { const l = g.label.toLowerCase(); return l === ql ? 0 : l.startsWith(ql) ? 1 : 2; };
+  const ql = q.toLowerCase(), rank = g => { const l = g.label.toLowerCase(); return l === ql || looseTitleEqual(l, q) ? 0 : l.startsWith(ql) || looseTitleMatch(l, q) ? 1 : 2; };
   titles.sort((a, b) => rank(a) - rank(b) || (b.rows.length + titleFans(b).length) - (a.rows.length + titleFans(a).length));
   renderPeopleSearchResults(people || [], q, titles.slice(0, 5));
   searchHeaderEdit(q, seq);
@@ -9007,7 +9039,8 @@ const HC_FAV_TAB = { artist: 'music', album: 'albums', song: 'music', movie: 'mo
 async function searchHeaderCatalog(q, seq) {
   let rows = [];
   try {
-    const settled = await Promise.allSettled(HC_KINDS.map(k => onboardingAutocompleteProvider(k, q)));
+    const alt = looseQueryVariant(q);
+    const settled = await Promise.allSettled([...HC_KINDS.map(k => onboardingAutocompleteProvider(k, q)), ...(alt ? ['movie', 'tv', 'book'].map(k => onboardingAutocompleteProvider(k, alt)) : [])]);
     rows = tidyCatalogResults(settled.flatMap(r => r.status === 'fulfilled' ? r.value : []).sort(catalogCompare(q)))
       .filter(p => HC_FAV_TAB[p.kind]);
   } catch (_) {}
@@ -13974,11 +14007,36 @@ function catalogCompare(q){
   ||((b.popularity||0)-(a.popularity||0));
 }
 function catalogObscure(r){const k=r?.kind||({movies:'movie',tv:'tv'})[r?.cat];return ['movie','tv','film'].includes(k)&&typeof r.popularity==='number'&&r.popularity<3?1:0;}
+// Loose title matching: "dune 3" = "Dune: Part Three" = "Dune Part III". Numbers, number words and roman
+// numerals count as the same; "part", "pt", "the", "a", "an" and punctuation don't count.
+const LOOSE_NUM = { one:'1', two:'2', three:'3', four:'4', five:'5', six:'6', seven:'7', eight:'8', nine:'9', ten:'10', ii:'2', iii:'3', iv:'4', v:'5', vi:'6', vii:'7', viii:'8', ix:'9', x:'10' };
+const LOOSE_SKIP = new Set(['part', 'pt', 'the', 'a', 'an', 'chapter', 'vol', 'volume']);
+function looseTitleTokens(t) {
+  return String(t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+    .filter(Boolean).map(w => LOOSE_NUM[w] || w).filter(w => !LOOSE_SKIP.has(w));
+}
+// Every word of the query is in the title (the last one may still be half-typed).
+function looseTitleMatch(title, q) {
+  const tt = looseTitleTokens(title), qt = looseTitleTokens(q);
+  if (!qt.length || !tt.length) return false;
+  return qt.every((w, i) => tt.includes(w) || (i === qt.length - 1 && w.length >= 2 && tt.some(x => x.startsWith(w))));
+}
+function looseTitleEqual(a, b) { const x = looseTitleTokens(a).join(' '); return !!x && x === looseTitleTokens(b).join(' '); }
+// "dune 3" → "dune part three", for catalogs that only match the official wording.
+function looseQueryVariant(q) {
+  const words = String(q || '').trim().split(/\s+/), last = words[words.length - 1]?.toLowerCase();
+  const n = /^\d+$/.test(last) ? last : LOOSE_NUM[last];
+  if (words.length < 2 || !n || +n < 2 || +n > 10 || /^part$/i.test(words[words.length - 2] || '')) return '';
+  const word = Object.keys(LOOSE_NUM).find(k => LOOSE_NUM[k] === n && /^[a-z]{3,}$/.test(k) && !/^(i|v|x)+$/.test(k));
+  return word ? `${words.slice(0, -1).join(' ')} part ${word}` : '';
+}
+// The longest real word of a query, for a first pass at the database before loose matching.
+function looseSearchKey(q) { return looseTitleTokens(q).filter(w => !/^\d+$/.test(w)).sort((a, b) => b.length - a.length)[0] || ''; }
 function onboardingMatchRank(item,q){
  const norm=v=>String(v||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const title=norm(item.title),query=norm(q),bare=title.replace(/^the /,'');
- if(title===query)return 0;
- if(title.startsWith(query)||bare.startsWith(query))return 1;
+ if(title===query||looseTitleEqual(item.title,q))return 0;
+ if(title.startsWith(query)||bare.startsWith(query)||looseTitleMatch(item.title,q))return 1;
  if(title.split(' ').some((_,i,words)=>words.slice(i).join(' ').startsWith(query)))return 2;
  if(title.includes(query))return 3;
  if(norm(item.artist||item.author).startsWith(query))return 4;
@@ -25541,7 +25599,7 @@ function renderFeedComposer(){
  persistFeedDraft();
  // Collapsed entry on the Feed
  const draft=feedDraftHasContent(), p=feedPostDraft.attachment;
- const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'What are you into lately?';
+ const entryText=feedPostDraft.id?'Continue editing your update…':draft?`Continue your draft${p?` about ${esc(p.title)}`:''}…`:'Thoughts on something you just finished?';
  host.innerHTML=`<section class="fc-entry-wrap fc-unified" aria-label="Write a TasteList update">
    <button type="button" class="fc-entry${draft?' has-draft':''}" onclick="openFeedComposer()" aria-haspopup="dialog">${profileAvatarHtml(currentProfile,40)}<span class="fc-entry-text">${entryText}</span>${draft?'<span class="fc-entry-cta" aria-hidden="true">Continue</span>':''}</button>
    <div class="fc-actions-row" role="group" aria-label="Post options"><button type="button" onclick="openFeedComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Share an update</button><button type="button" onclick="openCiComposer()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Currently into</button></div>
@@ -25847,6 +25905,41 @@ async function fetchFeedPage(isFirstPage) {
   }
 }
 
+// ── Suggested people: ranked in the database (featured, then most taste shared; no empty profiles, nobody you
+// already follow). A row at the top of the feed for people following only a few others, and the full grid.
+const SUGG_ROW_UNDER = 5;
+async function suggestPeople(limit = 8) {
+  const { data, error } = await sb.rpc('suggest_people', { p_limit: limit });
+  if (error) throw error;
+  return data || [];
+}
+function suggCardHtml(p, compact) {
+  const name = p.display_name || p.username, url = '?u=' + encodeURIComponent(p.username);
+  const arts = (p.arts || []).slice(0, compact ? 3 : 4);
+  const meta = [p.favorites ? `${p.favorites} favorite${p.favorites === 1 ? '' : 's'}` : '', p.posts ? `${p.posts} post${p.posts === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+  const avatar = p.avatar_url ? `<img class="sugg-avatar" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="sugg-avatar" aria-hidden="true">${esc(initials(name))}</span>`;
+  return `<article class="sugg-card${compact ? ' is-compact' : ''}">
+    <a href="${esc(url)}" class="sugg-link" onclick="event.preventDefault();goToProfile('${esc(jsStr(p.username))}')">
+      <span class="sugg-head">${avatar}<span><strong>${esc(name)}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}</span></span>
+      ${arts.length ? `<span class="sugg-arts">${arts.map(a => `<img src="${esc(a)}" alt="" loading="lazy" onerror="this.remove()">`).join('')}</span>` : ''}
+    </a>
+    <button type="button" class="sugg-follow" onclick="followSuggestedPerson('${esc(jsStr(p.id))}',this)">Follow</button>
+  </article>`;
+}
+function suggRowDismissed() { try { return !!localStorage.getItem('tl_sugg_row_hidden:' + currentUser?.id); } catch (_) { return false; } }
+function hideSuggRow() { try { localStorage.setItem('tl_sugg_row_hidden:' + currentUser?.id, '1'); } catch (_) {} document.getElementById('sugg-row')?.remove(); }
+async function fillSuggRow() {
+  const box = document.getElementById('sugg-row'); if (!box || !currentUser) return;
+  try {
+    const people = window.__suggCache?.uid === currentUser.id && Date.now() - window.__suggCache.t < 120000 ? window.__suggCache.people : await suggestPeople(10);
+    window.__suggCache = { uid: currentUser.id, t: Date.now(), people };
+    const el = document.getElementById('sugg-row'); if (!el) return;
+    if (!people.length) { el.remove(); return; }
+    setHtmlIfChanged(el, `<div class="sugg-row-head"><h3>People to follow</h3><span><button type="button" class="sugg-more" onclick="showPeopleToFollow()">See all</button><button type="button" class="sugg-x" onclick="hideSuggRow()" aria-label="Hide suggestions">×</button></span></div>
+      <div class="sugg-scroll">${people.map(p => suggCardHtml(p, true)).join('')}</div>`);
+  } catch (_) { document.getElementById('sugg-row')?.remove(); }
+}
+function suggRowSlot() { return currentUser && feedFollowCount < SUGG_ROW_UNDER && !suggRowDismissed() ? `<section id="sugg-row" class="sugg-row" aria-label="People to follow"></section>` : ''; }
 let peopleSuggestionsRevision=0;
 async function showPeopleToFollow() {
  const el=document.getElementById('public-feed-items'),userId=currentUser?.id;
@@ -25856,22 +25949,11 @@ async function showPeopleToFollow() {
  document.getElementById('feed-context').textContent='Find your people. Discover what they love.';
  el.innerHTML='<p style="color:var(--muted)">Finding people…</p>';
  try {
-  const [profiles,relationships]=await Promise.all([
-   sb.from('profiles').select('id,username,display_name,is_public,is_featured').eq('is_public',true).neq('id',userId).order('is_featured',{ascending:false}).order('username').limit(60),
-   sb.from('follows').select('followed_id,status').eq('follower_id',userId)
-  ]);
-  if(profiles.error||relationships.error)throw profiles.error||relationships.error;
-  const excluded=new Set((relationships.data||[]).map(r=>r.followed_id));
-  const people=(profiles.data||[]).filter(p=>p.username&&!excluded.has(p.id)).slice(0,8);
-  const ids=people.map(p=>p.id);
-  const previews=ids.length?await sb.from('favorite_artists').select('user_id,name,tile_photo,band_photo').in('user_id',ids).order('sort_order',{ascending:true}):{data:[]};
+  const people=await suggestPeople(12);
   if(currentUser?.id!==userId||revision!==peopleSuggestionsRevision||feedMode!=='suggestions')return;
-  const cards=people.map(person=>{
-   const favorites=(previews.data||[]).filter(p=>p.user_id===person.id).slice(0,4);
-   const url='?u='+encodeURIComponent(person.username);
-   return `<article style="padding:24px;border:1px solid var(--border);border-radius:18px;background:var(--surface);min-width:0;"><a href="${esc(url)}" style="color:var(--text);text-decoration:none;display:block;"><strong style="font-size:19px;">${esc(person.display_name||person.username)}</strong><div style="color:var(--muted);font-size:12px;margin-top:4px;">@${esc(person.username)}</div>${favorites.length?`<div style="display:flex;gap:6px;margin:20px 0 12px;">${favorites.map(p=>`<div style="width:23%;aspect-ratio:1;background:var(--surface2);border-radius:6px;overflow:hidden;">${p.tile_photo||p.band_photo?`<img src="${esc(p.tile_photo||p.band_photo)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">`:''}</div>`).join('')}</div><p style="font-size:12px;color:var(--muted);line-height:1.6;">${esc(favorites.map(p=>p.name).join(' · '))}</p>`:'<p style="font-size:13px;color:var(--muted);margin:24px 0;">Explore their TasteList</p>'}</a><button class="onboarding-button" onclick="followSuggestedPerson('${jsStr(person.id)}',this)">Follow</button></article>`;
-  }).join('');
-  el.innerHTML=`<p style="color:var(--muted);margin:0 0 8px;">Follow people whose taste interests you. Their updates will appear here.</p>${people.length?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;">${cards}</div>`:'<p>No new public profiles to suggest right now. Find someone you know by name.</p>'}<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:16px;"><button class="onboarding-button" onclick="focusPeopleSearch()">Find friends</button><button class="onboarding-button" onclick="loadPublicFeed()">View my feed →</button></div>`;
+  const cards=people.map(p=>suggCardHtml(p,false)).join('');
+  const back=feedFollowCount>0?`<button type="button" class="sugg-back" onclick="loadPublicFeed()">← Back to feed</button>`:'';
+  el.innerHTML=back+`<p style="color:var(--muted);margin:0 0 8px;">Follow people whose taste interests you. Their updates will appear here.</p>${people.length?`<div class="sugg-grid">${cards}</div>`:'<p>No new public profiles to suggest right now. Find someone you know by name.</p>'}<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:16px;"><button class="onboarding-button" onclick="focusPeopleSearch()">Find friends</button><button class="onboarding-button" onclick="loadPublicFeed()">View my feed →</button></div>`;
  }catch(_){if(currentUser?.id===userId&&revision===peopleSuggestionsRevision)el.innerHTML='<p>Could not load suggestions.</p><button class="onboarding-button" onclick="showPeopleToFollow()">Try again</button>';}
 }
 async function followSuggestedPerson(id,button) {
@@ -25879,7 +25961,8 @@ async function followSuggestedPerson(id,button) {
  const userId=currentUser.id;button.disabled=true;
  try{
   const status=await insertFollow(id);
-  button.textContent=status==='accepted'?'Following ✓':'Requested';feedAudienceIds=null;
+  button.textContent=status==='accepted'?'Following ✓':'Requested';feedAudienceIds=null;button.classList.add('is-done');
+  if(window.__suggCache)window.__suggCache.people=window.__suggCache.people.filter(p=>p.id!==id);
  }catch(_){button.disabled=false;showToast('Could not follow this person. Please try again.');}
 }
 
@@ -26390,7 +26473,8 @@ function renderPublicFeed(rows, mode, hasMore) {
   if(mode!=='following')return;
   renderEditFeedCard().catch(() => {});
   if(!rows.length&&!feedStatusGroups.length){
-   el.innerHTML=`<div style="padding:40px 0;text-align:center;"><h3>It’s quiet here for now.</h3><p style="color:var(--muted);">New posts from people you follow will appear here.</p><button class="onboarding-button" onclick="showPeopleToFollow()">Find more people</button></div>`;
+   el.innerHTML=suggRowSlot()+`<div style="padding:40px 0;text-align:center;"><h3>It’s quiet here for now.</h3><p style="color:var(--muted);">New posts from people you follow will appear here.</p><button class="onboarding-button" onclick="showPeopleToFollow()">Find more people</button></div>`;
+   fillSuggRow();
    return;
   }
   const footer = hasMore
@@ -26399,7 +26483,8 @@ function renderPublicFeed(rows, mode, hasMore) {
   const items = rows.map(row => ({ t: new Date(row.created_at || 0).getTime(), html: () => publicActivityCardHtml(row) }))
     .concat(feedStatusGroups.map(g => ({ t: g.t, html: () => feedStatusHtml(g) })))
     .sort((a, b) => b.t - a.t);
-  el.innerHTML = items.map(x => x.html()).join('') + footer + `<button class="onboarding-button" style="align-self:center" onclick="showPeopleToFollow()">Find more people</button>`;
+  el.innerHTML = suggRowSlot() + items.map(x => x.html()).join('') + footer + `<button class="onboarding-button" style="align-self:center" onclick="showPeopleToFollow()">Find more people</button>`;
+  fillSuggRow();
 }
 
 
