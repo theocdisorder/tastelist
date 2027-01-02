@@ -28611,11 +28611,12 @@ async function openSharedListRouteInner(){
 let tasteShareAsset=null,tasteShareRevision=0;
 function tasteShareUrl(){return 'https://tastelist.app/';}
 function openTasteShare() {
+ tasteShareFormat='post';
  if(isLockedProfile()||!viewedProfile?.username)return;
  const groups=tasteShareGroups(),name=firstNameOnly(viewedProfile?.display_name)||viewedProfile.username;
  document.getElementById('taste-share-preview').innerHTML=groups.length?`<div class="taste-card-loading${tasteShareFormat==='story'?' is-story':''}" role="status">Creating your card…</div>`:tasteSharePreviewHtml(groups,name);
  document.querySelectorAll('#taste-share-format button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fmt===tasteShareFormat?'true':'false'));
- document.getElementById('taste-share-format').hidden=!groups.length;
+ document.getElementById('taste-share-format').hidden=true;   // one shape, 4:5, like post cards (it also works as an Instagram Story)
  const url=tasteShareUrl();
  const hasNativeShare=!!navigator.share;
  document.getElementById('taste-share-native').textContent=hasNativeShare?'Share':'Copy link';
@@ -28766,34 +28767,43 @@ function tasteSharePermutations(a) {
   if (a.length > 6) return [a];   // plenty of choice already; keep profile order
   return a.flatMap((x, i) => tasteSharePermutations([...a.slice(0, i), ...a.slice(i + 1)]).map(r => [x, ...r]));
 }
+// Each category is a strip (one line of covers) or, with 3+ picks, a block two covers tall. A row of the
+// card holds categories side by side, all strips or all blocks. Every order, grouping and shape is tried;
+// the one with the biggest covers that still fills the width and the height wins.
 function tasteShareMoodboard(groupsIn, inner, avail, { L = 32, GX = 36, GY = 30, GT = 10, maxTH = 400 } = {}) {
   const k = groupsIn.length; let best = null;
   const masks = k > 1 ? 1 << (k - 1) : 1;
-  // Categories may be reordered so rows balance out (e.g. a wide music row beside two podcasts).
+  const cols = (g, form) => form === 'grid' ? Math.ceil(g.items.length / 2) : g.items.length;
+  const gW = (g, form, TH) => { const c = cols(g, form); return c * TH * tasteShareTileAspect(g.tab) + GT * (c - 1); };
+  const rowW = (row, form, TH) => row.reduce((s, g) => s + gW(g, form, TH), 0) + GX * (row.length - 1);
+  const rowFixed = (row, form) => row.reduce((s, g) => s + GT * (cols(g, form) - 1), 0) + GX * (row.length - 1);
+  const blockH = (form, h) => form === 'grid' ? h * 2 + GT : h;
   for (const groups of tasteSharePermutations(groupsIn))
   for (let mask = 0; mask < masks; mask++) {
     const parts = [[groups[0]]];
     for (let i = 1; i < k; i++) { if (mask & (1 << (i - 1))) parts.push([groups[i]]); else parts[parts.length - 1].push(groups[i]); }
-    // Width of a row at tile height TH: tiles + gaps inside categories + gaps between them.
-    const rowW = (row, TH) => row.reduce((s, g) => s + g.items.length * TH * tasteShareTileAspect(g.tab) + GT * (g.items.length - 1), 0) + GX * (row.length - 1);
-    const rowFixed = row => row.reduce((s, g) => s + GT * (g.items.length - 1), 0) + GX * (row.length - 1);
-    const layout = TH => {
-      const rows = parts.map(row => {
-        const w = rowW(row, TH), f = rowFixed(row);
-        const kk = w > inner ? null : Math.min(1.1, (inner - f) / (w - f));   // stretch a short row a little
-        return { row, k: kk, h: kk ? TH * kk : 0 };
-      });
-      if (rows.some(r => r.k === null)) return null;
-      return { rows, total: rows.reduce((s, r) => s + L + r.h, 0) + GY * (rows.length - 1) };
-    };
-    let lo = 60, hi = maxTH, fit = null;
-    for (let it = 0; it < 22; it++) { const mid = (lo + hi) / 2, l = layout(mid); if (l && l.total <= avail) { fit = { TH: mid, ...l }; lo = mid; } else hi = mid; }
-    if (!fit) continue;
-    // Big artwork is good; rows that can't reach the edges, and uneven row heights, cost points.
-    const ragged = fit.rows.reduce((s, r) => s + Math.max(0, inner - (rowW(r.row, r.h) )), 0);
-    const hs = fit.rows.map(r => r.h), spread = Math.max(...hs) / Math.min(...hs) - 1;
-    const score = fit.TH - ragged * .1 - spread * 220 - (avail - fit.total) * .04 + (groups === groupsIn ? 2 : 0);
-    if (!best || score > best.score) best = { score, ...fit, GX, GT, L, GY };
+    const formSets = 1 << parts.length;
+    for (let fm = 0; fm < formSets; fm++) {
+      const forms = parts.map((row, i) => (fm & (1 << i)) ? 'grid' : 'strip');
+      if (forms.some((f, i) => f === 'grid' && parts[i].some(g => g.items.length < 3))) continue;
+      const layout = TH => {
+        const rows = parts.map((row, i) => {
+          const form = forms[i], w = rowW(row, form, TH), f = rowFixed(row, form);
+          const kk = w > inner ? null : Math.min(1.1, (inner - f) / (w - f));   // stretch a short row a little
+          return { row, form, k: kk, h: kk ? TH * kk : 0 };
+        });
+        if (rows.some(r => r.k === null)) return null;
+        return { rows, total: rows.reduce((s, r) => s + L + blockH(r.form, r.h), 0) + GY * (rows.length - 1) };
+      };
+      let lo = 60, hi = maxTH, fit = null;
+      for (let it = 0; it < 16; it++) { const mid = (lo + hi) / 2, l = layout(mid); if (l && l.total <= avail) { fit = { TH: mid, ...l }; lo = mid; } else hi = mid; }
+      if (!fit) continue;
+      // Big covers are good; rows that don't reach the edge, uneven cover sizes and empty height cost points.
+      const ragged = fit.rows.reduce((s, r) => s + Math.max(0, inner - rowW(r.row, r.form, r.h)), 0);
+      const hs = fit.rows.map(r => r.h), spread = Math.max(...hs) / Math.min(...hs) - 1;
+      const score = fit.TH - ragged * .3 - spread * 220 - (avail - fit.total) * .15 + (groups === groupsIn ? 2 : 0);
+      if (!best || score > best.score) best = { score, ...fit, GX, GT, L, GY };
+    }
   }
   return best;
 }
@@ -28879,21 +28889,22 @@ async function drawTasteShareCard(name, groups, format = tasteShareFormat) {
       tasteShareSparkle(ctx, PAD + 66, by + slack * .3, 6, '#f4efe6', .6);
     }
     for (const r of lay.rows) {
-      const TH = r.h, widths = r.row.map(g => g.items.length * TH * tasteShareTileAspect(g.tab) + lay.GT * (g.items.length - 1));
+      const TH = r.h, grid = r.form === 'grid', colsOf = g => grid ? Math.ceil(g.items.length / 2) : g.items.length;
+      const widths = r.row.map(g => colsOf(g) * TH * tasteShareTileAspect(g.tab) + lay.GT * (colsOf(g) - 1));
       const rowW = widths.reduce((a, b) => a + b, 0) + lay.GX * (r.row.length - 1);
       let x = PAD;   // rows start at the left edge, in line with the header
       r.row.forEach((g, i) => {
         // label right above its artwork: colour dot, name, count
         ctx.fillStyle = g.color; ctx.beginPath(); ctx.arc(x + 6, cy + 13, 6, 0, Math.PI * 2); ctx.fill();
         ctx.font = `700 17px ${ui}`; spaced('2.6px'); ctx.fillText(g.label.toUpperCase(), x + 20, cy + 19); spaced('0px');
-        let tx = x; const t = tasteShareTileAspect(g.tab);
-        g.items.forEach(p => { const w = TH * t; tasteShareDrawTile(ctx, art.get(p), tx, cy + lay.L, w, TH, p.title, serif); tx += w + lay.GT; });
+        const t = tasteShareTileAspect(g.tab), c = colsOf(g), w = TH * t;
+        g.items.forEach((p, j) => { const col = j % c, rw = Math.floor(j / c); tasteShareDrawTile(ctx, art.get(p), x + col * (w + lay.GT), cy + lay.L + rw * (TH + lay.GT), w, TH, p.title, serif); });
         x += widths[i] + lay.GX;
       });
       // spare room at the end of a short row gets a small sparkle in that row's colour
       const spare = INNER - rowW;
       if (spare > 70) tasteShareSparkle(ctx, PAD + rowW + spare / 2, cy + lay.L + TH * .35, Math.min(14, spare / 5), r.row[r.row.length - 1].color, .75);
-      cy += lay.L + TH + lay.GY;
+      cy += lay.L + (grid ? TH * 2 + lay.GT : TH) + lay.GY;
     }
   }
 
