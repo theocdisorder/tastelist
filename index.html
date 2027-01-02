@@ -21675,7 +21675,7 @@ function reactionBadgeHtml(targetType, targetId) {
   return `<span style="position:relative;display:inline-flex;align-items:center;gap:5px;">
     ${state.mine
       ? `${pickerBtn(mineFirst, true)}${countBtn}<span>${state.total}</span></button>`
-      : `${state.total ? `${pickerBtn(SL_ICON_HEART, false)}${countBtn}<span class="reaction-others" aria-hidden="true">${ordered.slice(0, 2).join('')}</span><span>${state.total}</span></button>` : pickerBtn(SL_ICON_HEART, false)}`}
+      : `${state.total ? `${pickerBtn(SL_ICON_HEART, false)}${countBtn}${ordered.filter(e => e !== '❤️').length ? `<span class="reaction-others" aria-hidden="true">${ordered.filter(e => e !== '❤️').slice(0, 2).join('')}</span>` : ''}<span>${state.total}</span></button>` : pickerBtn(SL_ICON_HEART, false)}`}
     <div id="${pickerId}" style="display:none;position:absolute;bottom:100%;left:0;margin-bottom:6px;background:var(--surface3);border:1px solid var(--border2);border-radius:20px;padding:5px 6px;box-shadow:0 6px 20px rgba(0,0,0,0.4);align-items:center;gap:1px;z-index:20;white-space:nowrap;">
       ${REACTION_EMOJIS.map(e => `<button onclick="event.stopPropagation(); pickReaction('${targetType}','${targetId}','${e}')" style="background:${state.mine === e ? 'var(--surface2)' : 'none'};border:none;font-size:17px;line-height:1;padding:5px 6px;cursor:pointer;border-radius:8px;">${e}</button>`).join('')}
     </div>
