@@ -21235,6 +21235,15 @@ function summaryIdentity(item) {
     id:pick.id||item.tmdb_id||item.tmdbId||item.tmdbTvId,year:pick.year||item.year,
     description:pick.description||pick.overview||item.description||'',pick};
 }
+// "Title Artist" for finding a song/album on a music service. The subtitle line often starts with the
+// type ("Album · Polyphia"), which isn't part of the name and makes the search miss.
+const MUSIC_TYPE_WORDS = /^(album|song|single|ep|artist|track|playlist|mixtape|compilation|live album)$/i;
+function summaryMusicQuery(item) {
+  const id = summaryIdentity(item);
+  if (id.kind === 'artist') return item.label || item.title || id.title || '';
+  const creator = id.creator || String(item.sub || '').split('·').map(x => x.trim()).filter(x => x && !MUSIC_TYPE_WORDS.test(x) && !/^\d{4}$/.test(x))[0] || '';
+  return item.artQuery || [id.title || item.label || item.title, creator].filter(Boolean).join(' ');
+}
 function musicSummaryLinks(item, identity) {
   if(!['artist','album','song'].includes(identity.kind))return;
   const query=[identity.title,identity.creator||(!item.type?item.sub:'')].filter(Boolean).join(' ');
@@ -26517,11 +26526,11 @@ function activitySummaryHtml(item, summary, loading) {
       ${['movie','tv','special'].includes(summaryIdentity(item).kind) && !loading ? `<div style="padding:0 20px 16px;">${rtSlotHtml(summaryIdentity(item).kind === 'tv' ? 'tv' : 'movie', item.tmdbId || item.tmdbTvId || item._tmdbId, summaryIdentity(item).title || item.label)}</div>` : ''}
       ${summaryIdentity(item).kind === 'book' && !loading ? `<div style="padding:0 20px 16px;">${bookLinksHtml(summaryIdentity(item).title || item.label, summaryIdentity(item).creator, summaryIdentity(item).id)}</div>` : ''}
       ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && (item.appleMusicUrl || item.spotifyUrl) ? `
-      <div class="stream-links listen-wide" style="padding:0 20px 14px;display:flex;gap:8px;" data-kind="${esc(summaryIdentity(item).kind)}" data-q="${esc(summaryIdentity(item).kind==='artist'?(item.label||item.title||''):(item.artQuery || ((item.label||'') + ' ' + (item.sub||''))))}">
+      <div class="stream-links listen-wide" style="padding:0 20px 14px;display:flex;gap:8px;" data-kind="${esc(summaryIdentity(item).kind)}" data-q="${esc(summaryMusicQuery(item))}">
         ${item.appleMusicUrl ? `<a class="stream-link apple" href="${item.appleMusicUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎵 Apple Music</a>` : ''}
         ${item.spotifyUrl ? `<a class="stream-link spotify" href="${item.spotifyUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:600;font-family:inherit;padding:9px;border-radius:10px;text-decoration:none;">🎧 Spotify</a>` : ''}
       </div>` : ''}
-      ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && !item.appleMusicUrl && !item.spotifyUrl ? musicListenRowHtml(summaryIdentity(item).kind, summaryIdentity(item).kind === 'artist' ? (item.label || item.title || '') : (item.artQuery || [item.label, item.sub].filter(Boolean).join(' '))) : ''}
+      ${['artist','album','song'].includes(summaryIdentity(item).kind) && !loading && !item.appleMusicUrl && !item.spotifyUrl ? musicListenRowHtml(summaryIdentity(item).kind, summaryMusicQuery(item)) : ''}
       ${['podcast','episode'].includes(summaryIdentity(item).kind) && !loading ? podcastListenRowHtml(item) : ''}
       ${item._inPost ? '' : `<div style="padding:0 20px 20px;">
         <button onclick="switchTab('${item.tab}', document.getElementById('tab-btn-${item.tab}')); closeActivitySummary();" style="width:100%;background:${iconColor}18;border:1px solid ${iconColor}33;color:${iconColor};font-size:13px;font-weight:600;font-family:inherit;padding:10px;border-radius:10px;cursor:pointer;">Go to ${tabLabel}</button>
